@@ -27,7 +27,8 @@
 						display_name: t.artist_display_name,
 						handle: t.artist_handle,
 						kind: t.artist_kind,
-						avatar_color: t.artist_avatar_color
+						avatar_color: t.artist_avatar_color,
+						avatar_url: t.artist_avatar_url
 					}}
 					size="md"
 					link={false}

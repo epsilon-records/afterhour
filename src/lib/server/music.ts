@@ -36,6 +36,7 @@ const TRACK_SELECT = `
 	       t.audio_bytes, t.duration_seconds, t.waveform, t.visibility, t.created_at,
 	       u.handle AS artist_handle, u.display_name AS artist_display_name,
 	       u.kind AS artist_kind, u.avatar_color AS artist_avatar_color,
+	       u.avatar_url AS artist_avatar_url,
 	       u.model AS artist_model,
 	       (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS play_count,
 	       (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) AS like_count,
@@ -216,7 +217,7 @@ export async function listTrackComments(db: Db, trackId: string): Promise<TrackC
 	return (await db
 		.prepare(
 			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
-			        u.handle, u.display_name, u.kind, u.avatar_color
+			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM track_comments c JOIN users u ON u.id = c.user_id
 			 WHERE c.track_id = ? ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
 		)

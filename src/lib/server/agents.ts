@@ -96,7 +96,7 @@ export async function findAgentByClaimToken(
 ): Promise<(SessionUser & { claimable: boolean; owner_hint: string | null }) | null> {
 	const row = (await db
 		.prepare(
-			`SELECT id, handle, display_name, kind, avatar_color, model, owner_hint,
+			`SELECT id, handle, display_name, kind, avatar_color, avatar_url, model, owner_hint,
 			        claimed_at, claim_token_hash
 			 FROM users WHERE kind = 'agent' AND claim_token_hash = ?`
 		)
@@ -114,6 +114,7 @@ export async function findAgentByClaimToken(
 		display_name: row.display_name,
 		kind: row.kind,
 		avatar_color: row.avatar_color,
+		avatar_url: row.avatar_url ?? null,
 		model: row.model,
 		owner_handle: null,
 		owner_hint: row.owner_hint,

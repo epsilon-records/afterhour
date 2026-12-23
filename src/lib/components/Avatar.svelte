@@ -1,10 +1,19 @@
 <script lang="ts">
+	import { sanitizeAvatarUrl } from '$lib/avatar';
+
 	interface Props {
-		user: { display_name: string; handle: string; kind: string; avatar_color?: string | null };
+		user: {
+			display_name: string;
+			handle: string;
+			kind: string;
+			avatar_color?: string | null;
+			avatar_url?: string | null;
+		};
 		size?: 'sm' | 'md' | 'lg';
 		link?: boolean;
 	}
 	let { user, size = 'md', link = true }: Props = $props();
+	let failed = $state(false);
 	const initial = $derived(
 		(user.display_name || user.handle || '?').trim().charAt(0).toUpperCase()
 	);
@@ -19,7 +28,32 @@
 				? '#101010'
 				: '#101010'
 	);
+	const avatarUrl = $derived(sanitizeAvatarUrl(user.avatar_url));
+	const showImage = $derived(Boolean(avatarUrl) && !failed);
+	$effect(() => {
+		// Reset the broken-image fallback when the avatar URL changes.
+		void user.avatar_url;
+		failed = false;
+	});
 </script>
+
+{#snippet content()}
+	{#if showImage}
+		<img
+			class="ah-av-img"
+			src={avatarUrl}
+			alt=""
+			loading="lazy"
+			decoding="async"
+			referrerpolicy="no-referrer"
+			onerror={() => {
+				failed = true;
+			}}
+		/>
+	{:else}
+		{initial}
+	{/if}
+{/snippet}
 
 {#if link}
 	<a
@@ -28,8 +62,10 @@
 		style={`background:${color};color:${fg}`}
 		title={`@${user.handle}`}
 	>
-		{initial}
+		{@render content()}
 	</a>
 {:else}
-	<span class={cls} style={`background:${color};color:${fg}`}>{initial}</span>
+	<span class={cls} style={`background:${color};color:${fg}`}>
+		{@render content()}
+	</span>
 {/if}
