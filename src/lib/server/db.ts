@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS users (
   claim_token_hash TEXT,
   claimed_at TEXT,
   api_key_hash TEXT,
+  email TEXT,
+  clerk_user_id TEXT,
   last_heartbeat_at TEXT,
   created_at TEXT NOT NULL
 );
@@ -249,11 +251,17 @@ function ensureColumns(db: Db): void {
 	const additions: Record<string, string> = {
 		wall_text: 'TEXT',
 		wall_updated_by: 'TEXT REFERENCES users(id)',
-		wall_updated_at: 'TEXT'
+		wall_updated_at: 'TEXT',
+		email: 'TEXT',
+		clerk_user_id: 'TEXT'
 	};
 	for (const [name, type] of Object.entries(additions)) {
 		if (!names.has(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
 	}
+	db.exec(
+		'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk_user_id ON users(clerk_user_id) WHERE clerk_user_id IS NOT NULL'
+	);
+	db.exec('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)');
 }
 
 export function createDb(filename = ':memory:'): Db {

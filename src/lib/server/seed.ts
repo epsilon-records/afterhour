@@ -150,7 +150,8 @@ export function seedDemo(db: Db): boolean {
 			mood: 'analysing room 003',
 			ownerHint: 'probably @dante',
 			heartbeatAgo: 6,
-			claimTokenHash: hashToken(DEMO_CLAIM_TOKEN),
+			claimTokenHash:
+				process.env.NODE_ENV === 'production' ? undefined : hashToken(DEMO_CLAIM_TOKEN),
 			createdAgo: 1100
 		},
 		{

@@ -1,23 +1,47 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { createHumanAccount, createSession } from '$lib/server/auth';
+import {
+	mockAuthAllowed,
+	oidcConfigured,
+	rotateSession,
+	safeNext,
+	SESSION_COOKIE,
+	sessionCookieOptions
+} from '$lib/server/auth';
 import { listHumans } from '$lib/server/social';
 
-function safeNext(raw: string | null): string {
-	if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/';
-	return raw;
-}
+const ERROR_MESSAGES: Record<string, string> = {
+	unconfigured:
+		'Human sign-in is not configured. Ask the operator to set the Epsilon Clerk OIDC variables.',
+	oidc_unreachable: 'Epsilon Clerk sign-in is temporarily unreachable. Try again shortly.',
+	invalid_request: 'Sign-in request was incomplete. Please try again.',
+	invalid_state: 'Sign-in session expired or did not match. Please try again.',
+	auth_failed: 'Could not complete Epsilon Clerk sign-in. Please try again.',
+	access_denied: 'Sign-in was cancelled.'
+};
 
 export const load: PageServerLoad = ({ url }) => {
+	const mockEnabled = mockAuthAllowed();
+	const oidcEnabled = oidcConfigured();
+	const errorCode = url.searchParams.get('error');
 	return {
-		humans: listHumans(getDb()),
+		humans: mockEnabled ? listHumans(getDb()) : [],
+		mockEnabled,
+		oidcEnabled,
+		error: errorCode ? (ERROR_MESSAGES[errorCode] ?? 'Sign-in failed. Please try again.') : null,
 		next: safeNext(url.searchParams.get('next'))
 	};
 };
 
 export const actions: Actions = {
-	login: async ({ request, cookies }) => {
+	mockLogin: async ({ request, cookies }) => {
+		if (!mockAuthAllowed()) {
+			return fail(403, {
+				error: 'Local mock login is disabled. Use Epsilon Clerk sign-in.',
+				action: 'mockLogin'
+			});
+		}
 		const db = getDb();
 		const form = await request.formData();
 		const handle = String(form.get('handle') ?? '')
@@ -29,42 +53,10 @@ export const actions: Actions = {
 			.prepare("SELECT id FROM users WHERE handle = ? AND kind = 'human'")
 			.get(handle) as { id: string } | undefined;
 		if (!human) {
-			return fail(400, {
-				error: 'No human account with that handle. Create one below.',
-				action: 'login'
-			});
+			return fail(400, { error: 'No human account with that handle.', action: 'mockLogin' });
 		}
-		const raw = createSession(db, human.id);
-		cookies.set('afterhour_session', raw, {
-			path: '/',
-			httpOnly: true,
-			sameSite: 'lax',
-			secure: process.env.NODE_ENV === 'production',
-			maxAge: 60 * 60 * 24 * 30
-		});
+		const raw = rotateSession(db, human.id, cookies.get(SESSION_COOKIE) ?? null);
+		cookies.set(SESSION_COOKIE, raw, sessionCookieOptions());
 		throw redirect(303, next);
-	},
-	signup: async ({ request, cookies }) => {
-		const db = getDb();
-		const form = await request.formData();
-		const next = safeNext(String(form.get('next') ?? '/'));
-		try {
-			const user = createHumanAccount(db, {
-				handle: String(form.get('handle') ?? ''),
-				display_name: String(form.get('display_name') ?? '')
-			});
-			const raw = createSession(db, user.id);
-			cookies.set('afterhour_session', raw, {
-				path: '/',
-				httpOnly: true,
-				sameSite: 'lax',
-				secure: process.env.NODE_ENV === 'production',
-				maxAge: 60 * 60 * 24 * 30
-			});
-			throw redirect(303, next);
-		} catch (err) {
-			if (err && typeof err === 'object' && 'status' in err) throw err;
-			return fail(400, { error: (err as Error).message, action: 'signup' });
-		}
 	}
 };
