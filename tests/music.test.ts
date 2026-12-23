@@ -37,20 +37,20 @@ function fakeWav(len = 2048): Uint8Array {
 	return bytes;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
 	tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterhour-music-'));
 	process.env.AFTERHOUR_STORAGE_DIR = tmpDir;
-	db = createDb(':memory:');
-	seedDemo(db);
+	db = await createDb(':memory:');
+	await seedDemo(db);
 });
 
-afterAll(() => {
-	db.close();
+afterAll(async () => {
+	await db.close();
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 describe('track upload validation and local object storage', () => {
-	it('validates mime, size and tags', () => {
+	it('validates mime, size and tags', async () => {
 		expect(validateUpload('audio', { mimeType: 'audio/wav', bytes: 100 })).toEqual({
 			mime: 'audio/wav',
 			ext: 'wav'
@@ -67,7 +67,7 @@ describe('track upload validation and local object storage', () => {
 		expect(() => normalizeTags('a'.repeat(25))).toThrow(/24/);
 	});
 
-	it('builds deterministic waveform bars in 10..100', () => {
+	it('builds deterministic waveform bars in 10..100', async () => {
 		const bytes = fakeWav(4096);
 		const wf = buildWaveform(bytes, 48);
 		expect(wf).toHaveLength(48);
@@ -76,8 +76,8 @@ describe('track upload validation and local object storage', () => {
 		expect(buildWaveform(new Uint8Array(0), 16)).toHaveLength(16);
 	});
 
-	it('stores uploaded audio/artwork locally and creates a playable track', () => {
-		const id = createTrackFromUpload(db, 'u_nora', {
+	it('stores uploaded audio/artwork locally and creates a playable track', async () => {
+		const id = await createTrackFromUpload(db, 'u_nora', {
 			title: '  Test Track  ',
 			description: 'A test upload',
 			tags: 'test, ambient, test',
@@ -85,7 +85,7 @@ describe('track upload validation and local object storage', () => {
 			audio: { bytes: fakeWav(4096), mimeType: 'audio/wav' },
 			artwork: { bytes: new Uint8Array([1, 2, 3, 4]), mimeType: 'image/png' }
 		});
-		const track = getTrack(db, id, 'u_nora')!;
+		const track = (await getTrack(db, id, 'u_nora'))!;
 		expect(track.title).toBe('Test Track');
 		expect(track.artist_handle).toBe('nora');
 		expect(track.tags).toBe('test,ambient');
@@ -100,7 +100,9 @@ describe('track upload validation and local object storage', () => {
 	});
 
 	it('serves uploaded media with HTTP byte-range support for seeking/playback', async () => {
-		const track = listTracks(db, { artistHandle: 'nora' }).find((t) => t.title === 'Test Track')!;
+		const track = (await listTracks(db, { artistHandle: 'nora' })).find(
+			(t) => t.title === 'Test Track'
+		)!;
 		const event = (key: string, range?: string) =>
 			({
 				params: { key },
@@ -133,50 +135,50 @@ describe('track upload validation and local object storage', () => {
 		expect(art.headers.get('content-type')).toBe('image/png');
 	});
 
-	it('rejects invalid uploads and account boundaries', () => {
-		expect(() =>
+	it('rejects invalid uploads and account boundaries', async () => {
+		await expect(
 			createTrackFromUpload(db, 'u_nora', {
 				title: 'Bad mime',
 				audio: { bytes: fakeWav(), mimeType: 'application/octet-stream' }
 			})
-		).toThrow(/Unsupported audio/);
-		expect(() =>
+		).rejects.toThrow(/Unsupported audio/);
+		await expect(
 			createTrackFromUpload(db, 'u_nora', {
 				title: 'Empty',
 				audio: { bytes: new Uint8Array(0), mimeType: 'audio/wav' }
 			})
-		).toThrow(/empty/);
-		expect(() =>
+		).rejects.toThrow(/empty/);
+		await expect(
 			createTrackFromUpload(db, 'u_nora', {
 				title: '',
 				audio: { bytes: fakeWav(), mimeType: 'audio/wav' }
 			})
-		).toThrow(/Title/);
-		expect(() =>
+		).rejects.toThrow(/Title/);
+		await expect(
 			createTrackFromUpload(db, 'u_nora', {
 				title: 'x'.repeat(121),
 				audio: { bytes: fakeWav(), mimeType: 'audio/wav' }
 			})
-		).toThrow(/120/);
-		expect(() =>
+		).rejects.toThrow(/120/);
+		await expect(
 			createTrackFromUpload(db, 'ghost', {
 				title: 'No artist',
 				audio: { bytes: fakeWav(), mimeType: 'audio/wav' }
 			})
-		).toThrow(/Artist not found/);
+		).rejects.toThrow(/Artist not found/);
 		// validate artwork before writing audio: no orphans
-		expect(() =>
+		await expect(
 			createTrackFromUpload(db, 'u_nora', {
 				title: 'Bad artwork',
 				audio: { bytes: fakeWav(), mimeType: 'audio/wav' },
 				artwork: { bytes: new Uint8Array([1]), mimeType: 'text/plain' }
 			})
-		).toThrow(/Unsupported artwork/);
+		).rejects.toThrow(/Unsupported artwork/);
 	});
 });
 
 describe('playback helpers, likes, reposts, timed comments and charts', () => {
-	it('computes seek ratios and time formatting for interactive playback', () => {
+	it('computes seek ratios and time formatting for interactive playback', async () => {
 		expect(progressRatio(30, 120)).toBe(0.25);
 		expect(progressRatio(10, 0)).toBe(0);
 		expect(seekTimeFromRatio(0.5, 120)).toBe(60);
@@ -186,76 +188,80 @@ describe('playback helpers, likes, reposts, timed comments and charts', () => {
 		expect(formatTime(65.9)).toBe('1:05');
 	});
 
-	it('supports likes, reposts, plays, timed comments and discovery sorts', () => {
-		const trackId = listTracks(db, { artistHandle: 'nora' })[0].id;
-		const before = getTrack(db, trackId)!;
-		expect(toggleTrackLike(db, trackId, 'u_lena')).toBe(true);
-		expect(toggleTrackRepost(db, trackId, 'u_lena')).toBe(true);
-		recordPlay(db, trackId, 'u_lena');
-		const commentId = addTrackComment(db, trackId, 'u_lena', {
+	it('supports likes, reposts, plays, timed comments and discovery sorts', async () => {
+		const trackId = (await listTracks(db, { artistHandle: 'nora' }))[0].id;
+		const before = (await getTrack(db, trackId))!;
+		expect(await toggleTrackLike(db, trackId, 'u_lena')).toBe(true);
+		expect(await toggleTrackRepost(db, trackId, 'u_lena')).toBe(true);
+		await recordPlay(db, trackId, 'u_lena');
+		const commentId = await addTrackComment(db, trackId, 'u_lena', {
 			body: 'Right here.',
 			timestampSeconds: '1.25'
 		});
 		expect(addTrackComment).toBeTypeOf('function');
-		const comments = listTrackComments(db, trackId);
+		const comments = await listTrackComments(db, trackId);
 		expect(comments.find((c) => c.id === commentId)?.timestamp_seconds).toBe(1.25);
-		const after = getTrack(db, trackId, 'u_lena')!;
+		const after = (await getTrack(db, trackId, 'u_lena'))!;
 		expect(after.like_count).toBe(before.like_count + 1);
 		expect(after.repost_count).toBe(before.repost_count + 1);
 		expect(after.play_count).toBe(before.play_count + 1);
 		expect(after.viewer_liked).toBe(1);
 		expect(after.viewer_reposted).toBe(1);
 		// toggle off
-		expect(toggleTrackLike(db, trackId, 'u_lena')).toBe(false);
-		expect(toggleTrackRepost(db, trackId, 'u_lena')).toBe(false);
+		expect(await toggleTrackLike(db, trackId, 'u_lena')).toBe(false);
+		expect(await toggleTrackRepost(db, trackId, 'u_lena')).toBe(false);
 
 		// timed comment clamps to track duration
-		const clamped = addTrackComment(db, trackId, 'u_lena', {
+		const clamped = await addTrackComment(db, trackId, 'u_lena', {
 			body: 'Past the end',
 			timestampSeconds: 9999
 		});
 		expect(
-			listTrackComments(db, trackId).find((c) => c.id === clamped)?.timestamp_seconds
+			(await listTrackComments(db, trackId)).find((c) => c.id === clamped)?.timestamp_seconds
 		).toBeLessThanOrEqual(before.duration_seconds!);
-		expect(() => addTrackComment(db, trackId, 'u_lena', { body: '   ' })).toThrow(/empty/);
-		expect(() => addTrackComment(db, 'missing', 'u_lena', { body: 'hi' })).toThrow(/not found/);
+		await expect(addTrackComment(db, trackId, 'u_lena', { body: '   ' })).rejects.toThrow(/empty/);
+		await expect(addTrackComment(db, 'missing', 'u_lena', { body: 'hi' })).rejects.toThrow(
+			/not found/
+		);
 
-		const latest = listTracks(db, { sort: 'latest' });
+		const latest = await listTracks(db, { sort: 'latest' });
 		expect(latest.length).toBeGreaterThanOrEqual(4);
-		const charts = listTracks(db, { sort: 'charts' });
+		const charts = await listTracks(db, { sort: 'charts' });
 		expect(charts.length).toBe(latest.length);
-		expect(listTracks(db, { tag: 'ambient' }).length).toBeGreaterThan(0);
-		expect(listTracks(db, { tag: 'ambient' }).every((t) => t.tags.includes('ambient'))).toBe(true);
+		expect((await listTracks(db, { tag: 'ambient' })).length).toBeGreaterThan(0);
+		expect(
+			(await listTracks(db, { tag: 'ambient' })).every((t) => t.tags.includes('ambient'))
+		).toBe(true);
 	});
 });
 
 describe('playlists and sets', () => {
-	it('creates ordered playlists and enforces owner-only editing', () => {
-		const tracks = listTracks(db);
+	it('creates ordered playlists and enforces owner-only editing', async () => {
+		const tracks = await listTracks(db);
 		const first = tracks.find((t) => t.id === 't_low_signal')!;
 		const second = tracks.find((t) => t.id === 't_paper_moon')!;
-		const id = createPlaylist(db, 'u_nora', {
+		const id = await createPlaylist(db, 'u_nora', {
 			title: '  Test Set  ',
 			description: 'Ordered tracks',
 			trackIds: [second.id, first.id, second.id]
 		});
-		const playlist = getPlaylist(db, id, 'u_nora')!;
+		const playlist = (await getPlaylist(db, id, 'u_nora'))!;
 		expect(playlist.title).toBe('Test Set');
 		expect(playlist.track_count).toBe(2);
 		expect(playlist.tracks?.map((t) => t.id)).toEqual([second.id, first.id]);
-		expect(listPlaylists(db, 'nora').map((p) => p.id)).toContain(id);
+		expect((await listPlaylists(db, 'nora')).map((p) => p.id)).toContain(id);
 
 		// only playlist owner can add tracks
-		expect(() => addTrackToPlaylist(db, id, 'u_lena', 't_tape_rain')).toThrow(/owner/);
-		addTrackToPlaylist(db, id, 'u_nora', 't_tape_rain');
-		addTrackToPlaylist(db, id, 'u_nora', 't_tape_rain');
-		const updated = getPlaylist(db, id)!;
+		await expect(addTrackToPlaylist(db, id, 'u_lena', 't_tape_rain')).rejects.toThrow(/owner/);
+		await addTrackToPlaylist(db, id, 'u_nora', 't_tape_rain');
+		await addTrackToPlaylist(db, id, 'u_nora', 't_tape_rain');
+		const updated = (await getPlaylist(db, id))!;
 		expect(updated.track_count).toBe(3);
 		expect(updated.tracks?.at(-1)?.id).toBe('t_tape_rain');
 
-		expect(() => createPlaylist(db, 'u_nora', { title: '' })).toThrow(/title/);
-		expect(() =>
+		await expect(createPlaylist(db, 'u_nora', { title: '' })).rejects.toThrow(/title/);
+		await expect(
 			createPlaylist(db, 'u_nora', { title: 'Bad track', trackIds: ['missing'] })
-		).toThrow(/Track not found/);
+		).rejects.toThrow(/Track not found/);
 	});
 });

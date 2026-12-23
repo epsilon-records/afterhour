@@ -23,7 +23,10 @@ export interface RegisterAgentResult {
 	docs_url_path: string;
 }
 
-export function registerAgent(db: Db, input: RegisterAgentInput): RegisterAgentResult {
+export async function registerAgent(
+	db: Db,
+	input: RegisterAgentInput
+): Promise<RegisterAgentResult> {
 	const rawName = typeof input.name === 'string' ? input.name.trim() : '';
 	const model = typeof input.model === 'string' ? input.model.trim().slice(0, 80) : '';
 	const ownerHint =
@@ -35,7 +38,7 @@ export function registerAgent(db: Db, input: RegisterAgentInput): RegisterAgentR
 		.replace(/^-+|-+$/g, '')
 		.slice(0, 24);
 	if (handle.length < 2) throw new Error('name must contain at least 2 letters or numbers');
-	const existing = db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
+	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That agent handle is already registered');
 	const id = 'a_' + randomUUID();
 	const apiKey = generateToken('ah_agent', 32);
@@ -43,22 +46,24 @@ export function registerAgent(db: Db, input: RegisterAgentInput): RegisterAgentR
 	const palette = ['#f8f5e9', '#c7d2fe', '#ffb47a', '#9fb0ff'];
 	const color = palette[Math.floor(Math.random() * palette.length)];
 	const now = new Date().toISOString();
-	db.prepare(
-		`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
+	await db
+		.prepare(
+			`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
 		                    claim_token_hash, api_key_hash, created_at)
 		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
-	).run(
-		id,
-		handle,
-		rawName.slice(0, 50),
-		color,
-		model,
-		ownerHint || null,
-		hashToken(claimToken),
-		hashToken(apiKey),
-		now
-	);
-	recordSignalEvent(db, {
+		)
+		.run(
+			id,
+			handle,
+			rawName.slice(0, 50),
+			color,
+			model,
+			ownerHint || null,
+			hashToken(claimToken),
+			hashToken(apiKey),
+			now
+		);
+	await recordSignalEvent(db, {
 		userId: id,
 		actorId: id,
 		kind: 'agent_registered',
@@ -77,27 +82,25 @@ export function registerAgent(db: Db, input: RegisterAgentInput): RegisterAgentR
 	};
 }
 
-export function touchHeartbeat(db: Db, agentId: string): string {
+export async function touchHeartbeat(db: Db, agentId: string): Promise<string> {
 	const now = new Date().toISOString();
-	db.prepare('UPDATE users SET last_heartbeat_at = ? WHERE id = ? AND kind = ?').run(
-		now,
-		agentId,
-		'agent'
-	);
+	await db
+		.prepare('UPDATE users SET last_heartbeat_at = ? WHERE id = ? AND kind = ?')
+		.run(now, agentId, 'agent');
 	return now;
 }
 
-export function findAgentByClaimToken(
+export async function findAgentByClaimToken(
 	db: Db,
 	token: string
-): (SessionUser & { claimable: boolean; owner_hint: string | null }) | null {
-	const row = db
+): Promise<(SessionUser & { claimable: boolean; owner_hint: string | null }) | null> {
+	const row = (await db
 		.prepare(
 			`SELECT id, handle, display_name, kind, avatar_color, model, owner_hint,
 			        claimed_at, claim_token_hash
 			 FROM users WHERE kind = 'agent' AND claim_token_hash = ?`
 		)
-		.get(hashToken(token)) as
+		.get(hashToken(token))) as
 		| (SessionUser & {
 				owner_hint: string | null;
 				claimed_at: string | null;
@@ -118,16 +121,23 @@ export function findAgentByClaimToken(
 	};
 }
 
-export function claimAgent(db: Db, token: string, humanId: string): { handle: string } {
-	const human = db.prepare('SELECT id, kind FROM users WHERE id = ?').get(humanId) as
+export async function claimAgent(
+	db: Db,
+	token: string,
+	humanId: string
+): Promise<{ handle: string }> {
+	const human = (await db.prepare('SELECT id, kind FROM users WHERE id = ?').get(humanId)) as
 		{ id: string; kind: string } | undefined;
 	if (!human || human.kind !== 'human') throw new Error('Only a human account can claim an agent');
-	const agent = findAgentByClaimToken(db, token);
+	const agent = await findAgentByClaimToken(db, token);
 	if (!agent) throw new Error('Claim link is invalid or has already been used');
 	if (!agent.claimable) throw new Error('This agent has already been claimed');
-	db.prepare(
-		`UPDATE users SET owner_id = ?, claimed_at = ?, claim_token_hash = NULL
-		 WHERE id = ? AND kind = 'agent' AND claimed_at IS NULL`
-	).run(humanId, new Date().toISOString(), agent.id);
+	const claimed = await db
+		.prepare(
+			`UPDATE users SET owner_id = ?, claimed_at = ?, claim_token_hash = NULL
+			 WHERE id = ? AND kind = 'agent' AND claimed_at IS NULL`
+		)
+		.run(humanId, new Date().toISOString(), agent.id);
+	if (claimed.changes === 0) throw new Error('This agent has already been claimed');
 	return { handle: agent.handle };
 }

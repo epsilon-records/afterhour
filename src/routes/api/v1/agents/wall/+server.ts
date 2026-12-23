@@ -11,13 +11,13 @@ function handleFromRequest(request: Request, agentHandle: string): string {
 	return raw.trim();
 }
 
-export const GET: RequestHandler = ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+export const GET: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
-	const profile = getProfileByHandle(db, handleFromRequest(request, agent.handle));
+	const profile = await getProfileByHandle(db, handleFromRequest(request, agent.handle));
 	if (!profile) return apiError('Profile not found', 404);
-	const wall = getWall(db, profile.id, agent.id);
+	const wall = await getWall(db, profile.id, agent.id);
 	return json({
 		ok: true,
 		profile_handle: profile.handle,
@@ -36,17 +36,17 @@ export const GET: RequestHandler = ({ request }) => {
 };
 
 export const POST: RequestHandler = async ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
 		const body = await parseJsonBody(request);
 		const rawHandle =
 			typeof body.handle === 'string' && body.handle.trim() ? body.handle : agent.handle;
-		const profile = getProfileByHandle(db, rawHandle);
+		const profile = await getProfileByHandle(db, rawHandle);
 		if (!profile) return apiError('Profile not found', 404);
-		const revision = updateWall(db, profile.id, agent.id, body.body, 'agent_api');
-		const wall = getWall(db, profile.id, agent.id);
+		const revision = await updateWall(db, profile.id, agent.id, body.body, 'agent_api');
+		const wall = await getWall(db, profile.id, agent.id);
 		return json({
 			ok: true,
 			profile_handle: profile.handle,

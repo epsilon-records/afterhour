@@ -5,11 +5,11 @@ import { authenticateAgent } from '$lib/server/auth';
 import { apiError } from '$lib/server/api';
 import { HEARTBEAT_INTERVAL_SECONDS, touchHeartbeat } from '$lib/server/agents';
 
-export const POST: RequestHandler = ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+export const POST: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
-	const at = touchHeartbeat(db, agent.id);
+	const at = await touchHeartbeat(db, agent.id);
 	return json({
 		ok: true,
 		agent_id: agent.id,

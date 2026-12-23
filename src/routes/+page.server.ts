@@ -33,8 +33,8 @@ function safeBack(request: Request): string {
 	return '/';
 }
 
-export const load: PageServerLoad = ({ locals, url }) => {
-	const db = getDb();
+export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServerLoad>[0]) => {
+	const db = await getDb();
 	const tab = url.searchParams.get('tab') || 'for-you';
 	const tabFilter =
 		tab === 'following'
@@ -44,24 +44,26 @@ export const load: PageServerLoad = ({ locals, url }) => {
 				: tab === 'music'
 					? 'music'
 					: undefined;
-	const posts = listPosts(db, { viewerId: locals.user?.id, tab: tabFilter });
-	const repliesByPost: Record<string, ReturnType<typeof listReplies>> = {};
-	for (const post of posts) repliesByPost[post.id] = listReplies(db, post.id);
-	const top8User = locals.user ?? getProfileByHandle(db, 'nora');
+	const posts = await listPosts(db, { viewerId: locals.user?.id, tab: tabFilter });
+	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
+	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
+	const top8User = locals.user ?? (await getProfileByHandle(db, 'nora'));
 	return {
 		tab,
 		posts,
 		repliesByPost,
-		scenes: listScenes(db, locals.user?.id),
-		rooms: listRooms(db),
-		people: listPeopleToKnow(db, locals.user?.id, 4).map((p) => ({
-			...p,
-			friendStatus: getFriendStatus(db, locals.user?.id, p.id)
-		})),
+		scenes: await listScenes(db, locals.user?.id),
+		rooms: await listRooms(db),
+		people: await Promise.all(
+			(await listPeopleToKnow(db, locals.user?.id, 4)).map(async (p) => ({
+				...p,
+				friendStatus: await getFriendStatus(db, locals.user?.id, p.id)
+			}))
+		),
 		friendRequests: locals.user
-			? listFriendRequests(db, locals.user.id)
+			? await listFriendRequests(db, locals.user.id)
 			: { incoming: [], outgoing: [] },
-		top8: top8User ? listTop8(db, top8User.id) : [],
+		top8: top8User ? await listTop8(db, top8User.id) : [],
 		top8Owner: top8User?.handle ?? 'nora'
 	};
 };
@@ -71,7 +73,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/');
 		const form = await request.formData();
 		try {
-			createPost(getDb(), locals.user.id, {
+			await createPost(await getDb(), locals.user.id, {
 				body: form.get('body'),
 				sceneSlug: (form.get('sceneSlug') as string) || null,
 				trackTitle: (form.get('trackTitle') as string) || null,
@@ -87,7 +89,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const postId = String(form.get('postId') ?? '');
 		try {
-			toggleEcho(getDb(), postId, locals.user.id);
+			await toggleEcho(await getDb(), postId, locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -98,7 +100,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const postId = String(form.get('postId') ?? '');
 		try {
-			toggleSave(getDb(), postId, locals.user.id);
+			await toggleSave(await getDb(), postId, locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -109,7 +111,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const postId = String(form.get('postId') ?? '');
 		try {
-			createReply(getDb(), postId, locals.user.id, { body: form.get('body') });
+			await createReply(await getDb(), postId, locals.user.id, { body: form.get('body') });
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -121,12 +123,12 @@ export const actions: Actions = {
 		const action = String(form.get('friendAction') ?? '');
 		const requestId = String(form.get('requestId') ?? '');
 		try {
-			const db = getDb();
+			const db = await getDb();
 			if (action === 'send')
-				sendFriendRequest(db, locals.user.id, String(form.get('handle') ?? ''));
-			else if (action === 'accept') acceptFriendRequest(db, requestId, locals.user.id);
-			else if (action === 'decline') declineFriendRequest(db, requestId, locals.user.id);
-			else if (action === 'cancel') cancelFriendRequest(db, requestId, locals.user.id);
+				await sendFriendRequest(db, locals.user.id, String(form.get('handle') ?? ''));
+			else if (action === 'accept') await acceptFriendRequest(db, requestId, locals.user.id);
+			else if (action === 'decline') await declineFriendRequest(db, requestId, locals.user.id);
+			else if (action === 'cancel') await cancelFriendRequest(db, requestId, locals.user.id);
 			else throw new Error('Unknown friend action');
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });

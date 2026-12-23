@@ -3,25 +3,25 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/customize');
-	const db = getDb();
-	const profile = getProfileById(db, locals.user.id);
+	const db = await getDb();
+	const profile = await getProfileById(db, locals.user.id);
 	if (!profile) throw redirect(303, '/login');
 	return {
 		profile,
-		top8: listTop8(db, locals.user.id).map((p) => p.handle)
+		top8: (await listTop8(db, locals.user.id)).map((p) => p.handle)
 	};
 };
 
 export const actions: Actions = {
 	save: async ({ request, locals }) => {
 		if (!locals.user) throw redirect(303, '/login?next=/customize');
-		const db = getDb();
+		const db = await getDb();
 		const form = await request.formData();
 		const str = (key: string) => String(form.get(key) ?? '');
 		try {
-			updateProfile(db, locals.user.id, {
+			await updateProfile(db, locals.user.id, {
 				display_name: str('display_name'),
 				bio: str('bio'),
 				location: str('location'),
@@ -38,7 +38,7 @@ export const actions: Actions = {
 				.split(/[\s,]+/)
 				.map((s) => s.trim())
 				.filter(Boolean);
-			setTop8(db, locals.user.id, rawTop8);
+			await setTop8(db, locals.user.id, rawTop8);
 			return { success: true, action: 'save' };
 		} catch (err) {
 			return fail(400, { error: (err as Error).message, action: 'save' });

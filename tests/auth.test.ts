@@ -93,7 +93,7 @@ function configureOidcEnv(): void {
 
 beforeAll(async () => {
 	tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterhour-auth-test-'));
-	process.env.AFTERHOUR_DB_PATH = path.join(tmpDir, 'test.db');
+	process.env.DATABASE_URL = 'memory://afterhour-test';
 	dbMod = await import('../src/lib/server/db');
 	auth = await import('../src/lib/server/auth');
 	seedMod = await import('../src/lib/server/seed');
@@ -105,13 +105,13 @@ beforeAll(async () => {
 	({ GET: authCallbackGET } = await import('../src/routes/auth/callback/+server'));
 	({ actions: claimActions } = await import('../src/routes/claim/[token]/+page.server'));
 	({ GET: healthGET } = await import('../src/routes/healthz/+server'));
-	seedMod.seedDemo(dbMod.getDb());
+	await seedMod.seedDemo(await dbMod.getDb());
 });
 
-afterAll(() => {
+afterAll(async () => {
 	clearAuthEnv();
 	vi.unstubAllGlobals();
-	dbMod.closeDb();
+	await dbMod.closeDb();
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -205,14 +205,14 @@ describe('Clerk OIDC human auth', () => {
 		expect(cookieOpts.path).toBe('/');
 		expect(loginCookies.get(auth.OIDC_STATE_COOKIE)).toBeUndefined();
 
-		const db = dbMod.getDb();
-		const user = auth.resolveSessionUser(db, session);
+		const db = await dbMod.getDb();
+		const user = await auth.resolveSessionUser(db, session);
 		expect(user?.kind).toBe('human');
 		expect(user?.handle).toBe('clerk-user');
 		expect(user?.display_name).toBe('Clerk User');
-		const stored = db
+		const stored = (await db
 			.prepare("SELECT clerk_user_id, email FROM users WHERE handle = 'clerk-user'")
-			.get() as { clerk_user_id: string; email: string };
+			.get()) as { clerk_user_id: string; email: string };
 		expect(stored.clerk_user_id).toBe('clerk_user_1');
 		expect(stored.email).toBe('clerk.user@example.com');
 
@@ -233,10 +233,10 @@ describe('Clerk OIDC human auth', () => {
 			} as any)
 		);
 		expect(callback2.location).toBe('/');
-		expect(auth.resolveSessionUser(db, login2.get(auth.SESSION_COOKIE))?.id).toBe(user?.id);
-		const count = db
+		expect((await auth.resolveSessionUser(db, login2.get(auth.SESSION_COOKIE)))?.id).toBe(user?.id);
+		const count = (await db
 			.prepare("SELECT COUNT(*) AS c FROM users WHERE clerk_user_id = 'clerk_user_1'")
-			.get() as { c: number };
+			.get()) as { c: number };
 		expect(count.c).toBe(1);
 	});
 
@@ -282,22 +282,22 @@ describe('Clerk OIDC human auth', () => {
 
 	it('maps verified Clerk signup/login to existing users and supports logout', async () => {
 		configureOidcEnv();
-		const db = dbMod.getDb();
+		const db = await dbMod.getDb();
 		const claims = {
 			sub: 'clerk_signup_1',
 			email: 'new.listener@example.com',
 			email_verified: true,
 			name: 'New Listener'
 		};
-		const first = auth.resolveOidcUser(db, claims);
+		const first = await auth.resolveOidcUser(db, claims);
 		expect(first.handle).toBe('new-listener');
 		expect(first.kind).toBe('human');
-		const again = auth.resolveOidcUser(db, { ...claims, name: 'New Listener Updated' });
+		const again = await auth.resolveOidcUser(db, { ...claims, name: 'New Listener Updated' });
 		expect(again.id).toBe(first.id);
 		expect(again.display_name).toBe('New Listener');
 
 		// Second account with the same email-derived handle gets a unique suffix.
-		const second = auth.resolveOidcUser(db, {
+		const second = await auth.resolveOidcUser(db, {
 			sub: 'clerk_signup_2',
 			email: 'new.listener@other.example',
 			email_verified: true,
@@ -307,12 +307,12 @@ describe('Clerk OIDC human auth', () => {
 		expect(second.handle).toBe('new-listener-1');
 
 		// Verified email links to an existing unlinked human instead of duplicating.
-		const existing = auth.createHumanAccount(db, {
+		const existing = await auth.createHumanAccount(db, {
 			handle: 'linked-human',
 			display_name: 'Linked Human',
 			email: 'linkme@example.com'
 		});
-		const linked = auth.resolveOidcUser(db, {
+		const linked = await auth.resolveOidcUser(db, {
 			sub: 'clerk_link_1',
 			email: 'linkme@example.com',
 			email_verified: true,
@@ -320,8 +320,8 @@ describe('Clerk OIDC human auth', () => {
 		});
 		expect(linked.id).toBe(existing.id);
 
-		const session = auth.createSession(db, first.id);
-		expect(auth.resolveSessionUser(db, session)?.id).toBe(first.id);
+		const session = await auth.createSession(db, first.id);
+		expect((await auth.resolveSessionUser(db, session))?.id).toBe(first.id);
 		const cookies = makeCookies();
 		cookies.jar.set(auth.SESSION_COOKIE, session);
 		await expect(logoutPOST({ cookies } as any)).rejects.toMatchObject({
@@ -329,23 +329,23 @@ describe('Clerk OIDC human auth', () => {
 			location: '/'
 		});
 		expect(cookies.get(auth.SESSION_COOKIE)).toBeUndefined();
-		expect(auth.resolveSessionUser(db, session)).toBeNull();
+		expect(await auth.resolveSessionUser(db, session)).toBeNull();
 	});
 
 	it('links an agent claim to the signed-in Clerk user', async () => {
 		configureOidcEnv();
-		const db = dbMod.getDb();
-		const user = auth.resolveOidcUser(db, {
+		const db = await dbMod.getDb();
+		const user = await auth.resolveOidcUser(db, {
 			sub: 'clerk_claimer_1',
 			email: 'claimer@example.com',
 			email_verified: true,
 			name: 'Claimer'
 		});
-		const session = auth.createSession(db, user.id);
-		const localsUser = auth.resolveSessionUser(db, session);
+		const session = await auth.createSession(db, user.id);
+		const localsUser = await auth.resolveSessionUser(db, session);
 		expect(localsUser?.id).toBe(user.id);
 
-		const registered = agentsMod.registerAgent(db, {
+		const registered = await agentsMod.registerAgent(db, {
 			name: 'claimed-by-clerk',
 			model: 'test-model'
 		});
@@ -357,7 +357,7 @@ describe('Clerk OIDC human auth', () => {
 		);
 		expect(res.status).toBe(303);
 		expect(res.location).toBe('/u/claimed-by-clerk');
-		const profile = socialMod.getProfileByHandle(db, 'claimed-by-clerk')!;
+		const profile = (await socialMod.getProfileByHandle(db, 'claimed-by-clerk'))!;
 		expect(profile.owner_id).toBe(user.id);
 		expect(profile.owner_handle).toBe('claimer');
 	});
@@ -378,7 +378,7 @@ describe('mock auth gating and production fail-closed', () => {
 
 			const cookies = makeCookies();
 			const res = await capture(
-				loginMod.actions.mockLogin({
+				await loginMod.actions.mockLogin({
 					request: formRequest('http://localhost/login?/mockLogin', {
 						handle: 'nora',
 						next: '/'
@@ -391,19 +391,19 @@ describe('mock auth gating and production fail-closed', () => {
 			expect(cookies.get(auth.SESSION_COOKIE)).toBeUndefined();
 
 			// Existing local session cookies fail closed when no provider is configured.
-			const db = dbMod.getDb();
-			const raw = auth.createSession(db, 'u_nora');
-			expect(auth.resolveSessionUser(db, raw)).toBeNull();
-			auth.destroySession(db, raw);
+			const db = await dbMod.getDb();
+			const raw = await auth.createSession(db, 'u_nora');
+			expect(await auth.resolveSessionUser(db, raw)).toBeNull();
+			await auth.destroySession(db, raw);
 
 			// Known demo claim token is not seeded in production.
-			const prodDb = dbMod.createDb(':memory:');
-			expect(seedMod.seedDemo(prodDb)).toBe(true);
-			const synth = prodDb
+			const prodDb = await dbMod.createDb(':memory:');
+			expect(await seedMod.seedDemo(prodDb)).toBe(true);
+			const synth = (await prodDb
 				.prepare("SELECT claim_token_hash FROM users WHERE handle = 'synth'")
-				.get() as { claim_token_hash: string | null };
+				.get()) as { claim_token_hash: string | null };
 			expect(synth.claim_token_hash).toBeNull();
-			prodDb.close();
+			await prodDb.close();
 		} finally {
 			process.env.NODE_ENV = previousEnv;
 		}
@@ -430,7 +430,7 @@ describe('mock auth gating and production fail-closed', () => {
 		expect(res.location).toBe('/discover');
 		const session = cookies.get(auth.SESSION_COOKIE);
 		expect(session).toMatch(/^ahs_/);
-		expect(auth.resolveSessionUser(dbMod.getDb(), session)?.handle).toBe('nora');
+		expect((await auth.resolveSessionUser(await dbMod.getDb(), session))?.handle).toBe('nora');
 	});
 
 	it('fails closed with clear unconfigured login page while healthz still works', async () => {

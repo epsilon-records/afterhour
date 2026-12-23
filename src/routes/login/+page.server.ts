@@ -21,12 +21,12 @@ const ERROR_MESSAGES: Record<string, string> = {
 	access_denied: 'Sign-in was cancelled.'
 };
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url }) => {
 	const mockEnabled = mockAuthAllowed();
 	const oidcEnabled = oidcConfigured();
 	const errorCode = url.searchParams.get('error');
 	return {
-		humans: mockEnabled ? listHumans(getDb()) : [],
+		humans: mockEnabled ? await listHumans(await getDb()) : [],
 		mockEnabled,
 		oidcEnabled,
 		error: errorCode ? (ERROR_MESSAGES[errorCode] ?? 'Sign-in failed. Please try again.') : null,
@@ -42,20 +42,20 @@ export const actions: Actions = {
 				action: 'mockLogin'
 			});
 		}
-		const db = getDb();
+		const db = await getDb();
 		const form = await request.formData();
 		const handle = String(form.get('handle') ?? '')
 			.trim()
 			.toLowerCase()
 			.replace(/^@/, '');
 		const next = safeNext(String(form.get('next') ?? '/'));
-		const human = db
+		const human = (await db
 			.prepare("SELECT id FROM users WHERE handle = ? AND kind = 'human'")
-			.get(handle) as { id: string } | undefined;
+			.get(handle)) as { id: string } | undefined;
 		if (!human) {
 			return fail(400, { error: 'No human account with that handle.', action: 'mockLogin' });
 		}
-		const raw = rotateSession(db, human.id, cookies.get(SESSION_COOKIE) ?? null);
+		const raw = await rotateSession(db, human.id, cookies.get(SESSION_COOKIE) ?? null);
 		cookies.set(SESSION_COOKIE, raw, sessionCookieOptions());
 		throw redirect(303, next);
 	}

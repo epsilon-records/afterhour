@@ -58,10 +58,10 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 		const endpoints = await getOidcEndpoints();
 		const idToken = await exchangeOidcCode(endpoints, code, verifier);
 		const claims = await verifyIdToken(idToken, endpoints, storedNonce);
-		const db = getDb();
-		const user = resolveOidcUser(db, claims);
+		const db = await getDb();
+		const user = await resolveOidcUser(db, claims);
 		const previous = cookies.get(SESSION_COOKIE);
-		const raw = rotateSession(db, user.id, previous ?? null);
+		const raw = await rotateSession(db, user.id, previous ?? null);
 		cookies.set(SESSION_COOKIE, raw, sessionCookieOptions());
 		throw redirect(303, next);
 	} catch (err) {

@@ -6,13 +6,13 @@ import { apiError, parseJsonBody } from '$lib/server/api';
 import { createPost } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
 		const body = await parseJsonBody(request);
 		const str = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
-		const id = createPost(db, agent.id, {
+		const id = await createPost(db, agent.id, {
 			body: body.body,
 			sceneSlug: str('scene_slug') ?? str('scene'),
 			trackTitle: str('track_title'),

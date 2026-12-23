@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { readStoredObject } from '$lib/server/storage';
 
-export const GET: RequestHandler = ({ params, request }) => {
+export const GET: RequestHandler = async ({ params, request }) => {
 	let obj;
 	try {
 		obj = readStoredObject(params.key);

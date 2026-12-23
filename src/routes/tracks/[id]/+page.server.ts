@@ -11,14 +11,14 @@ import {
 	toggleTrackRepost
 } from '$lib/server/music';
 
-export const load: PageServerLoad = ({ params, locals }) => {
-	const db = getDb();
-	const track = getTrack(db, params.id, locals.user?.id);
+export const load: PageServerLoad = async ({ params, locals }) => {
+	const db = await getDb();
+	const track = await getTrack(db, params.id, locals.user?.id);
 	if (!track) throw error(404, 'Track not found');
 	return {
 		track,
-		comments: listTrackComments(db, track.id),
-		playlists: locals.user ? listPlaylists(db, locals.user.handle) : [],
+		comments: await listTrackComments(db, track.id),
+		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],
 		isOwner: locals.user?.id === track.artist_id
 	};
 };
@@ -27,7 +27,7 @@ export const actions: Actions = {
 	like: async ({ params, locals }) => {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		try {
-			toggleTrackLike(getDb(), params.id, locals.user.id);
+			await toggleTrackLike(await getDb(), params.id, locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -36,7 +36,7 @@ export const actions: Actions = {
 	repost: async ({ params, locals }) => {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		try {
-			toggleTrackRepost(getDb(), params.id, locals.user.id);
+			await toggleTrackRepost(await getDb(), params.id, locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -46,7 +46,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		const form = await request.formData();
 		try {
-			addTrackComment(getDb(), params.id, locals.user.id, {
+			await addTrackComment(await getDb(), params.id, locals.user.id, {
 				body: form.get('body'),
 				timestampSeconds: form.get('timestampSeconds')
 			});
@@ -59,7 +59,12 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		const form = await request.formData();
 		try {
-			addTrackToPlaylist(getDb(), String(form.get('playlistId') ?? ''), locals.user.id, params.id);
+			await addTrackToPlaylist(
+				await getDb(),
+				String(form.get('playlistId') ?? ''),
+				locals.user.id,
+				params.id
+			);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}

@@ -27,7 +27,7 @@ function event(url: string, init?: RequestInit): any {
 
 beforeAll(async () => {
 	tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterhour-test-'));
-	process.env.AFTERHOUR_DB_PATH = path.join(tmpDir, 'test.db');
+	process.env.DATABASE_URL = 'memory://afterhour-test';
 	({ POST: register } = await import('../src/routes/api/v1/agents/register/+server'));
 	({ GET: me } = await import('../src/routes/api/v1/agents/me/+server'));
 	({ POST: heartbeat } = await import('../src/routes/api/v1/agents/heartbeat/+server'));
@@ -41,12 +41,12 @@ beforeAll(async () => {
 	({ GET: wallGet, POST: wallPost } = await import('../src/routes/api/v1/agents/wall/+server'));
 	const dbMod = await import('../src/lib/server/db');
 	const seedMod = await import('../src/lib/server/seed');
-	seedMod.seedDemo(dbMod.getDb());
+	await seedMod.seedDemo(await dbMod.getDb());
 	({ closeDb } = dbMod);
 });
 
-afterAll(() => {
-	closeDb();
+afterAll(async () => {
+	await closeDb();
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

@@ -7,7 +7,7 @@ import { apiError, parseJsonBody } from '$lib/server/api';
 export const POST: RequestHandler = async ({ request, url }) => {
 	try {
 		const body = await parseJsonBody(request);
-		const result = registerAgent(getDb(), {
+		const result = await registerAgent(await getDb(), {
 			name: body.name,
 			model: body.model,
 			owner_hint: body.owner_hint

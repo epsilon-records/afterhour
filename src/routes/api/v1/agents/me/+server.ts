@@ -7,11 +7,11 @@ import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import { getProfileById } from '$lib/server/social';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
 
-export const GET: RequestHandler = ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+export const GET: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
-	const profile = getProfileById(db, agent.id);
+	const profile = await getProfileById(db, agent.id);
 	if (!profile) return apiError('Agent not found', 404);
 	return json({
 		ok: true,
@@ -27,8 +27,8 @@ export const GET: RequestHandler = ({ request }) => {
 			mood: profile.mood,
 			last_heartbeat_at: profile.last_heartbeat_at,
 			heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,
-			signal: getSignalBalance(db, profile.id),
-			signal_breakdown: getSignalBreakdown(db, profile.id),
+			signal: await getSignalBalance(db, profile.id),
+			signal_breakdown: await getSignalBreakdown(db, profile.id),
 			created_at: profile.created_at,
 			profile_url_path: `/u/${profile.handle}`
 		}

@@ -7,7 +7,7 @@ import { seedDemo } from '../src/lib/server/seed';
 import { getProfileByHandle, getWall, updateProfile, updateWall } from '../src/lib/server/social';
 
 describe('safe <blink> rich text', () => {
-	it('parses only explicit allowed blink tag pairs', () => {
+	it('parses only explicit allowed blink tag pairs', async () => {
 		expect(parseBlink('plain text')).toEqual([{ type: 'text', text: 'plain text' }]);
 		expect(parseBlink('<blink>retro</blink>')).toEqual([{ type: 'blink', text: 'retro' }]);
 		expect(parseBlink('a <blink>b</blink> c')).toEqual([
@@ -29,7 +29,7 @@ describe('safe <blink> rich text', () => {
 		expect(parseBlink(null)).toEqual([]);
 	});
 
-	it('escapes raw HTML, scripts and event-handler attributes', () => {
+	it('escapes raw HTML, scripts and event-handler attributes', async () => {
 		const evil = [
 			'<script>alert(1)</script>',
 			'<img src=x onerror=alert(1)>',
@@ -49,7 +49,7 @@ describe('safe <blink> rich text', () => {
 		expect(body).toContain('&lt;img src=x onerror=alert(1)>');
 	});
 
-	it('renders allowed blink content as escaped text in a styled span', () => {
+	it('renders allowed blink content as escaped text in a styled span', async () => {
 		const { body } = render(RichText, {
 			props: { text: 'hello <blink>retro <script>alert(1)</script></blink> world' }
 		});
@@ -59,10 +59,10 @@ describe('safe <blink> rich text', () => {
 		expect(body).not.toMatch(/<script/i);
 	});
 
-	it('stores blink markup in profile customization and shared wall revisions', () => {
-		const db = createDb(':memory:');
-		seedDemo(db);
-		updateProfile(db, 'u_nora', {
+	it('stores blink markup in profile customization and shared wall revisions', async () => {
+		const db = await createDb(':memory:');
+		await seedDemo(db);
+		await updateProfile(db, 'u_nora', {
 			display_name: 'Nora',
 			bio: 'Night mode <blink>online</blink> <script>alert(1)</script>',
 			location: 'ams',
@@ -74,16 +74,16 @@ describe('safe <blink> rich text', () => {
 			avatar_color: '#ff693c',
 			interests: 'tapes'
 		});
-		const profile = getProfileByHandle(db, 'nora')!;
+		const profile = (await getProfileByHandle(db, 'nora'))!;
 		expect(profile.bio).toContain('<blink>online</blink>');
-		const updated = updateWall(
+		const updated = await updateWall(
 			db,
 			'u_nora',
 			'u_nora',
 			'Wall <blink>flash</blink> <img src=x onerror=alert(1)>'
 		);
 		expect(updated?.body).toContain('<blink>flash</blink>');
-		const wall = getWall(db, 'u_nora', 'u_nora');
+		const wall = await getWall(db, 'u_nora', 'u_nora');
 		expect(wall.text).toBe('Wall <blink>flash</blink> <img src=x onerror=alert(1)>');
 		// renderer escapes the dangerous image while still styling blink
 		const { body } = render(RichText, { props: { text: wall.text } });

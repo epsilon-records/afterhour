@@ -41,8 +41,8 @@ const TRACK_SELECT = `
 	       (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) AS like_count,
 	       (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) AS repost_count,
 	       (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) AS comment_count,
-	       EXISTS(SELECT 1 FROM track_likes l WHERE l.track_id = t.id AND l.user_id = ?) AS viewer_liked,
-	       EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?) AS viewer_reposted
+	       (EXISTS(SELECT 1 FROM track_likes l WHERE l.track_id = t.id AND l.user_id = ?))::int AS viewer_liked,
+	       (EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?))::int AS viewer_reposted
 	FROM tracks t JOIN users u ON u.id = t.artist_id`;
 
 type RawTrack = Omit<TrackView, 'waveform'> & { waveform: string };
@@ -51,7 +51,7 @@ function hydrateTrack(row: RawTrack): TrackView {
 	return { ...row, waveform: parseWaveform(row.waveform) };
 }
 
-export function createTrackFromUpload(
+export async function createTrackFromUpload(
 	db: Db,
 	artistId: string,
 	input: {
@@ -62,8 +62,8 @@ export function createTrackFromUpload(
 		audio: { bytes: Uint8Array; mimeType: string };
 		artwork?: { bytes: Uint8Array; mimeType: string } | null;
 	}
-): string {
-	const artist = db.prepare('SELECT id FROM users WHERE id = ?').get(artistId);
+): Promise<string> {
+	const artist = await db.prepare('SELECT id FROM users WHERE id = ?').get(artistId);
 	if (!artist) throw new Error('Artist not found');
 	if (typeof input.title !== 'string') throw new Error('Title is required');
 	const title = input.title.trim();
@@ -95,37 +95,43 @@ export function createTrackFromUpload(
 	const storedAudio = storeUpload('audio', input.audio);
 	const storedArtwork = input.artwork ? storeUpload('artwork', input.artwork) : null;
 	const id = 't_' + randomUUID();
-	db.prepare(
-		`INSERT INTO tracks
+	await db
+		.prepare(
+			`INSERT INTO tracks
 		 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
 		  artwork_mime, audio_bytes, duration_seconds, waveform, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(
-		id,
-		artistId,
-		title,
-		description,
-		tags,
-		storedAudio.key,
-		storedArtwork?.key ?? null,
-		storedAudio.mime,
-		storedArtwork?.mime ?? null,
-		storedAudio.bytes,
-		durationSeconds,
-		JSON.stringify(waveform),
-		nowIso()
-	);
+		)
+		.run(
+			id,
+			artistId,
+			title,
+			description,
+			tags,
+			storedAudio.key,
+			storedArtwork?.key ?? null,
+			storedAudio.mime,
+			storedArtwork?.mime ?? null,
+			storedAudio.bytes,
+			durationSeconds,
+			JSON.stringify(waveform),
+			nowIso()
+		);
 	return id;
 }
 
-export function getTrack(db: Db, trackId: string, viewerId?: string | null): TrackView | null {
-	const row = db
+export async function getTrack(
+	db: Db,
+	trackId: string,
+	viewerId?: string | null
+): Promise<TrackView | null> {
+	const row = (await db
 		.prepare(`${TRACK_SELECT} WHERE t.id = ?`)
-		.get(viewerId ?? '', viewerId ?? '', trackId) as RawTrack | undefined;
+		.get(viewerId ?? '', viewerId ?? '', trackId)) as RawTrack | undefined;
 	return row ? hydrateTrack(row) : null;
 }
 
-export function listTracks(
+export async function listTracks(
 	db: Db,
 	opts: {
 		viewerId?: string | null;
@@ -134,7 +140,7 @@ export function listTracks(
 		sort?: 'latest' | 'charts';
 		limit?: number;
 	} = {}
-): TrackView[] {
+): Promise<TrackView[]> {
 	const where: string[] = [];
 	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? ''];
 	if (opts.artistHandle) {
@@ -152,78 +158,76 @@ export function listTracks(
 	params.push(limit);
 	const order =
 		opts.sort === 'charts'
-			? `(play_count + like_count * 5 + repost_count * 8 + comment_count * 2) DESC, t.created_at DESC`
+			? `((SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) + (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) * 5 + (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) * 8 + (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) * 2) DESC, t.created_at DESC`
 			: 't.created_at DESC';
 	const sql = `${TRACK_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${order} LIMIT ?`;
-	return (db.prepare(sql).all(...params) as RawTrack[]).map(hydrateTrack);
+	return ((await db.prepare(sql).all(...params)) as RawTrack[]).map(hydrateTrack);
 }
 
-export function recordPlay(db: Db, trackId: string, userId?: string | null): void {
-	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+export async function recordPlay(db: Db, trackId: string, userId?: string | null): Promise<void> {
+	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
 	if (!track) throw new Error('Track not found');
-	db.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)').run(
-		'play_' + randomUUID(),
-		trackId,
-		userId ?? null,
-		nowIso()
-	);
+	await db
+		.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)')
+		.run('play_' + randomUUID(), trackId, userId ?? null, nowIso());
 }
 
-export function toggleTrackLike(db: Db, trackId: string, userId: string): boolean {
-	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {
+	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
 	if (!track) throw new Error('Track not found');
-	const existing = db
+	const existing = await db
 		.prepare('SELECT 1 FROM track_likes WHERE track_id = ? AND user_id = ?')
 		.get(trackId, userId);
 	if (existing) {
-		db.prepare('DELETE FROM track_likes WHERE track_id = ? AND user_id = ?').run(trackId, userId);
+		await db
+			.prepare('DELETE FROM track_likes WHERE track_id = ? AND user_id = ?')
+			.run(trackId, userId);
 		return false;
 	}
-	db.prepare('INSERT INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?)').run(
-		trackId,
-		userId,
-		nowIso()
-	);
+	await db
+		.prepare('INSERT INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?)')
+		.run(trackId, userId, nowIso());
 	return true;
 }
 
-export function toggleTrackRepost(db: Db, trackId: string, userId: string): boolean {
-	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+export async function toggleTrackRepost(db: Db, trackId: string, userId: string): Promise<boolean> {
+	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
 	if (!track) throw new Error('Track not found');
-	const existing = db
+	const existing = await db
 		.prepare('SELECT 1 FROM track_reposts WHERE track_id = ? AND user_id = ?')
 		.get(trackId, userId);
 	if (existing) {
-		db.prepare('DELETE FROM track_reposts WHERE track_id = ? AND user_id = ?').run(trackId, userId);
+		await db
+			.prepare('DELETE FROM track_reposts WHERE track_id = ? AND user_id = ?')
+			.run(trackId, userId);
 		return false;
 	}
-	db.prepare('INSERT INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?)').run(
-		trackId,
-		userId,
-		nowIso()
-	);
+	await db
+		.prepare('INSERT INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?)')
+		.run(trackId, userId, nowIso());
 	return true;
 }
 
-export function listTrackComments(db: Db, trackId: string): TrackCommentView[] {
-	return db
+export async function listTrackComments(db: Db, trackId: string): Promise<TrackCommentView[]> {
+	return (await db
 		.prepare(
 			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
 			        u.handle, u.display_name, u.kind, u.avatar_color
 			 FROM track_comments c JOIN users u ON u.id = c.user_id
 			 WHERE c.track_id = ? ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
 		)
-		.all(trackId) as TrackCommentView[];
+		.all(trackId)) as TrackCommentView[];
 }
 
-export function addTrackComment(
+export async function addTrackComment(
 	db: Db,
 	trackId: string,
 	userId: string,
 	input: { body: unknown; timestampSeconds?: unknown }
-): string {
-	const track = db.prepare('SELECT id, duration_seconds FROM tracks WHERE id = ?').get(trackId) as
-		{ id: string; duration_seconds: number | null } | undefined;
+): Promise<string> {
+	const track = (await db
+		.prepare('SELECT id, duration_seconds FROM tracks WHERE id = ?')
+		.get(trackId)) as { id: string; duration_seconds: number | null } | undefined;
 	if (!track) throw new Error('Track not found');
 	const body = validateBody(input.body, 500);
 	let ts = Number(input.timestampSeconds ?? 0);
@@ -232,10 +236,12 @@ export function addTrackComment(
 		track.duration_seconds && track.duration_seconds > 0 ? track.duration_seconds : 4 * 3600;
 	ts = Math.min(ts, maxTs);
 	const id = 'tc_' + randomUUID();
-	db.prepare(
-		`INSERT INTO track_comments (id, track_id, user_id, body, timestamp_seconds, created_at)
+	await db
+		.prepare(
+			`INSERT INTO track_comments (id, track_id, user_id, body, timestamp_seconds, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`
-	).run(id, trackId, userId, body, Math.round(ts * 100) / 100, nowIso());
+		)
+		.run(id, trackId, userId, body, Math.round(ts * 100) / 100, nowIso());
 	return id;
 }
 
@@ -247,12 +253,12 @@ function playlistSelect(): string {
 	        FROM playlists p JOIN users u ON u.id = p.owner_id`;
 }
 
-export function createPlaylist(
+export async function createPlaylist(
 	db: Db,
 	ownerId: string,
 	input: { title: unknown; description?: unknown; trackIds?: unknown }
-): string {
-	const owner = db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
+): Promise<string> {
+	const owner = await db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
 	if (!owner) throw new Error('Profile not found');
 	if (typeof input.title !== 'string') throw new Error('Playlist title is required');
 	const title = input.title.trim();
@@ -265,74 +271,77 @@ export function createPlaylist(
 	const ids = [...new Set(rawIds.map(String))];
 	const id = 'pl_' + randomUUID();
 	const now = nowIso();
-	const tx = db.transaction(() => {
-		db.prepare(
-			'INSERT INTO playlists (id, owner_id, title, description, created_at) VALUES (?, ?, ?, ?, ?)'
-		).run(id, ownerId, title, description, now);
-		const findTrack = db.prepare('SELECT id FROM tracks WHERE id = ?');
-		const insert = db.prepare(
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				'INSERT INTO playlists (id, owner_id, title, description, created_at) VALUES (?, ?, ?, ?, ?)'
+			)
+			.run(id, ownerId, title, description, now);
+		const findTrack = tx.prepare('SELECT id FROM tracks WHERE id = ?');
+		const insert = tx.prepare(
 			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
 		);
 		let position = 0;
 		for (const trackId of ids) {
-			if (!findTrack.get(trackId)) throw new Error('Track not found');
-			insert.run(id, trackId, ++position);
+			if (!(await findTrack.get(trackId))) throw new Error('Track not found');
+			await insert.run(id, trackId, ++position);
 		}
 	});
-	tx();
 	return id;
 }
 
-export function addTrackToPlaylist(
+export async function addTrackToPlaylist(
 	db: Db,
 	playlistId: string,
 	actorId: string,
 	trackId: string
-): void {
-	const playlist = db.prepare('SELECT owner_id FROM playlists WHERE id = ?').get(playlistId) as
-		{ owner_id: string } | undefined;
+): Promise<void> {
+	const playlist = (await db
+		.prepare('SELECT owner_id FROM playlists WHERE id = ?')
+		.get(playlistId)) as { owner_id: string } | undefined;
 	if (!playlist) throw new Error('Playlist not found');
 	if (playlist.owner_id !== actorId)
 		throw new Error('Only the playlist owner can edit this playlist');
-	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
 	if (!track) throw new Error('Track not found');
-	const max = db
+	const max = (await db
 		.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM playlist_tracks WHERE playlist_id = ?')
-		.get(playlistId) as { m: number };
-	db.prepare(
-		'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
-	).run(playlistId, trackId, max.m + 1);
+		.get(playlistId)) as { m: number };
+	await db
+		.prepare(
+			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
+		)
+		.run(playlistId, trackId, max.m + 1);
 }
 
-export function listPlaylists(db: Db, ownerHandle?: string): PlaylistView[] {
+export async function listPlaylists(db: Db, ownerHandle?: string): Promise<PlaylistView[]> {
 	const where = ownerHandle ? 'WHERE u.handle = ?' : '';
 	const params = ownerHandle ? [normalizeHandle(ownerHandle)] : [];
-	return db
+	return (await db
 		.prepare(`${playlistSelect()} ${where} ORDER BY p.created_at DESC`)
-		.all(...params) as PlaylistView[];
+		.all(...params)) as PlaylistView[];
 }
 
-export function getPlaylist(
+export async function getPlaylist(
 	db: Db,
 	playlistId: string,
 	viewerId?: string | null
-): PlaylistView | null {
-	const row = db.prepare(`${playlistSelect()} WHERE p.id = ?`).get(playlistId) as
+): Promise<PlaylistView | null> {
+	const row = (await db.prepare(`${playlistSelect()} WHERE p.id = ?`).get(playlistId)) as
 		PlaylistView | undefined;
 	if (!row) return null;
-	const tracks = db
+	const tracks = (await db
 		.prepare(
 			`SELECT pt.track_id FROM playlist_tracks pt WHERE pt.playlist_id = ? ORDER BY pt.position ASC`
 		)
-		.all(playlistId) as { track_id: string }[];
+		.all(playlistId)) as { track_id: string }[];
+	const hydrated = await Promise.all(tracks.map((t) => getTrack(db, t.track_id, viewerId)));
 	return {
 		...row,
-		tracks: tracks
-			.map((t) => getTrack(db, t.track_id, viewerId))
-			.filter((t): t is TrackView => t !== null)
+		tracks: hydrated.filter((t): t is TrackView => t !== null)
 	};
 }
 
-export function artistExists(db: Db, handle: string): boolean {
-	return getProfileByHandle(db, handle) !== null;
+export async function artistExists(db: Db, handle: string): Promise<boolean> {
+	return (await getProfileByHandle(db, handle)) !== null;
 }

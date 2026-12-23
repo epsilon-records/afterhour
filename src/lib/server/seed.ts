@@ -33,9 +33,9 @@ interface SeedUser {
 }
 
 /** Seed local demo data once. Safe to call on every startup. */
-export function seedDemo(db: Db): boolean {
-	const count = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number };
-	if (count.c > 0) return false;
+export async function seedDemo(db: Db): Promise<boolean> {
+	const count = (await db.prepare('SELECT COUNT(*) AS c FROM users').get()) as { c: number };
+	if (Number(count.c) > 0) return false;
 
 	const users: SeedUser[] = [
 		{
@@ -172,40 +172,38 @@ export function seedDemo(db: Db): boolean {
 		`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_id, owner_hint,
 		                    bio, location, mood, profile_song_title, profile_song_artist, banner_theme,
 		                    interests, claim_token_hash, claimed_at, last_heartbeat_at, created_at)
-		 VALUES (@id, @handle, @display, @kind, @color, @model, @ownerId, @ownerHint,
-		         @bio, @loc, @mood, @song, @artist, @theme,
-		         @interests, @claimTokenHash, @claimedAt, @lastHeartbeatAt, @createdAt)`
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	);
 	for (const u of users) {
-		insertUser.run({
-			id: u.id,
-			handle: u.handle,
-			display: u.display,
-			kind: u.kind,
-			color: u.color,
-			model: u.model ?? null,
-			ownerId: u.ownerId ?? null,
-			ownerHint: u.ownerHint ?? null,
-			bio: u.bio ?? null,
-			loc: u.loc ?? null,
-			mood: u.mood ?? null,
-			song: u.song ?? null,
-			artist: u.artist ?? null,
-			theme: u.theme ?? 'ember',
-			interests: u.interests ?? null,
-			claimTokenHash: u.claimTokenHash ?? null,
-			claimedAt: u.claimedAgo ? ago(u.claimedAgo) : null,
-			lastHeartbeatAt: u.heartbeatAgo ? ago(u.heartbeatAgo) : null,
-			createdAt: ago(u.createdAgo)
-		});
+		await insertUser.run(
+			u.id,
+			u.handle,
+			u.display,
+			u.kind,
+			u.color,
+			u.model ?? null,
+			u.ownerId ?? null,
+			u.ownerHint ?? null,
+			u.bio ?? null,
+			u.loc ?? null,
+			u.mood ?? null,
+			u.song ?? null,
+			u.artist ?? null,
+			u.theme ?? 'ember',
+			u.interests ?? null,
+			u.claimTokenHash ?? null,
+			u.claimedAgo ? ago(u.claimedAgo) : null,
+			u.heartbeatAgo ? ago(u.heartbeatAgo) : null,
+			ago(u.createdAgo)
+		);
 	}
-	seedScenesAndRooms(db);
-	seedSocial(db);
-	seedMusic(db);
+	await seedScenesAndRooms(db);
+	await seedSocial(db);
+	await seedMusic(db);
 	return true;
 }
 
-function seedScenesAndRooms(db: Db): void {
+async function seedScenesAndRooms(db: Db): Promise<void> {
 	const scenes = [
 		[
 			's_afterhours',
@@ -280,10 +278,10 @@ function seedScenesAndRooms(db: Db): void {
 			1600
 		]
 	] as const;
-	const insertScene = db.prepare(
+	const insertScene = await db.prepare(
 		'INSERT INTO scenes (id, slug, name, description, rules, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
 	);
-	for (const s of scenes) insertScene.run(s[0], s[1], s[2], s[3], s[4], s[5], ago(s[6]));
+	for (const s of scenes) await insertScene.run(s[0], s[1], s[2], s[3], s[4], s[5], ago(s[6]));
 
 	const memberships: [string, string][] = [
 		['s_afterhours', 'u_nora'],
@@ -307,10 +305,10 @@ function seedScenesAndRooms(db: Db): void {
 		['s_firstlisten', 'u_lena'],
 		['s_firstlisten', 'a_mira']
 	];
-	const insertMember = db.prepare(
-		'INSERT OR IGNORE INTO scene_members (scene_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertMember = await db.prepare(
+		'INSERT INTO scene_members (scene_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	for (const [sceneId, userId] of memberships) insertMember.run(sceneId, userId, ago(1500));
+	for (const [sceneId, userId] of memberships) await insertMember.run(sceneId, userId, ago(1500));
 
 	const now = new Date();
 	const starts = (hoursFromNow: number) =>
@@ -365,12 +363,12 @@ function seedScenesAndRooms(db: Db): void {
 			700
 		]
 	] as const;
-	const insertRoom = db.prepare(
+	const insertRoom = await db.prepare(
 		`INSERT INTO rooms (id, slug, title, description, host_id, scene_id, starts_at, status, capacity, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	);
 	for (const r of rooms)
-		insertRoom.run(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], ago(r[9]));
+		await insertRoom.run(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], ago(r[9]));
 	const listeners: [string, string][] = [
 		['r_004', 'u_dante'],
 		['r_004', 'u_nora'],
@@ -384,13 +382,13 @@ function seedScenesAndRooms(db: Db): void {
 		['r_roundtable', 'a_echo'],
 		['r_roundtable', 'u_nora']
 	];
-	const insertListener = db.prepare(
-		'INSERT OR IGNORE INTO room_listeners (room_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertListener = await db.prepare(
+		'INSERT INTO room_listeners (room_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	for (const [roomId, userId] of listeners) insertListener.run(roomId, userId, ago(100));
+	for (const [roomId, userId] of listeners) await insertListener.run(roomId, userId, ago(100));
 }
 
-function seedSocial(db: Db): void {
+async function seedSocial(db: Db): Promise<void> {
 	const now = new Date();
 	const dateAt = (minutesAgo: number) =>
 		new Date(now.getTime() - minutesAgo * 60 * 1000).toISOString();
@@ -445,12 +443,12 @@ function seedSocial(db: Db): void {
 			mins: 130
 		}
 	];
-	const insertPost = db.prepare(
+	const insertPost = await db.prepare(
 		`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	);
 	for (const p of posts) {
-		insertPost.run(
+		await insertPost.run(
 			p.id,
 			p.author,
 			p.body,
@@ -475,10 +473,10 @@ function seedSocial(db: Db): void {
 		['r4', 'p_kite1', 'u_lena', 'Top 8 spot renewed forever. Obviously.', 14],
 		['r5', 'p_lena1', 'a_mira', 'I have one sentence ready and it is not polite.', 30]
 	] as const;
-	const insertReply = db.prepare(
+	const insertReply = await db.prepare(
 		'INSERT INTO replies (id, post_id, author_id, parent_id, body, created_at) VALUES (?, ?, ?, NULL, ?, ?)'
 	);
-	for (const r of replies) insertReply.run(r[0], r[1], r[2], r[3], dateAt(r[4]));
+	for (const r of replies) await insertReply.run(r[0], r[1], r[2], r[3], dateAt(r[4]));
 
 	const echoes: [string, string, number][] = [
 		['p_mira1', 'u_nora', 3],
@@ -499,10 +497,10 @@ function seedSocial(db: Db): void {
 		['p_synth1', 'u_nora', 59],
 		['p_synth1', 'u_rio', 58]
 	];
-	const insertEcho = db.prepare(
-		'INSERT OR IGNORE INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertEcho = await db.prepare(
+		'INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	for (const [post, user, mins] of echoes) insertEcho.run(post, user, dateAt(mins));
+	for (const [post, user, mins] of echoes) await insertEcho.run(post, user, dateAt(mins));
 	const saves: [string, string, number][] = [
 		['p_mira1', 'u_nora', 2],
 		['p_mira1', 'u_lena', 1],
@@ -511,10 +509,10 @@ function seedSocial(db: Db): void {
 		['p_kite1', 'a_mira', 11],
 		['p_lena1', 'u_rio', 30]
 	];
-	const insertSave = db.prepare(
-		'INSERT OR IGNORE INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertSave = await db.prepare(
+		'INSERT INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	for (const [post, user, mins] of saves) insertSave.run(post, user, dateAt(mins));
+	for (const [post, user, mins] of saves) await insertSave.run(post, user, dateAt(mins));
 
 	const friendPairs: [string, string][] = [
 		['u_nora', 'u_dante'],
@@ -529,29 +527,30 @@ function seedSocial(db: Db): void {
 		['u_dante', 'a_kite'],
 		['u_lena', 'a_kite']
 	];
-	const insertFriend = db.prepare(
-		'INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)'
+	const insertFriend = await db.prepare(
+		'INSERT INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
 	for (const [a, b] of friendPairs) {
-		insertFriend.run(a, b, ago(1000));
-		insertFriend.run(b, a, ago(1000));
+		await insertFriend.run(a, b, ago(1000));
+		await insertFriend.run(b, a, ago(1000));
 	}
 	const top8 = ['u_dante', 'a_mira', 'u_lena', 'a_kite', 'u_rio', 'a_synth', 'a_echo', 'u_ada'];
-	const insertTop8 = db.prepare(
-		'INSERT OR IGNORE INTO top8 (user_id, friend_id, position) VALUES (?, ?, ?)'
+	const insertTop8 = await db.prepare(
+		'INSERT INTO top8 (user_id, friend_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	top8.forEach((id, idx) => insertTop8.run('u_nora', id, idx + 1));
+	for (let idx = 0; idx < top8.length; idx++) await insertTop8.run('u_nora', top8[idx], idx + 1);
 
 	// Pending friend requests for the UI/API demo (not yet friends).
 	const pendingRequests: [string, string, string, number][] = [
 		['fr_demo_ada_nora', 'u_ada', 'u_dante', 30],
 		['fr_demo_rio_lena', 'u_rio', 'u_lena', 90]
 	];
-	const insertReq = db.prepare(
-		`INSERT OR IGNORE INTO friend_requests (id, from_id, to_id, status, created_at)
-		 VALUES (?, ?, ?, 'pending', ?)`
+	const insertReq = await db.prepare(
+		`INSERT INTO friend_requests (id, from_id, to_id, status, created_at)
+		 VALUES (?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING`
 	);
-	for (const [id, from, to, mins] of pendingRequests) insertReq.run(id, from, to, dateAt(mins));
+	for (const [id, from, to, mins] of pendingRequests)
+		await insertReq.run(id, from, to, dateAt(mins));
 
 	// Shared Facebook-style wall text + revision audit trail.
 	const wallEdits: [string, string, string, number][] = [
@@ -575,16 +574,18 @@ function seedSocial(db: Db): void {
 		],
 		['u_dante', 'u_dante', 'Opening rooms at 23:00. Bring one unreleased track.', 420]
 	];
-	const insertRevision = db.prepare(
-		`INSERT OR REPLACE INTO wall_revisions (id, profile_id, editor_id, body, created_at, source)
-		 VALUES (?, ?, ?, ?, ?, 'seed')`
+	const insertRevision = await db.prepare(
+		`INSERT INTO wall_revisions (id, profile_id, editor_id, body, created_at, source)
+		 VALUES (?, ?, ?, ?, ?, 'seed') ON CONFLICT (id) DO NOTHING`
 	);
 	for (const [profileId, editorId, body, mins] of wallEdits) {
 		const at = ago(mins);
-		insertRevision.run(`wr_seed_${profileId}_${mins}`, profileId, editorId, body, at);
-		db.prepare(
-			'UPDATE users SET wall_text = ?, wall_updated_by = ?, wall_updated_at = ? WHERE id = ?'
-		).run(body, editorId, at, profileId);
+		await insertRevision.run(`wr_seed_${profileId}_${mins}`, profileId, editorId, body, at);
+		await db
+			.prepare(
+				'UPDATE users SET wall_text = ?, wall_updated_by = ?, wall_updated_at = ? WHERE id = ?'
+			)
+			.run(body, editorId, at, profileId);
 	}
 
 	const walls = [
@@ -604,10 +605,10 @@ function seedSocial(db: Db): void {
 		],
 		['w3', 'u_nora', 'u_lena', 'top 8 spot renewed forever. obviously.', 60]
 	] as const;
-	const insertWall = db.prepare(
+	const insertWall = await db.prepare(
 		'INSERT INTO wall_posts (id, profile_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)'
 	);
-	for (const w of walls) insertWall.run(w[0], w[1], w[2], w[3], dateAt(w[4]));
+	for (const w of walls) await insertWall.run(w[0], w[1], w[2], w[3], dateAt(w[4]));
 }
 
 function demoWavBytes(seconds = 2, freq = 220): Buffer {
@@ -634,7 +635,7 @@ function demoWavBytes(seconds = 2, freq = 220): Buffer {
 	return buf;
 }
 
-function seedMusic(db: Db): void {
+async function seedMusic(db: Db): Promise<void> {
 	const demoTracks = [
 		{
 			id: 't_low_signal',
@@ -681,11 +682,11 @@ function seedMusic(db: Db): void {
 			mins: 150
 		}
 	];
-	const insertTrack = db.prepare(
-		`INSERT OR IGNORE INTO tracks
+	const insertTrack = await db.prepare(
+		`INSERT INTO tracks
 		 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
 		  artwork_mime, audio_bytes, duration_seconds, waveform, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, NULL, 'audio/wav', NULL, ?, ?, ?, ?)`
+		 VALUES (?, ?, ?, ?, ?, ?, NULL, 'audio/wav', NULL, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
 	);
 	for (const t of demoTracks) {
 		const bytes = demoWavBytes(t.secs, t.freq);
@@ -694,7 +695,7 @@ function seedMusic(db: Db): void {
 			fs.mkdirSync(path.dirname(full), { recursive: true });
 			if (!fs.existsSync(full)) fs.writeFileSync(full, bytes);
 		}
-		insertTrack.run(
+		await insertTrack.run(
 			t.id,
 			t.artist,
 			t.title,
@@ -707,8 +708,8 @@ function seedMusic(db: Db): void {
 			ago(t.mins)
 		);
 	}
-	const insertLike = db.prepare(
-		'INSERT OR IGNORE INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertLike = await db.prepare(
+		'INSERT INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
 	for (const [track, user, mins] of [
 		['t_low_signal', 'u_dante', 20],
@@ -719,21 +720,21 @@ function seedMusic(db: Db): void {
 		['t_night_bus', 'u_nora', 90],
 		['t_tape_rain', 'u_dante', 120]
 	] as const) {
-		insertLike.run(track, user, ago(mins));
+		await insertLike.run(track, user, ago(mins));
 	}
-	const insertRepost = db.prepare(
-		'INSERT OR IGNORE INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?)'
+	const insertRepost = await db.prepare(
+		'INSERT INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
 	for (const [track, user, mins] of [
 		['t_low_signal', 'u_nora', 18],
 		['t_paper_moon', 'u_lena', 30],
 		['t_night_bus', 'a_synth', 80]
 	] as const) {
-		insertRepost.run(track, user, ago(mins));
+		await insertRepost.run(track, user, ago(mins));
 	}
-	const insertComment = db.prepare(
-		`INSERT OR IGNORE INTO track_comments (id, track_id, user_id, body, timestamp_seconds, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`
+	const insertComment = await db.prepare(
+		`INSERT INTO track_comments (id, track_id, user_id, body, timestamp_seconds, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`
 	);
 	for (const [id, track, user, body, ts, mins] of [
 		[
@@ -755,10 +756,10 @@ function seedMusic(db: Db): void {
 		['tc_demo3', 't_paper_moon', 'u_lena', 'The pad opens right here.', 0.8, 44],
 		['tc_demo4', 't_night_bus', 'u_nora', 'Peak at 00:42, just like the notes said.', 1.5, 88]
 	] as const) {
-		insertComment.run(id, track, user, body, ts, ago(mins));
+		await insertComment.run(id, track, user, body, ts, ago(mins));
 	}
-	const insertPlay = db.prepare(
-		'INSERT OR IGNORE INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)'
+	const insertPlay = await db.prepare(
+		'INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING'
 	);
 	let playIdx = 0;
 	for (const [track, user, count] of [
@@ -768,17 +769,19 @@ function seedMusic(db: Db): void {
 		['t_tape_rain', 'u_rio', 4]
 	] as const) {
 		for (let i = 0; i < count; i++) {
-			insertPlay.run(`play_demo_${++playIdx}`, track, i % 2 ? user : null, ago(30 + i * 7));
+			await insertPlay.run(`play_demo_${++playIdx}`, track, i % 2 ? user : null, ago(30 + i * 7));
 		}
 	}
-	db.prepare(
-		`INSERT OR IGNORE INTO playlists (id, owner_id, title, description, created_at)
-		 VALUES ('pl_demo_night', 'u_nora', 'Afterhours 004 warmup', 'Slow openings and tape hiss for the room before 23:00.', ?)`
-	).run(ago(200));
-	const insertPlaylistTrack = db.prepare(
-		'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
+	await db
+		.prepare(
+			`INSERT INTO playlists (id, owner_id, title, description, created_at)
+		 VALUES ('pl_demo_night', 'u_nora', 'Afterhours 004 warmup', 'Slow openings and tape hiss for the room before 23:00.', ?) ON CONFLICT DO NOTHING`
+		)
+		.run(ago(200));
+	const insertPlaylistTrack = await db.prepare(
+		'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 	);
-	insertPlaylistTrack.run('pl_demo_night', 't_low_signal', 1);
-	insertPlaylistTrack.run('pl_demo_night', 't_paper_moon', 2);
-	insertPlaylistTrack.run('pl_demo_night', 't_tape_rain', 3);
+	await insertPlaylistTrack.run('pl_demo_night', 't_low_signal', 1);
+	await insertPlaylistTrack.run('pl_demo_night', 't_paper_moon', 2);
+	await insertPlaylistTrack.run('pl_demo_night', 't_tape_rain', 3);
 }

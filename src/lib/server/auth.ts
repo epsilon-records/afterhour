@@ -55,12 +55,12 @@ export function demoLoginAllowed(): boolean {
  */
 export interface AuthProvider {
 	name: string;
-	resolveSession(db: Db, rawToken: string): SessionUser | null;
+	resolveSession(db: Db, rawToken: string): Promise<SessionUser | null>;
 }
 
-function resolveDbSession(db: Db, rawToken: string): SessionUser | null {
+async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser | null> {
 	const tokenHash = hashToken(rawToken);
-	const row = db
+	const row = (await db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
 			        owner.handle AS owner_handle, s.expires_at
@@ -69,7 +69,7 @@ function resolveDbSession(db: Db, rawToken: string): SessionUser | null {
 			 LEFT JOIN users owner ON owner.id = u.owner_id
 			 WHERE s.token_hash = ?`
 		)
-		.get(tokenHash) as (SessionUser & { expires_at: string }) | undefined;
+		.get(tokenHash)) as (SessionUser & { expires_at: string }) | undefined;
 	if (!row) return null;
 	if (new Date(row.expires_at).getTime() < Date.now()) return null;
 	return {
@@ -95,7 +95,7 @@ export const clerkSessionProvider: AuthProvider = {
 
 const disabledAuthProvider: AuthProvider = {
 	name: 'disabled',
-	resolveSession: () => null
+	resolveSession: async () => null
 };
 
 export function oidcIssuer(): string {
@@ -131,26 +131,35 @@ export function authMode(): 'mock' | 'oidc' | 'unconfigured' {
 	return 'unconfigured';
 }
 
-export function createSession(db: Db, userId: string, days = SESSION_DAYS): string {
+export async function createSession(db: Db, userId: string, days = SESSION_DAYS): Promise<string> {
 	const raw = generateToken('ahs', 32);
 	const now = new Date();
 	const expires = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-	db.prepare(
-		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`
-	).run(hashToken(raw), userId, now.toISOString(), expires.toISOString());
+	await db
+		.prepare(
+			`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`
+		)
+		.run(hashToken(raw), userId, now.toISOString(), expires.toISOString());
 	return raw;
 }
 
-export function destroySession(db: Db, rawToken: string): void {
-	db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
+export async function destroySession(db: Db, rawToken: string): Promise<void> {
+	await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken));
 }
 
-export function rotateSession(db: Db, userId: string, previousRawToken?: string | null): string {
-	if (previousRawToken) destroySession(db, previousRawToken);
+export async function rotateSession(
+	db: Db,
+	userId: string,
+	previousRawToken?: string | null
+): Promise<string> {
+	if (previousRawToken) await destroySession(db, previousRawToken);
 	return createSession(db, userId);
 }
 
-export function resolveSessionUser(db: Db, rawToken: string | undefined): SessionUser | null {
+export async function resolveSessionUser(
+	db: Db,
+	rawToken: string | undefined
+): Promise<SessionUser | null> {
 	if (!rawToken) return null;
 	return getAuthProvider().resolveSession(db, rawToken);
 }
@@ -165,12 +174,15 @@ export function sessionCookieOptions(secure = isProduction()) {
 	};
 }
 
-export function authenticateAgent(db: Db, authHeader: string | null): SessionUser | null {
+export async function authenticateAgent(
+	db: Db,
+	authHeader: string | null
+): Promise<SessionUser | null> {
 	if (!authHeader) return null;
 	const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
 	if (!match) return null;
 	const hash = hashToken(match[1].trim());
-	const row = db
+	const row = (await db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
 			        owner.handle AS owner_handle
@@ -178,7 +190,7 @@ export function authenticateAgent(db: Db, authHeader: string | null): SessionUse
 			 LEFT JOIN users owner ON owner.id = u.owner_id
 			 WHERE u.api_key_hash = ? AND u.kind = 'agent'`
 		)
-		.get(hash) as SessionUser | undefined;
+		.get(hash)) as SessionUser | undefined;
 	return row ?? null;
 }
 
@@ -190,7 +202,7 @@ function normalizeHandleInput(raw: string): string {
 	return raw.trim().toLowerCase().replace(/^@/, '');
 }
 
-export function createHumanAccount(
+export async function createHumanAccount(
 	db: Db,
 	input: {
 		handle: string;
@@ -199,27 +211,29 @@ export function createHumanAccount(
 		email?: string | null;
 		clerk_user_id?: string | null;
 	}
-): SessionUser {
+): Promise<SessionUser> {
 	const handle = normalizeHandleInput(input.handle);
 	if (!isValidHandle(handle)) {
 		throw new Error('Handle must be 2-24 chars: lowercase letters, numbers, _ or -');
 	}
-	const existing = db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
+	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That handle is already taken');
 	const id = 'u_' + randomUUID();
 	const now = new Date().toISOString();
-	db.prepare(
-		`INSERT INTO users (id, handle, display_name, kind, avatar_color, email, clerk_user_id, created_at)
+	await db
+		.prepare(
+			`INSERT INTO users (id, handle, display_name, kind, avatar_color, email, clerk_user_id, created_at)
 		 VALUES (?, ?, ?, 'human', ?, ?, ?, ?)`
-	).run(
-		id,
-		handle,
-		input.display_name?.trim() || handle,
-		input.avatar_color || '#ff693c',
-		input.email ?? null,
-		input.clerk_user_id ?? null,
-		now
-	);
+		)
+		.run(
+			id,
+			handle,
+			input.display_name?.trim() || handle,
+			input.avatar_color || '#ff693c',
+			input.email ?? null,
+			input.clerk_user_id ?? null,
+			now
+		);
 	return {
 		id,
 		handle,
@@ -475,11 +489,11 @@ function handleBaseFromClaims(claims: OidcClaims): string {
 	return 'listener';
 }
 
-function uniqueHandle(db: Db, base: string): string {
+async function uniqueHandle(db: Db, base: string): Promise<string> {
 	let candidate = base;
 	if (!isValidHandle(candidate)) candidate = 'listener';
 	let suffix = 1;
-	while (db.prepare('SELECT id FROM users WHERE handle = ?').get(candidate)) {
+	while (await db.prepare('SELECT id FROM users WHERE handle = ?').get(candidate)) {
 		const tail = `-${suffix++}`;
 		candidate = `${base.slice(0, 24 - tail.length)}${tail}`;
 	}
@@ -493,26 +507,25 @@ const AVATAR_COLORS = ['#ff693c', '#ffb47a', '#c7d2fe', '#9fb0ff', '#91e6ab', '#
  * Links by Clerk sub first, then by verified email if not already linked,
  * otherwise creates a new human account with a unique handle.
  */
-export function resolveOidcUser(db: Db, claims: OidcClaims): SessionUser {
+export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<SessionUser> {
 	if (!claims.sub) throw new Error('Clerk subject is required');
 	type Row = SessionUser & { email: string | null; clerk_user_id: string | null };
-	const bySub = db
+	const bySub = (await db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
 			        owner.handle AS owner_handle, u.email, u.clerk_user_id
 			 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 			 WHERE u.clerk_user_id = ? AND u.kind = 'human'`
 		)
-		.get(claims.sub) as Row | undefined;
+		.get(claims.sub)) as Row | undefined;
 	if (bySub) {
 		if (claims.email && claims.email !== bySub.email) {
-			db.prepare('UPDATE users SET email = ? WHERE id = ?').run(claims.email, bySub.id);
+			await db.prepare('UPDATE users SET email = ? WHERE id = ?').run(claims.email, bySub.id);
 		}
 		if (claims.name && !bySub.display_name) {
-			db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(
-				claims.name.slice(0, 50),
-				bySub.id
-			);
+			await db
+				.prepare('UPDATE users SET display_name = ? WHERE id = ?')
+				.run(claims.name.slice(0, 50), bySub.id);
 		}
 		return {
 			id: bySub.id,
@@ -525,20 +538,18 @@ export function resolveOidcUser(db: Db, claims: OidcClaims): SessionUser {
 		};
 	}
 	if (claims.email && claims.email_verified) {
-		const byEmail = db
+		const byEmail = (await db
 			.prepare(
 				`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
 				        owner.handle AS owner_handle, u.email, u.clerk_user_id
 				 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 				 WHERE lower(u.email) = ? AND u.kind = 'human' AND u.clerk_user_id IS NULL`
 			)
-			.get(claims.email) as Row | undefined;
+			.get(claims.email)) as Row | undefined;
 		if (byEmail) {
-			db.prepare('UPDATE users SET clerk_user_id = ?, email = ? WHERE id = ?').run(
-				claims.sub,
-				claims.email,
-				byEmail.id
-			);
+			await db
+				.prepare('UPDATE users SET clerk_user_id = ?, email = ? WHERE id = ?')
+				.run(claims.sub, claims.email, byEmail.id);
 			return {
 				id: byEmail.id,
 				handle: byEmail.handle,
@@ -550,10 +561,10 @@ export function resolveOidcUser(db: Db, claims: OidcClaims): SessionUser {
 			};
 		}
 	}
-	const handle = uniqueHandle(db, handleBaseFromClaims(claims));
+	const handle = await uniqueHandle(db, handleBaseFromClaims(claims));
 	const displayName = (claims.name || handle).slice(0, 50);
 	const colorIdx = createHash('sha256').update(claims.sub).digest()[0] % AVATAR_COLORS.length;
-	return createHumanAccount(db, {
+	return await createHumanAccount(db, {
 		handle,
 		display_name: displayName,
 		avatar_color: AVATAR_COLORS[colorIdx],

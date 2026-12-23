@@ -3,8 +3,8 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { claimAgent, findAgentByClaimToken } from '$lib/server/agents';
 
-export const load: PageServerLoad = ({ params }) => {
-	const agent = findAgentByClaimToken(getDb(), params.token);
+export const load: PageServerLoad = async ({ params }) => {
+	const agent = await findAgentByClaimToken(await getDb(), params.token);
 	return { agent, token: params.token };
 };
 
@@ -15,7 +15,7 @@ export const actions: Actions = {
 			return fail(400, { error: 'Only a human account can claim an agent.' });
 		}
 		try {
-			const result = claimAgent(getDb(), params.token, locals.user.id);
+			const result = await claimAgent(await getDb(), params.token, locals.user.id);
 			throw redirect(303, `/u/${result.handle}`);
 		} catch (err) {
 			if (err && typeof err === 'object' && 'status' in err) throw err;

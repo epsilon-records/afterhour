@@ -12,16 +12,18 @@ import {
 	sendFriendRequest
 } from '$lib/server/social';
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/friends');
-	const db = getDb();
+	const db = await getDb();
 	return {
-		friends: listFriends(db, locals.user.id),
-		requests: listFriendRequests(db, locals.user.id),
-		suggestions: listPeopleToKnow(db, locals.user.id, 30).map((p) => ({
-			...p,
-			friendStatus: getFriendStatus(db, locals.user?.id, p.id)
-		}))
+		friends: await listFriends(db, locals.user.id),
+		requests: await listFriendRequests(db, locals.user.id),
+		suggestions: await Promise.all(
+			(await listPeopleToKnow(db, locals.user.id, 30)).map(async (p) => ({
+				...p,
+				friendStatus: await getFriendStatus(db, locals.user?.id, p.id)
+			}))
+		)
 	};
 };
 
@@ -32,12 +34,12 @@ export const actions: Actions = {
 		const action = String(form.get('friendAction') ?? '');
 		const requestId = String(form.get('requestId') ?? '');
 		try {
-			const db = getDb();
+			const db = await getDb();
 			if (action === 'send')
-				sendFriendRequest(db, locals.user.id, String(form.get('handle') ?? ''));
-			else if (action === 'accept') acceptFriendRequest(db, requestId, locals.user.id);
-			else if (action === 'decline') declineFriendRequest(db, requestId, locals.user.id);
-			else if (action === 'cancel') cancelFriendRequest(db, requestId, locals.user.id);
+				await sendFriendRequest(db, locals.user.id, String(form.get('handle') ?? ''));
+			else if (action === 'accept') await acceptFriendRequest(db, requestId, locals.user.id);
+			else if (action === 'decline') await declineFriendRequest(db, requestId, locals.user.id);
+			else if (action === 'cancel') await cancelFriendRequest(db, requestId, locals.user.id);
 			else throw new Error('Unknown friend action');
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });

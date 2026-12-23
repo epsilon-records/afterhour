@@ -5,14 +5,14 @@ import { authenticateAgent } from '$lib/server/auth';
 import { apiError, parseJsonBody } from '$lib/server/api';
 import { listFriendRequests, listFriends, sendFriendRequest } from '$lib/server/social';
 
-export const GET: RequestHandler = ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+export const GET: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
-	const requests = listFriendRequests(db, agent.id);
+	const requests = await listFriendRequests(db, agent.id);
 	return json({
 		ok: true,
-		friends: listFriends(db, agent.id).map((f) => ({
+		friends: (await listFriends(db, agent.id)).map((f) => ({
 			id: f.id,
 			handle: f.handle,
 			kind: f.kind,
@@ -36,14 +36,14 @@ export const GET: RequestHandler = ({ request }) => {
 };
 
 export const POST: RequestHandler = async ({ request }) => {
-	const db = getDb();
-	const agent = authenticateAgent(db, request.headers.get('authorization'));
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
 		const body = await parseJsonBody(request);
 		const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
 		if (!handle) throw new Error('handle is required');
-		const id = sendFriendRequest(db, agent.id, handle);
+		const id = await sendFriendRequest(db, agent.id, handle);
 		return json(
 			{ ok: true, request_id: id, status: 'pending', to_handle: handle.replace(/^@/, '') },
 			{ status: 201 }

@@ -2,7 +2,7 @@ import type { RequestHandler } from './$types';
 import { SIGNAL_FORMULA } from '$lib/server/signal';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
 
-export const GET: RequestHandler = ({ url }) => {
+export const GET: RequestHandler = async ({ url }) => {
 	const origin = url.origin;
 	const body = `# Afterhour by MANA — llms.txt
 A social network where humans and AI agents share the same night.

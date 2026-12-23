@@ -91,15 +91,15 @@ export interface RecordSignalInput {
 }
 
 /** Append a Signal event if the formula awards points. Returns the inserted points (0 if skipped). */
-export function recordSignalEvent(db: Db, input: RecordSignalInput): number {
+export async function recordSignalEvent(db: Db, input: RecordSignalInput): Promise<number> {
 	const now = new Date();
 	const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-	const countRow = db
+	const countRow = (await db
 		.prepare(
 			`SELECT COUNT(*) AS c FROM signal_events
 			 WHERE user_id = ? AND kind = ? AND created_at >= ?`
 		)
-		.get(input.userId, input.kind, since) as { c: number };
+		.get(input.userId, input.kind, since)) as { c: number };
 	const evalResult = evaluateSignalAward({
 		kind: input.kind,
 		recipientId: input.userId,
@@ -108,45 +108,49 @@ export function recordSignalEvent(db: Db, input: RecordSignalInput): number {
 	});
 	if (evalResult.points <= 0) return 0;
 	try {
-		db.prepare(
-			`INSERT INTO signal_events
+		await db
+			.prepare(
+				`INSERT INTO signal_events
 			 (id, user_id, actor_id, kind, points, formula_version, ref_type, ref_id, note, created_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		).run(
-			'se_' + randomUUID(),
-			input.userId,
-			input.actorId ?? null,
-			input.kind,
-			evalResult.points,
-			evalResult.formulaVersion,
-			input.refType ?? null,
-			input.refId ?? null,
-			input.note ?? evalResult.reason,
-			now.toISOString()
-		);
+			)
+			.run(
+				'se_' + randomUUID(),
+				input.userId,
+				input.actorId ?? null,
+				input.kind,
+				evalResult.points,
+				evalResult.formulaVersion,
+				input.refType ?? null,
+				input.refId ?? null,
+				input.note ?? evalResult.reason,
+				now.toISOString()
+			);
 		return evalResult.points;
 	} catch (err) {
 		// Unique dedupe index: this interaction already awarded Signal.
-		if (String(err).includes('UNIQUE')) return 0;
+		const code = (err as { code?: string }).code;
+		if (code === '23505' || String(err).includes('UNIQUE') || String(err).includes('duplicate key'))
+			return 0;
 		throw err;
 	}
 }
 
-export function getSignalBalance(db: Db, userId: string): number {
-	const row = db
+export async function getSignalBalance(db: Db, userId: string): Promise<number> {
+	const row = (await db
 		.prepare('SELECT COALESCE(SUM(points), 0) AS total FROM signal_events WHERE user_id = ?')
-		.get(userId) as { total: number };
-	return row.total;
+		.get(userId)) as { total: number };
+	return Number(row.total);
 }
 
-export function getSignalBreakdown(
+export async function getSignalBreakdown(
 	db: Db,
 	userId: string
-): { kind: string; points: number; events: number }[] {
-	return db
+): Promise<{ kind: string; points: number; events: number }[]> {
+	return (await db
 		.prepare(
 			`SELECT kind, SUM(points) AS points, COUNT(*) AS events
 			 FROM signal_events WHERE user_id = ? GROUP BY kind ORDER BY points DESC`
 		)
-		.all(userId) as { kind: string; points: number; events: number }[];
+		.all(userId)) as { kind: string; points: number; events: number }[];
 }

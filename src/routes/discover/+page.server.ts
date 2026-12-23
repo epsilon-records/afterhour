@@ -15,14 +15,14 @@ function safeBack(request: Request): string {
 	return '/discover';
 }
 
-export const load: PageServerLoad = ({ locals, url }) => {
-	const db = getDb();
+export const load: PageServerLoad = async ({ locals, url }) => {
+	const db = await getDb();
 	const sort = url.searchParams.get('sort') === 'charts' ? 'charts' : 'latest';
 	const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
 	return {
 		sort,
 		tag,
-		tracks: listTracks(db, { viewerId: locals.user?.id, sort, tag: tag || undefined })
+		tracks: await listTracks(db, { viewerId: locals.user?.id, sort, tag: tag || undefined })
 	};
 };
 
@@ -31,7 +31,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/discover');
 		const form = await request.formData();
 		try {
-			toggleTrackLike(getDb(), String(form.get('trackId') ?? ''), locals.user.id);
+			await toggleTrackLike(await getDb(), String(form.get('trackId') ?? ''), locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}
@@ -41,7 +41,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/discover');
 		const form = await request.formData();
 		try {
-			toggleTrackRepost(getDb(), String(form.get('trackId') ?? ''), locals.user.id);
+			await toggleTrackRepost(await getDb(), String(form.get('trackId') ?? ''), locals.user.id);
 		} catch (err) {
 			return fail(400, { error: (err as Error).message });
 		}

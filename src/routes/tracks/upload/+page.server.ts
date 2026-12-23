@@ -4,7 +4,7 @@ import { getDb } from '$lib/server/db';
 import { createTrackFromUpload } from '$lib/server/music';
 import { MAX_ARTWORK_BYTES, MAX_AUDIO_BYTES } from '$lib/server/storage';
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/tracks/upload');
 	return { user: locals.user };
 };
@@ -28,7 +28,7 @@ export const actions: Actions = {
 			return fail(400, { error: 'Artwork must be 5 MB or smaller' });
 		}
 		try {
-			const trackId = createTrackFromUpload(getDb(), locals.user.id, {
+			const trackId = await createTrackFromUpload(await getDb(), locals.user.id, {
 				title: form.get('title'),
 				description: form.get('description'),
 				tags: form.get('tags'),
