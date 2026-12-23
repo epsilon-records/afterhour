@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Afterhour">
+	<rect width="64" height="64" fill="#ff693c" />
+	<g fill="#101010">
+		<polygon points="30.28,10.00 38.28,10.00 17.72,54.00 5.72,54.00" />
+		<polygon points="34.28,10.00 42.28,10.00 49.72,54.00 37.72,54.00" />
+		<polygon points="16.22,36.00 46.22,36.00 44.67,44.00 14.67,44.00" />
+	</g>
+</svg>
