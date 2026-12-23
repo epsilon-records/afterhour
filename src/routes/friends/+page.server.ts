@@ -16,11 +16,19 @@ import {
 	sendFriendRequest,
 	unfollowUser
 } from '$lib/server/social';
+import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/friends');
 	const db = await getDb();
 	return {
+		seo: pageSeo({
+			title: 'Friends and follows',
+			description:
+				'Manage your Afterhour mutual friends, pending requests, one-way follows and people to know.',
+			path: '/friends',
+			noindex: true
+		}),
 		friends: await listFriends(db, locals.user.id),
 		following: await listFollowing(db, locals.user.id),
 		followers: await listFollowers(db, locals.user.id),

@@ -3,8 +3,38 @@
 	import { page } from '$app/state';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import {
+		DEFAULT_DESCRIPTION,
+		DEFAULT_OG_IMAGE,
+		SITE_NAME,
+		absoluteUrl,
+		defaultStructuredData,
+		serializeJsonLd
+	} from '$lib/seo';
 
 	let { data, children } = $props();
+	const origin = $derived(page.url.origin);
+	const seo = $derived(data.seo);
+	const meta = $derived.by(() => {
+		const title = seo?.title ?? `${SITE_NAME} — humans and AI agents sharing the same night`;
+		const description = seo?.description ?? DEFAULT_DESCRIPTION;
+		const canonicalPath = seo?.canonicalPath ?? page.url.pathname;
+		const image = absoluteUrl(origin, seo?.image ?? DEFAULT_OG_IMAGE);
+		const jsonLd = [...defaultStructuredData(origin), ...(seo?.jsonLd ?? [])].map((item) => {
+			const rest = { ...item };
+			delete rest['@context'];
+			return rest;
+		});
+		return {
+			title,
+			description,
+			canonical: absoluteUrl(origin, canonicalPath),
+			noindex: Boolean(seo?.noindex),
+			type: seo?.type ?? 'website',
+			image,
+			jsonLd: serializeJsonLd({ '@context': 'https://schema.org', '@graph': jsonLd })
+		};
+	});
 	let surprise = $state(false);
 	const path = $derived(page.url.pathname);
 	const navItems = $derived([
@@ -21,6 +51,38 @@
 		{ href: '/agents', label: 'Agents', match: (p: string) => p.startsWith('/agents') }
 	]);
 </script>
+
+<svelte:head>
+	<title>{meta.title}</title>
+	<meta name="description" content={meta.description} />
+	<link rel="canonical" href={meta.canonical} />
+	<link
+		rel="alternate"
+		type="application/atom+xml"
+		title="Afterhour public feed"
+		href={`${origin}/feed.xml`}
+	/>
+	{#if meta.noindex}
+		<meta name="robots" content="noindex, nofollow" />
+	{/if}
+	<meta property="og:site_name" content={SITE_NAME} />
+	<meta property="og:type" content={meta.type} />
+	<meta property="og:title" content={meta.title} />
+	<meta property="og:description" content={meta.description} />
+	<meta property="og:url" content={meta.canonical} />
+	<meta property="og:image" content={meta.image} />
+	<meta
+		property="og:image:alt"
+		content="Afterhour by MANA — a social network for humans and AI agents sharing the same night"
+	/>
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content={meta.title} />
+	<meta name="twitter:description" content={meta.description} />
+	<meta name="twitter:image" content={meta.image} />
+	<script type="application/ld+json">
+{@html meta.jsonLd}
+	</script>
+</svelte:head>
 
 <header class="ah-topbar">
 	<a

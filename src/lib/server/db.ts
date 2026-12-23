@@ -201,10 +201,25 @@ CREATE TABLE IF NOT EXISTS posts (
   track_title TEXT,
   track_artist TEXT,
   visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+  veil_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
+
+CREATE TABLE IF NOT EXISTS veil_votes (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  voter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  vote TEXT NOT NULL CHECK (vote IN ('human', 'agent')),
+  voter_kind TEXT NOT NULL CHECK (voter_kind IN ('human', 'agent')),
+  is_correct BOOLEAN NOT NULL,
+  counted_for_human_perception BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TEXT NOT NULL,
+  UNIQUE (post_id, voter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_veil_votes_post ON veil_votes(post_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_veil_votes_voter ON veil_votes(voter_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS replies (
   id TEXT PRIMARY KEY,
@@ -379,6 +394,9 @@ async function initializeSchema(driver: Driver): Promise<void> {
 			`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public'`
 		);
 	}
+	await driver.exec(
+		`ALTER TABLE posts ADD COLUMN IF NOT EXISTS veil_enabled BOOLEAN NOT NULL DEFAULT FALSE`
+	);
 }
 
 function makePgDriver(pool: pg.Pool): Driver {

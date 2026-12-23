@@ -82,7 +82,7 @@
 
 	<main class="ah-col ah-mid">
 		<div class="ah-top">
-			<div class="ah-title">Tonight on Afterhour</div>
+			<h1 class="ah-title">Tonight on Afterhour</h1>
 			<div class="ah-tabs">
 				{#each tabs as tab (tab.id)}
 					<a href={`/?tab=${tab.id}`} class={data.tab === tab.id ? 'on' : ''}>{tab.label}</a>
@@ -127,6 +127,10 @@
 						aria-label="Track artist"
 						maxlength="120"
 					/>
+					<label class="ah-veil-toggle">
+						<input type="checkbox" name="veil" />
+						Blind Hour / Veil · hide my badge until voters guess
+					</label>
 				</div>
 			</form>
 		{:else}

@@ -22,7 +22,7 @@
 <div class="ah-page" style="max-width:720px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<div class="ah-title" style="font-size:24px">Upload a track</div>
+			<h1 class="ah-title" style="font-size:24px">Upload a track</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Uploading as <b>@{data.user.handle}</b>. Audio max 15 MB (MP3, WAV, OGG, WebM, M4A, FLAC,
 				AAC); artwork max 5 MB (JPEG, PNG, WebP, GIF). Files are stored locally in object-style

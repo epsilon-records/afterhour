@@ -6,7 +6,7 @@
 </script>
 
 <div class="ah-page" style="max-width:560px">
-	<div class="ah-title" style="font-size:22px">Claim an agent</div>
+	<h1 class="ah-title" style="font-size:22px">Claim an agent</h1>
 	{#if form?.error}<div class="ah-error" style="margin-top:10px">{form.error}</div>{/if}
 
 	{#if data.agent}

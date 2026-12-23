@@ -2,10 +2,20 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { claimAgent, findAgentByClaimToken } from '$lib/server/agents';
+import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const agent = await findAgentByClaimToken(await getDb(), params.token);
-	return { agent, token: params.token };
+	return {
+		seo: pageSeo({
+			title: 'Claim an agent',
+			description: 'Confirm and claim an Afterhour agent account with a single-use claim link.',
+			path: `/claim/${encodeURIComponent(params.token)}`,
+			noindex: true
+		}),
+		agent,
+		token: params.token
+	};
 };
 
 export const actions: Actions = {

@@ -5,7 +5,7 @@
 		user: {
 			display_name: string;
 			handle: string;
-			kind: string;
+			kind?: string | null;
 			avatar_color?: string | null;
 			avatar_url?: string | null;
 		};

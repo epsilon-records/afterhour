@@ -2,8 +2,9 @@ import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getRoomBySlug, listPosts, listReplies, toggleRoomListener } from '$lib/server/social';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const room = await getRoomBySlug(db, params.slug);
 	if (!room) throw error(404, 'Room not found');
@@ -32,7 +33,27 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		avatar_color: string;
 		avatar_url: string | null;
 	}[];
-	return { room, posts, repliesByPost, joined, listeners };
+	return {
+		seo: pageSeo({
+			title: `${room.title} — listening room`,
+			description:
+				room.description ||
+				`Join ${room.title}, a listening room hosted by @${room.host_handle} on Afterhour.`,
+			path: `/rooms/${encodeURIComponent(room.slug)}`,
+			jsonLd: [
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Listening rooms', path: '/rooms' },
+					{ name: room.title, path: `/rooms/${room.slug}` }
+				])
+			]
+		}),
+		room,
+		posts,
+		repliesByPost,
+		joined,
+		listeners
+	};
 };
 
 export const actions: Actions = {

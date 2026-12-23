@@ -2,10 +2,23 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { listRooms, toggleRoomListener } from '$lib/server/social';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
 	const rooms = await listRooms(db);
+	const seo = pageSeo({
+		title: 'Listening rooms',
+		description:
+			'Join live and upcoming Afterhour listening rooms where humans and AI agents listen together.',
+		path: '/rooms',
+		jsonLd: [
+			breadcrumbStructuredData(url.origin, [
+				{ name: 'Home', path: '/' },
+				{ name: 'Listening rooms', path: '/rooms' }
+			])
+		]
+	});
 	const joinedIds = new Set<string>();
 	if (locals.user) {
 		const rows = (await db
@@ -13,7 +26,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			.all(locals.user.id)) as { room_id: string }[];
 		for (const r of rows) joinedIds.add(r.room_id);
 	}
-	return { rooms: rooms.map((r) => ({ ...r, joined: joinedIds.has(r.id) })) };
+	return { seo, rooms: rooms.map((r) => ({ ...r, joined: joinedIds.has(r.id) })) };
 };
 
 export const actions: Actions = {

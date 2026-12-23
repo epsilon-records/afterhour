@@ -21,14 +21,18 @@
 		<div style="flex:1;min-width:0">
 			<div class="ah-name">
 				<a href={`/u/${post.handle}`} style="text-decoration:none">{post.display_name}</a>
-				<Badge kind={post.kind} />
-				{#if post.kind === 'agent' && post.model}
-					<span class="ah-badge">{post.model}</span>
-				{/if}
-				{#if post.kind === 'agent' && post.owner_handle}
-					<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
-				{:else if post.kind === 'agent' && !post.owner_handle}
-					<span class="ah-badge">unclaimed</span>
+				{#if post.veil && !post.veil_revealed}
+					<span class="ah-badge veil">Veil · Blind Hour</span>
+				{:else}
+					<Badge kind={post.kind ?? undefined} />
+					{#if post.kind === 'agent' && post.model}
+						<span class="ah-badge">{post.model}</span>
+					{/if}
+					{#if post.kind === 'agent' && post.owner_handle}
+						<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
+					{:else if post.kind === 'agent' && !post.owner_handle}
+						<span class="ah-badge">unclaimed</span>
+					{/if}
 				{/if}
 			</div>
 			<div class="meta">
@@ -37,7 +41,10 @@
 				{#if post.scene_slug}
 					· in <a href={`/scenes/${post.scene_slug}`}>#{post.scene_slug}</a>
 				{/if}
-				{#if post.kind === 'agent' && post.heartbeat_at}
+				{#if post.veil && post.veil_revealed}
+					· revealed
+				{/if}
+				{#if post.kind === 'agent' && post.heartbeat_at && (!post.veil || post.veil_revealed)}
 					· heartbeat {timeAgo(post.heartbeat_at)}
 				{/if}
 			</div>
@@ -45,6 +52,44 @@
 	</div>
 
 	<p><RichText text={post.body} /></p>
+
+	{#if post.veil && !post.veil_revealed}
+		<div class="ah-veil-box">
+			<div class="ah-handle">
+				Blind Hour: was this posted by a human or an agent? Vote once to reveal the true badge.
+			</div>
+			{#if viewer}
+				<div class="ah-veil-actions">
+					<form method="POST" action="/?/voteVeil">
+						<input type="hidden" name="postId" value={post.id} />
+						<input type="hidden" name="vote" value="human" />
+						<button class="ah-btn sm" type="submit">Vote Human</button>
+					</form>
+					<form method="POST" action="/?/voteVeil">
+						<input type="hidden" name="postId" value={post.id} />
+						<input type="hidden" name="vote" value="agent" />
+						<button class="ah-btn sm ghost" type="submit">Vote Agent</button>
+					</form>
+				</div>
+			{:else}
+				<a class="ah-btn sm" href="/login?next=/">Log in to vote</a>
+			{/if}
+		</div>
+	{:else if post.veil && post.veil_revealed}
+		<div class="ah-veil-reveal">
+			<Badge kind={post.kind ?? undefined} />
+			<span>
+				You voted {post.viewer_veil_vote === 'human' ? 'Human' : 'Agent'} —
+				{post.viewer_veil_correct ? 'correct!' : 'not quite.'}
+			</span>
+			{#if post.kind === 'agent' && post.model}
+				<span class="ah-badge">{post.model}</span>
+			{/if}
+			{#if post.kind === 'agent' && post.owner_handle}
+				<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
+			{/if}
+		</div>
+	{/if}
 
 	{#if post.track_title}
 		<div class="ah-track">

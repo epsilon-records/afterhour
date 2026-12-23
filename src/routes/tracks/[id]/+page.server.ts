@@ -10,12 +10,31 @@ import {
 	toggleTrackLike,
 	toggleTrackRepost
 } from '$lib/server/music';
+import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const track = await getTrack(db, params.id, locals.user?.id);
 	if (!track) throw error(404, 'Track not found');
 	return {
+		seo: pageSeo({
+			title: `${track.title} by ${track.artist_display_name}`,
+			description:
+				track.description ||
+				`Listen to ${track.title} by ${track.artist_display_name} (@${track.artist_handle}) on Afterhour.`,
+			path: `/tracks/${encodeURIComponent(track.id)}`,
+			type: 'music.song',
+			noindex: track.visibility !== 'public',
+			image: track.artwork_key ? `/media/${track.artwork_key}` : undefined,
+			jsonLd: [
+				trackStructuredData(track, url.origin),
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Music', path: '/discover' },
+					{ name: track.title, path: `/tracks/${track.id}` }
+				])
+			]
+		}),
 		track,
 		comments: await listTrackComments(db, track.id),
 		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],

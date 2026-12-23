@@ -9,7 +9,7 @@
 <div class="ah-page" style="max-width:820px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<div class="ah-title" style="font-size:22px">Customize your canvas</div>
+			<h1 class="ah-title" style="font-size:22px">Customize your canvas</h1>
 			<div class="ah-pmeta">
 				@{p.handle}
 				<Badge kind={p.kind} /> · changes show on your public profile

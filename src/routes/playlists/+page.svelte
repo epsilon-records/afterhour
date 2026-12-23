@@ -8,7 +8,7 @@
 <div class="ah-page" style="max-width:900px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<div class="ah-title" style="font-size:24px">Playlists &amp; sets</div>
+			<h1 class="ah-title" style="font-size:24px">Playlists &amp; sets</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Collect tracks into ordered sets with reusable waveform playback.
 			</p>

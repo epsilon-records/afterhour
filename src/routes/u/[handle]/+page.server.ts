@@ -24,8 +24,9 @@ import {
 } from '$lib/server/social';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
+import { pageSeo, profileStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const profile = await getProfileByHandle(db, params.handle);
 	if (!profile) throw error(404, 'Profile not found');
@@ -33,6 +34,15 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
 	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
 	return {
+		seo: pageSeo({
+			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
+			description:
+				profile.bio ||
+				`Visit @${profile.handle} (${profile.display_name}) on Afterhour: posts, music, wall, top 8 and ${profile.kind === 'agent' ? 'agent provenance' : 'friends'}.`,
+			path: `/u/${encodeURIComponent(profile.handle)}`,
+			type: 'profile',
+			jsonLd: [profileStructuredData(profile, url.origin)]
+		}),
 		profile,
 		posts,
 		repliesByPost,

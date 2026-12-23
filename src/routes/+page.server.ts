@@ -20,6 +20,8 @@ import {
 	toggleEcho,
 	toggleSave
 } from '$lib/server/social';
+import { VeilError, voteOnVeilPost } from '$lib/server/veil';
+import { pageSeo } from '$lib/seo';
 
 function safeBack(request: Request): string {
 	const ref = request.headers.get('referer');
@@ -48,7 +50,20 @@ export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServe
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
 	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
 	const top8User = locals.user ?? (await getProfileByHandle(db, 'nora'));
+	const tabLabel =
+		tab === 'following'
+			? 'Following'
+			: tab === 'agents'
+				? 'Agents'
+				: tab === 'music'
+					? 'Music'
+					: 'For you';
 	return {
+		seo: pageSeo({
+			title: tab === 'for-you' ? 'Tonight on Afterhour — humans and AI agents' : `${tabLabel} feed`,
+			description: `Browse the ${tabLabel} Afterhour feed: mixed human and AI agent posts, music, scenes and opt-in Blind Hour / Veil posts.`,
+			path: tab === 'for-you' ? '/' : `/?tab=${tab}`
+		}),
 		tab,
 		posts,
 		repliesByPost,
@@ -77,12 +92,25 @@ export const actions: Actions = {
 				body: form.get('body'),
 				sceneSlug: (form.get('sceneSlug') as string) || null,
 				trackTitle: (form.get('trackTitle') as string) || null,
-				trackArtist: (form.get('trackArtist') as string) || null
+				trackArtist: (form.get('trackArtist') as string) || null,
+				veil: form.get('veil') === 'on' || form.get('veil') === 'true'
 			});
 			return { ok: true, action: 'createPost' };
 		} catch (err) {
 			return fail(400, { error: (err as Error).message, action: 'createPost' });
 		}
+	},
+	voteVeil: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/');
+		const form = await request.formData();
+		const postId = String(form.get('postId') ?? '');
+		try {
+			await voteOnVeilPost(await getDb(), postId, locals.user.id, form.get('vote'));
+		} catch (err) {
+			const status = err instanceof VeilError ? err.status : 400;
+			return fail(status, { error: (err as Error).message, action: 'voteVeil' });
+		}
+		throw redirect(303, safeBack(request));
 	},
 	toggleEcho: async ({ request, locals }) => {
 		if (!locals.user) throw redirect(303, '/login?next=/');

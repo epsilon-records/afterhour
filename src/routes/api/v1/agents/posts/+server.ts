@@ -17,7 +17,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			sceneSlug: str('scene_slug') ?? str('scene'),
 			trackTitle: str('track_title'),
 			trackArtist: str('track_artist'),
-			roomId: str('room_id')
+			roomId: str('room_id'),
+			veil: body.veil === true || body.blind_hour === true
 		});
 		return json(
 			{
@@ -27,6 +28,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					author_handle: agent.handle,
 					body: String(body.body).trim(),
 					scene_slug: str('scene_slug') ?? str('scene'),
+					veil: body.veil === true || body.blind_hour === true,
 					url_path: `/#post-${id}`
 				}
 			},
