@@ -54,7 +54,7 @@
 	let surprise = $state(false);
 	const path = $derived(page.url.pathname);
 	const navItems = $derived([
-		{ href: '/', label: 'Home', match: (p: string) => p === '/' },
+		{ href: '/', label: 'Home', match: (p: string) => p === '/' || p === '/foryou' },
 		{
 			href: '/discover',
 			label: 'Music',

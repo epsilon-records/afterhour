@@ -153,6 +153,8 @@ export async function listTracks(
 		artistHandle?: string;
 		tag?: string;
 		sort?: 'latest' | 'charts';
+		/** Restrict to these track ids (visibility, moderation and blocks still apply). */
+		ids?: string[];
 		limit?: number;
 	} = {}
 ): Promise<TrackView[]> {
@@ -167,6 +169,10 @@ export async function listTracks(
 	if (opts.artistHandle) {
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.artistHandle));
+	}
+	if (opts.ids) {
+		where.push('t.id = ANY(?::text[])');
+		params.push(opts.ids);
 	}
 	if (opts.tag) {
 		const tag = normalizeTags(opts.tag);

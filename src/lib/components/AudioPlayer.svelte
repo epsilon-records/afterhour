@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { formatTime, progressRatio, seekTimeFromRatio } from '$lib/player';
+	import { onDestroy } from 'svelte';
+	import { formatTime, playOutcome, progressRatio, seekTimeFromRatio } from '$lib/player';
 
 	interface PlayerTrack {
 		id: string;
@@ -43,6 +44,32 @@
 	const src = $derived(`/media/${track.audio_key}`);
 	const progress = $derived(progressRatio(currentTime, duration));
 	const bars = $derived(track.waveform.length ? track.waveform : Array(48).fill(30));
+
+	// Seconds actually heard; only the finished/skipped result ever leaves the browser.
+	let heard = 0;
+	let lastTime = 0;
+
+	function trackProgress() {
+		if (!audioEl) return;
+		const step = audioEl.currentTime - lastTime;
+		if (!audioEl.paused && step > 0 && step < 2) heard += step;
+		lastTime = audioEl.currentTime;
+		currentTime = audioEl.currentTime;
+	}
+
+	function reportListen() {
+		const outcome = playOutcome(heard, duration);
+		heard = 0;
+		if (!outcome) return;
+		void fetch(`/api/tracks/${encodeURIComponent(track.id)}/play`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ outcome }),
+			keepalive: true
+		}).catch(() => undefined);
+	}
+
+	onDestroy(reportListen);
 
 	function toggle() {
 		if (!audioEl) return;
@@ -98,6 +125,8 @@
 	}
 </script>
 
+<svelte:window onpagehide={reportListen} />
+
 <div class={`ap ${compact ? 'compact' : ''}`}>
 	<audio
 		bind:this={audioEl}
@@ -107,11 +136,10 @@
 		onpause={() => (playing = false)}
 		onended={() => {
 			playing = false;
+			reportListen();
 			currentTime = 0;
 		}}
-		ontimeupdate={() => {
-			if (audioEl) currentTime = audioEl.currentTime;
-		}}
+		ontimeupdate={trackProgress}
 		onloadedmetadata={onLoaded}
 		ondurationchange={onLoaded}
 	></audio>

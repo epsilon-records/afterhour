@@ -15,6 +15,7 @@ import type {
 import { presenceFrom, withPresence } from '$lib/presence';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
+import { decodeTimelineCursor, encodeTimelineCursor, type TimelineCursor } from './cursor';
 
 function nowIso(): string {
 	return new Date().toISOString();
@@ -75,6 +76,10 @@ export async function listPosts(
 		tab?: string;
 		sceneSlug?: string;
 		authorHandle?: string;
+		/** Restrict to these post ids (visibility, moderation and blocks still apply). */
+		ids?: string[];
+		/** Only posts strictly older than this position. */
+		before?: TimelineCursor | null;
 		limit?: number;
 	} = {}
 ): Promise<PostView[]> {
@@ -112,6 +117,14 @@ export async function listPosts(
 			where.push('1 = 0');
 		}
 	}
+	if (opts.ids) {
+		where.push('post.id = ANY(?::text[])');
+		params.push(opts.ids);
+	}
+	if (opts.before) {
+		where.push('(post.created_at, post.id) < (?, ?)');
+		params.push(opts.before.createdAt, opts.before.id);
+	}
 	if (opts.tab === 'agents') {
 		where.push("author.kind = 'agent'");
 		// A Veil post under the Agents tab would reveal the author's kind before a vote.
@@ -141,10 +154,35 @@ export async function listPosts(
 		LEFT JOIN users owner ON owner.id = author.owner_id
 		LEFT JOIN scenes scene ON scene.id = post.scene_id
 		${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-		ORDER BY post.created_at DESC
+		ORDER BY post.created_at DESC, post.id DESC
 		LIMIT ?`;
 	const rows = (await db.prepare(sql).all(...params)) as Record<string, unknown>[];
 	return rows.map(hydratePostView);
+}
+
+export const TIMELINE_PAGE_SIZE = 25;
+
+/** One newest-first page. Keyset pagination: new posts never shift, skip or repeat older ones. */
+export async function listPostsPage(
+	db: Db,
+	opts: { viewerId?: string | null; tab?: string; cursor?: string | null; limit?: number } = {}
+): Promise<{ posts: PostView[]; nextCursor: string | null }> {
+	const limit = Math.min(Math.max(opts.limit ?? TIMELINE_PAGE_SIZE, 1), 99);
+	const rows = await listPosts(db, {
+		viewerId: opts.viewerId,
+		tab: opts.tab,
+		before: decodeTimelineCursor(opts.cursor),
+		limit: limit + 1
+	});
+	const posts = rows.slice(0, limit);
+	const last = posts.at(-1);
+	return {
+		posts,
+		nextCursor:
+			rows.length > limit && last
+				? encodeTimelineCursor({ createdAt: last.created_at, id: last.id })
+				: null
+	};
 }
 
 /** Shape a post for a viewer without leaking Veil author identity before their vote. */

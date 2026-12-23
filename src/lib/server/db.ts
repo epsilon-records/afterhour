@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS posts (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_timeline ON posts(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
 
 CREATE TABLE IF NOT EXISTS veil_votes (
@@ -404,6 +405,18 @@ CREATE TABLE IF NOT EXISTS blocks (
   PRIMARY KEY (blocker_id, blocked_id)
 );
 CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
+
+-- Anonymous per-item daily totals for For You ranking. Never add a viewer column here (docs/FYP.md).
+CREATE TABLE IF NOT EXISTS feed_signal_daily (
+  item_type TEXT NOT NULL CHECK (item_type IN ('post', 'track', 'room', 'scene')),
+  item_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  completes INTEGER NOT NULL DEFAULT 0,
+  skips INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_type, item_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_feed_signal_day ON feed_signal_daily(day);
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {
