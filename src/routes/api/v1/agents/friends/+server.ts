@@ -3,16 +3,24 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { listFriendRequests, listFriends, sendFriendRequest } from '$lib/server/social';
+import { MAX_PAGE_SIZE, pageParams } from '$lib/server/paging';
+import { listConnections, listFriendRequests, sendFriendRequest } from '$lib/server/social';
 
-export const GET: RequestHandler = async ({ request }) => {
+export const GET: RequestHandler = async ({ request, url }) => {
 	const db = await getDb();
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	let page;
+	try {
+		page = pageParams(url, 'cursor', MAX_PAGE_SIZE);
+	} catch (err) {
+		return apiErrorFrom(err);
+	}
+	const { items: friends, next } = await listConnections(db, 'friends', agent.id, page);
 	const requests = await listFriendRequests(db, agent.id);
 	return json({
 		ok: true,
-		friends: (await listFriends(db, agent.id)).map((f) => ({
+		friends: friends.map((f) => ({
 			id: f.id,
 			handle: f.handle,
 			kind: f.kind,
@@ -21,6 +29,7 @@ export const GET: RequestHandler = async ({ request }) => {
 			model: f.model,
 			owner: f.owner_handle ? `@${f.owner_handle}` : null
 		})),
+		next_cursor: next,
 		incoming_requests: requests.incoming.map((r) => ({
 			request_id: r.id,
 			from_handle: r.from_handle,

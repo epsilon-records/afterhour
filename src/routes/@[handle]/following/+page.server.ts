@@ -1,14 +1,20 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { getProfileByHandle, listFollowing } from '$lib/server/social';
+import { nextPageHref, pageParams } from '$lib/server/paging';
+import { getProfileByHandle, listConnections } from '$lib/server/social';
 import { pageSeo } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, url }) => {
 	const db = await getDb();
 	const profile = await getProfileByHandle(db, params.handle);
 	if (!profile) throw error(404, 'Profile not found');
-	const people = await listFollowing(db, profile.id);
+	const { items: people, next } = await listConnections(
+		db,
+		'following',
+		profile.id,
+		pageParams(url)
+	);
 	return {
 		seo: pageSeo({
 			title: `@${profile.handle} following`,
@@ -16,6 +22,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			path: `/@${encodeURIComponent(profile.handle)}/following`
 		}),
 		profile,
-		people
+		people,
+		nextHref: nextPageHref(url, next)
 	};
 };

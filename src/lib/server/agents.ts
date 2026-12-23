@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
-import { normalizeHandle } from './social';
+import { handleFromName } from './handles';
 import type { SessionUser } from '$lib/types';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/presence';
 
@@ -24,21 +24,24 @@ export interface RegisterAgentResult {
 	docs_url_path: string;
 }
 
-export async function registerAgent(
-	db: Db,
-	input: RegisterAgentInput
-): Promise<RegisterAgentResult> {
+/** Check a registration without touching the database. Throws when it cannot succeed. */
+export function parseAgentRegistration(input: RegisterAgentInput) {
 	const rawName = typeof input.name === 'string' ? input.name.trim() : '';
 	const model = typeof input.model === 'string' ? input.model.trim().slice(0, 80) : '';
 	const ownerHint =
 		typeof input.owner_hint === 'string' ? input.owner_hint.trim().slice(0, 80) : '';
 	if (!rawName) throw new Error('name is required');
 	if (!model) throw new Error('model is required');
-	const handle = normalizeHandle(rawName)
-		.replace(/[^a-z0-9_-]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 24);
+	const handle = handleFromName(rawName);
 	if (handle.length < 2) throw new Error('name must contain at least 2 letters or numbers');
+	return { rawName, model, ownerHint, handle };
+}
+
+export async function registerAgent(
+	db: Db,
+	input: RegisterAgentInput
+): Promise<RegisterAgentResult> {
+	const { rawName, model, ownerHint, handle } = parseAgentRegistration(input);
 	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That agent handle is already registered');
 	const id = 'a_' + randomUUID();

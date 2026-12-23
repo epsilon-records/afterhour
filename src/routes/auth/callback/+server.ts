@@ -18,6 +18,7 @@ import {
 	sessionCookieOptions,
 	verifyIdToken
 } from '$lib/server/auth';
+import { refreshIdentityLink } from '$lib/server/identity';
 
 const clearCookie = {
 	path: '/',
@@ -48,7 +49,7 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 	const storedState = cookies.get(OIDC_STATE_COOKIE) ?? '';
 	const storedNonce = cookies.get(OIDC_NONCE_COOKIE) ?? '';
 	const verifier = cookies.get(OIDC_VERIFIER_COOKIE) ?? '';
-	const next = safeNext(cookies.get(OIDC_NEXT_COOKIE) ?? '/');
+	const next = safeNext(cookies.get(OIDC_NEXT_COOKIE), url.origin);
 	clearOidcCookies(cookies);
 	if (error) throw redirect(303, `/login?error=${encodeURIComponent(error)}`);
 	if (!code || !state || !storedState || !storedNonce || !verifier) {
@@ -69,6 +70,8 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 		const previous = cookies.get(SESSION_COOKIE);
 		const raw = await rotateSession(db, user.id, previous ?? null);
 		cookies.set(SESSION_COOKIE, raw, sessionCookieOptions());
+		// Runs after the response: signing in must not wait for, or fail with, the identity service.
+		void refreshIdentityLink(db, user.id).catch(() => undefined);
 		throw redirect(303, next);
 	} catch (err) {
 		if (err && typeof err === 'object' && 'status' in err && 'location' in err) throw err;

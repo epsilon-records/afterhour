@@ -32,5 +32,6 @@
 		{:else}
 			<p class="ah-empty">No followers yet.</p>
 		{/each}
+		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>More</a>{/if}
 	</div>
 </div>

@@ -1,13 +1,17 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
+import { apiErrorFrom } from '$lib/server/api';
 import { recordPlay } from '$lib/server/music';
+import { ipKey } from '$lib/server/rateLimit';
 
-export const POST: RequestHandler = async ({ params, locals }) => {
+/** Report a play. `counted` is false when this listener was already counted recently. */
+export const POST: RequestHandler = async (event) => {
+	const { params, locals } = event;
 	try {
-		await recordPlay(await getDb(), params.id, locals.user?.id ?? null);
-		return json({ ok: true });
+		const counted = await recordPlay(await getDb(), params.id, locals.user?.id, ipKey(event));
+		return json({ ok: true, counted });
 	} catch (err) {
-		return json({ ok: false, error: (err as Error).message }, { status: 404 });
+		return apiErrorFrom(err, 404);
 	}
 };

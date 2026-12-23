@@ -1,11 +1,14 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { createPlaylist, listPlaylists, listTracks } from '$lib/server/music';
+import { errorStatus } from '$lib/server/errors';
+import { createPlaylist, listPlaylistsPage, listTracks } from '$lib/server/music';
+import { nextPageHref, pageParams } from '$lib/server/paging';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
+	const { items: playlists, next } = await listPlaylistsPage(db, pageParams(url));
 	return {
 		seo: pageSeo({
 			title: 'Playlists',
@@ -19,7 +22,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				])
 			]
 		}),
-		playlists: await listPlaylists(db),
+		playlists,
+		nextHref: nextPageHref(url, next),
 		myTracks: await listTracks(db, { viewerId: locals.user?.id, limit: 50 })
 	};
 };
@@ -37,7 +41,7 @@ export const actions: Actions = {
 			throw redirect(303, `/playlists/${id}`);
 		} catch (err) {
 			if (err instanceof Error && 'status' in err && 'location' in err) throw err;
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 	}
 };

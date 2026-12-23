@@ -38,6 +38,7 @@
 			{:else}
 				<p class="ah-empty">No playlists yet.</p>
 			{/each}
+			{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older playlists</a>{/if}
 		</div>
 	</div>
 

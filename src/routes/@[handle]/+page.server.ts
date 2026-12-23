@@ -5,17 +5,16 @@ import {
 	acceptFriendRequest,
 	areFollowing,
 	cancelFriendRequest,
+	countConnections,
 	createWallPost,
 	declineFriendRequest,
 	followUser,
 	getFriendStatus,
 	getProfileByHandle,
 	getWall,
-	listFollowers,
-	listFollowing,
-	listFriends,
-	listPosts,
-	listReplies,
+	listConnections,
+	listPostsPage,
+	listRepliesByPost,
 	listTop8,
 	listWallPosts,
 	sendFriendRequest,
@@ -24,19 +23,33 @@ import {
 } from '$lib/server/social';
 import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
 import { errorStatus } from '$lib/server/errors';
+import { canonicalActorProfileUrl } from '$lib/server/federation';
+import { linkedHandles } from '$lib/server/identity';
+import { nextPageHref, pageParams } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import { pageSeo, profileStructuredData } from '$lib/seo';
 
+/** Friends and follows shown on the profile itself; the counts are exact. */
+const CONNECTIONS_PREVIEW = 24;
+
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const profile = await getProfileByHandle(db, params.handle);
 	if (!profile) throw error(404, 'Profile not found');
-	const posts = await listPosts(db, { viewerId: locals.user?.id, authorHandle: profile.handle });
-	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts)
-		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
+	const { items: posts, next } = await listPostsPage(db, {
+		viewerId: locals.user?.id,
+		authorHandle: profile.handle,
+		...pageParams(url)
+	});
+	const repliesByPost = await listRepliesByPost(
+		db,
+		posts.map((post) => post.id),
+		locals.user?.id
+	);
+	const linked = await linkedHandles(db, [profile.handle]);
+	const preview = { limit: CONNECTIONS_PREVIEW };
 	return {
 		seo: pageSeo({
 			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
@@ -50,9 +63,14 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		profile,
 		posts,
 		repliesByPost,
-		friends: await listFriends(db, profile.id),
-		followers: await listFollowers(db, profile.id),
-		following: await listFollowing(db, profile.id),
+		nextHref: nextPageHref(url, next),
+		/** The person's epsilonkit.id profile, only when ownership is verified. */
+		identityUrl: linked.has(profile.handle)
+			? canonicalActorProfileUrl(profile.handle, { linked })
+			: null,
+		connectionCounts: await countConnections(db, profile.id),
+		friends: (await listConnections(db, 'friends', profile.id, preview)).items,
+		following: (await listConnections(db, 'following', profile.id, preview)).items,
 		isBlocked: await hasBlocked(db, locals.user?.id, profile.id),
 		isFollowing: await areFollowing(db, locals.user?.id ?? '', profile.id),
 		top8: await listTop8(db, profile.id),

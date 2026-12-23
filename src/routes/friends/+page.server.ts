@@ -5,23 +5,35 @@ import {
 	acceptFriendRequest,
 	cancelFriendRequest,
 	declineFriendRequest,
-	areFollowing,
 	followUser,
-	getFriendStatus,
-	listFollowers,
-	listFollowing,
+	countConnections,
+	listConnections,
 	listFriendRequests,
-	listFriends,
 	listPeopleToKnow,
+	listRelationships,
 	sendFriendRequest,
-	unfollowUser
+	unfollowUser,
+	type ConnectionKind
 } from '$lib/server/social';
 import { errorStatus } from '$lib/server/errors';
+import { MAX_PAGE_SIZE, nextPageHref, pageParams } from '$lib/server/paging';
 import { pageSeo } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/friends');
 	const db = await getDb();
+	const userId = locals.user.id;
+	const connections = (kind: ConnectionKind) =>
+		listConnections(db, kind, userId, pageParams(url, kind, MAX_PAGE_SIZE));
+	const friends = await connections('friends');
+	const following = await connections('following');
+	const followers = await connections('followers');
+	const people = await listPeopleToKnow(db, userId, 30);
+	const relationships = await listRelationships(
+		db,
+		userId,
+		people.map((p) => p.id)
+	);
 	return {
 		seo: pageSeo({
 			title: 'Friends and follows',
@@ -30,17 +42,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 			path: '/friends',
 			noindex: true
 		}),
-		friends: await listFriends(db, locals.user.id),
-		following: await listFollowing(db, locals.user.id),
-		followers: await listFollowers(db, locals.user.id),
-		requests: await listFriendRequests(db, locals.user.id),
-		suggestions: await Promise.all(
-			(await listPeopleToKnow(db, locals.user.id, 30)).map(async (p) => ({
-				...p,
-				friendStatus: await getFriendStatus(db, locals.user?.id, p.id),
-				following: await areFollowing(db, locals.user?.id ?? '', p.id)
-			}))
-		)
+		connectionCounts: await countConnections(db, userId),
+		friends: friends.items,
+		following: following.items,
+		followers: followers.items,
+		nextHref: {
+			friends: nextPageHref(url, friends.next, 'friends'),
+			following: nextPageHref(url, following.next, 'following'),
+			followers: nextPageHref(url, followers.next, 'followers')
+		},
+		requests: await listFriendRequests(db, userId),
+		suggestions: people.map((p) => ({ ...p, ...relationships.get(p.id)! }))
 	};
 };
 

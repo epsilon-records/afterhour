@@ -6,11 +6,12 @@ import {
 	addTrackToPlaylist,
 	getTrack,
 	listPlaylists,
-	listTrackComments,
+	listTrackCommentsPage,
 	toggleTrackLike,
 	toggleTrackRepost
 } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
+import { nextPageHref } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
@@ -18,6 +19,12 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const track = await getTrack(db, params.id, locals.user?.id);
 	if (!track) throw error(404, 'Track not found');
+	const comments = await listTrackCommentsPage(
+		db,
+		track.id,
+		locals.user?.id,
+		url.searchParams.get('comments')
+	);
 	return {
 		seo: pageSeo({
 			title: `${track.title} by ${track.artist_display_name}`,
@@ -38,7 +45,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			]
 		}),
 		track,
-		comments: await listTrackComments(db, track.id, locals.user?.id),
+		comments: comments.items,
+		moreCommentsHref: nextPageHref(url, comments.next, 'comments'),
 		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],
 		isOwner: locals.user?.id === track.artist_id
 	};

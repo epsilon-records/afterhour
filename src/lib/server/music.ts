@@ -1,10 +1,23 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import type { PlaylistView, TrackCommentView, TrackView } from '$lib/types';
 import { presenceFrom, withPresence } from '$lib/presence';
-import { getProfileByHandle, normalizeHandle, validateBody } from './social';
+import { getProfileByHandle, validateBody } from './social';
 import { assertNotBlocked, notBlockedSql } from './blocks';
-import { buildWaveform, storeUpload, validateUpload } from './storage';
+import { StatusError } from './errors';
+import { normalizeHandle } from './handles';
+import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
+import { enforceRateLimit, userKey } from './rateLimit';
+import {
+	buildWaveform,
+	deleteStoredObject,
+	storeUpload,
+	uploadQuotaBytes,
+	validateUpload
+} from './storage';
+
+export const MAX_PLAYLIST_TRACKS = 200;
+export const COMMENTS_PER_PAGE = 100;
 
 function nowIso(): string {
 	return new Date().toISOString();
@@ -62,6 +75,21 @@ function hydrateTrack({ artist_heartbeat_at, ...row }: RawTrack): TrackView {
 	};
 }
 
+async function assertQuota(db: Db, userId: string, newBytes: number): Promise<void> {
+	const { used } = (await db
+		.prepare(
+			`SELECT COALESCE(SUM(audio_bytes::bigint + COALESCE(artwork_bytes, 0)), 0)::bigint AS used
+			 FROM tracks WHERE artist_id = ?`
+		)
+		.get<{ used: number }>(userId))!;
+	const quota = uploadQuotaBytes();
+	if (Number(used) + newBytes > quota) {
+		const megabytes = Math.round(quota / (1024 * 1024));
+		throw new StatusError(`This upload would exceed your ${megabytes} MB of storage`, 413);
+	}
+}
+
+/** Store an upload and its row. The route counts the `upload` rate limit before reading the body. */
 export async function createTrackFromUpload(
 	db: Db,
 	artistId: string,
@@ -103,34 +131,50 @@ export async function createTrackFromUpload(
 			bytes: input.artwork.bytes.byteLength
 		});
 	}
+	const newBytes = input.audio.bytes.byteLength + (input.artwork?.bytes.byteLength ?? 0);
+	await assertQuota(db, artistId, newBytes);
 	const waveform = buildWaveform(input.audio.bytes);
-	const storedAudio = storeUpload('audio', input.audio);
-	const storedArtwork = input.artwork ? storeUpload('artwork', input.artwork) : null;
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const id = 't_' + randomUUID();
-	await db
-		.prepare(
-			`INSERT INTO tracks
-		 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
-		  artwork_mime, audio_bytes, duration_seconds, waveform, visibility, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		)
-		.run(
-			id,
-			artistId,
-			title,
-			description,
-			tags,
-			storedAudio.key,
-			storedArtwork?.key ?? null,
-			storedAudio.mime,
-			storedArtwork?.mime ?? null,
-			storedAudio.bytes,
-			durationSeconds,
-			JSON.stringify(waveform),
-			visibility,
-			nowIso()
-		);
+	const storedKeys: string[] = [];
+	try {
+		const storedAudio = storeUpload('audio', input.audio);
+		storedKeys.push(storedAudio.key);
+		const storedArtwork = input.artwork ? storeUpload('artwork', input.artwork) : null;
+		if (storedArtwork) storedKeys.push(storedArtwork.key);
+		await db.transaction(async (tx) => {
+			// Lock the account so parallel uploads cannot each pass the quota check.
+			await tx.prepare('SELECT id FROM users WHERE id = ? FOR UPDATE').get(artistId);
+			await assertQuota(tx, artistId, newBytes);
+			await tx
+				.prepare(
+					`INSERT INTO tracks
+				 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
+				  artwork_mime, audio_bytes, artwork_bytes, duration_seconds, waveform, visibility, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+				)
+				.run(
+					id,
+					artistId,
+					title,
+					description,
+					tags,
+					storedAudio.key,
+					storedArtwork?.key ?? null,
+					storedAudio.mime,
+					storedArtwork?.mime ?? null,
+					storedAudio.bytes,
+					storedArtwork?.bytes ?? null,
+					durationSeconds,
+					JSON.stringify(waveform),
+					visibility,
+					nowIso()
+				);
+		});
+	} catch (err) {
+		for (const key of storedKeys) deleteStoredObject(key);
+		throw err;
+	}
 	return id;
 }
 
@@ -152,9 +196,16 @@ export async function listTracks(
 		artistHandle?: string;
 		tag?: string;
 		sort?: 'latest' | 'charts';
-		limit?: number;
-	} = {}
+	} & PageOptions = {}
 ): Promise<TrackView[]> {
+	return (await listTracksPage(db, opts)).items;
+}
+
+/** One page of tracks. Charts are a fixed top list, so they have no following page. */
+export async function listTracksPage(
+	db: Db,
+	opts: NonNullable<Parameters<typeof listTracks>[1]> = {}
+): Promise<Page<TrackView>> {
 	const where: string[] = [];
 	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? '', opts.viewerId ?? ''];
 	where.push("(t.visibility = 'public' OR t.artist_id = ?)");
@@ -174,14 +225,20 @@ export async function listTracks(
 			params.push(`%,${tag},%`);
 		}
 	}
-	const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
-	params.push(limit);
+	if (opts.after && opts.sort !== 'charts') {
+		where.push('(t.created_at, t.id) < (?, ?)');
+		params.push(opts.after.createdAt, opts.after.id);
+	}
+	const limit = pageLimit(opts.limit);
+	params.push(limit + 1);
 	const order =
 		opts.sort === 'charts'
 			? `((SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) + (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) * 5 + (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) * 8 + (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) * 2) DESC, t.created_at DESC`
-			: 't.created_at DESC';
+			: 't.created_at DESC, t.id DESC';
 	const sql = `${TRACK_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${order} LIMIT ?`;
-	return ((await db.prepare(sql).all(...params)) as RawTrack[]).map(hydrateTrack);
+	const rows = ((await db.prepare(sql).all(...params)) as RawTrack[]).map(hydrateTrack);
+	const page = toPage(rows, limit, (t) => ({ createdAt: t.created_at, id: t.id }));
+	return opts.sort === 'charts' ? { ...page, next: null } : page;
 }
 
 /** Track lookup for interactions; moderated tracks count as missing. */
@@ -211,14 +268,46 @@ export async function isMediaModerated(db: Db, key: string): Promise<boolean> {
 	return Boolean(row);
 }
 
-export async function recordPlay(db: Db, trackId: string, userId?: string | null): Promise<void> {
+export const PLAY_DEDUPE_WINDOW_SECONDS = 6 * 60 * 60;
+
+/** Per-process salt: a listener's address is never stored and cannot be recovered. */
+const LISTENER_SALT = randomBytes(32);
+
+/**
+ * Count a play, at most once per listener and track in each time window. Signed-out listeners are
+ * told apart by `anonymousKey`, their address. Returns whether this play was counted.
+ */
+export async function recordPlay(
+	db: Db,
+	trackId: string,
+	userId?: string | null,
+	anonymousKey = 'ip:unknown',
+	now = Date.now()
+): Promise<boolean> {
+	const listener = userId ? userKey(userId) : anonymousKey;
+	enforceRateLimit('play', listener);
 	await requireTrack(db, trackId);
-	await db
-		.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)')
-		.run('play_' + randomUUID(), trackId, userId ?? null, nowIso());
+	const window = Math.floor(now / (PLAY_DEDUPE_WINDOW_SECONDS * 1000));
+	const listenerHash = userId
+		? listener
+		: createHmac('sha256', LISTENER_SALT).update(listener).digest('hex');
+	const result = await db
+		.prepare(
+			`INSERT INTO track_plays (id, track_id, user_id, created_at, dedupe_key)
+			 VALUES (?, ?, ?, ?, ?) ON CONFLICT (track_id, dedupe_key) DO NOTHING`
+		)
+		.run(
+			'play_' + randomUUID(),
+			trackId,
+			userId ?? null,
+			new Date(now).toISOString(),
+			`${window}:${listenerHash}`
+		);
+	return result.changes > 0;
 }
 
 export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {
+	enforceRateLimit('like', userKey(userId));
 	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_likes WHERE track_id = ? AND user_id = ?')
@@ -237,6 +326,7 @@ export async function toggleTrackLike(db: Db, trackId: string, userId: string): 
 }
 
 export async function toggleTrackRepost(db: Db, trackId: string, userId: string): Promise<boolean> {
+	enforceRateLimit('repost', userKey(userId));
 	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_reposts WHERE track_id = ? AND user_id = ?')
@@ -254,12 +344,15 @@ export async function toggleTrackRepost(db: Db, trackId: string, userId: string)
 	return true;
 }
 
-export async function listTrackComments(
+/** One page of comments in playback order. `next` is the id of the last comment shown. */
+export async function listTrackCommentsPage(
 	db: Db,
 	trackId: string,
-	viewerId?: string | null
-): Promise<TrackCommentView[]> {
-	const rows = (await db
+	viewerId?: string | null,
+	after?: string | null
+): Promise<Page<TrackCommentView>> {
+	const afterId = after && /^[\w-]{1,100}$/.test(after) ? after : null;
+	const rows = await db
 		.prepare(
 			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
 			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url,
@@ -267,12 +360,31 @@ export async function listTrackComments(
 			 FROM track_comments c JOIN users u ON u.id = c.user_id
 			 WHERE c.track_id = ? AND c.hidden_at IS NULL AND u.suspended_at IS NULL
 			   AND ${notBlockedSql('c.user_id')}
-			 ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
+			   ${
+						afterId
+							? `AND (c.timestamp_seconds, c.created_at, c.id) >
+			       (SELECT timestamp_seconds, created_at, id FROM track_comments WHERE id = ?)`
+							: ''
+					}
+			 ORDER BY c.timestamp_seconds ASC, c.created_at ASC, c.id ASC LIMIT ?`
 		)
-		.all(trackId, viewerId ?? '', viewerId ?? '')) as (Omit<TrackCommentView, 'presence'> & {
-		last_heartbeat_at: string | null;
-	})[];
-	return rows.map(withPresence);
+		.all<Omit<TrackCommentView, 'presence'> & { last_heartbeat_at: string | null }>(
+			trackId,
+			viewerId ?? '',
+			viewerId ?? '',
+			...(afterId ? [afterId] : []),
+			COMMENTS_PER_PAGE + 1
+		);
+	const items = rows.slice(0, COMMENTS_PER_PAGE).map(withPresence);
+	return { items, next: rows.length > COMMENTS_PER_PAGE ? items.at(-1)!.id : null };
+}
+
+export async function listTrackComments(
+	db: Db,
+	trackId: string,
+	viewerId?: string | null
+): Promise<TrackCommentView[]> {
+	return (await listTrackCommentsPage(db, trackId, viewerId)).items;
 }
 
 export async function addTrackComment(
@@ -312,6 +424,7 @@ export async function createPlaylist(
 	ownerId: string,
 	input: { title: unknown; description?: unknown; trackIds?: unknown; visibility?: unknown }
 ): Promise<string> {
+	enforceRateLimit('playlist', userKey(ownerId));
 	const owner = await db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
 	if (!owner) throw new Error('Profile not found');
 	if (typeof input.title !== 'string') throw new Error('Playlist title is required');
@@ -323,6 +436,9 @@ export async function createPlaylist(
 		throw new Error('Playlist description must be 1000 characters or fewer');
 	const rawIds = Array.isArray(input.trackIds) ? input.trackIds : [];
 	const ids = [...new Set(rawIds.map(String))];
+	if (ids.length > MAX_PLAYLIST_TRACKS) {
+		throw new Error(`Playlists can hold up to ${MAX_PLAYLIST_TRACKS} tracks`);
+	}
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const id = 'pl_' + randomUUID();
 	const now = nowIso();
@@ -332,15 +448,16 @@ export async function createPlaylist(
 				'INSERT INTO playlists (id, owner_id, title, description, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?)'
 			)
 			.run(id, ownerId, title, description, visibility, now);
-		const findTrack = tx.prepare('SELECT id FROM tracks WHERE id = ?');
-		const insert = tx.prepare(
-			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
-		);
-		let position = 0;
-		for (const trackId of ids) {
-			if (!(await findTrack.get(trackId))) throw new Error('Track not found');
-			await insert.run(id, trackId, ++position);
-		}
+		if (!ids.length) return;
+		const added = await tx
+			.prepare(
+				`INSERT INTO playlist_tracks (playlist_id, track_id, position)
+				 SELECT ?, t.id, wanted.position
+				 FROM unnest(?::text[]) WITH ORDINALITY AS wanted(id, position)
+				 JOIN tracks t ON t.id = wanted.id`
+			)
+			.run(id, ids);
+		if (added.changes !== ids.length) throw new Error('Track not found');
 	});
 	return id;
 }
@@ -351,6 +468,7 @@ export async function addTrackToPlaylist(
 	actorId: string,
 	trackId: string
 ): Promise<void> {
+	enforceRateLimit('playlist', userKey(actorId));
 	const playlist = (await db
 		.prepare('SELECT owner_id FROM playlists WHERE id = ?')
 		.get(playlistId)) as { owner_id: string } | undefined;
@@ -359,8 +477,14 @@ export async function addTrackToPlaylist(
 		throw new Error('Only the playlist owner can edit this playlist');
 	await requireTrack(db, trackId);
 	const max = (await db
-		.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM playlist_tracks WHERE playlist_id = ?')
-		.get(playlistId)) as { m: number };
+		.prepare(
+			`SELECT COALESCE(MAX(position), 0) AS m, COUNT(*) AS size
+			 FROM playlist_tracks WHERE playlist_id = ?`
+		)
+		.get(playlistId)) as { m: number; size: number };
+	if (max.size >= MAX_PLAYLIST_TRACKS) {
+		throw new Error(`Playlists can hold up to ${MAX_PLAYLIST_TRACKS} tracks`);
+	}
 	await db
 		.prepare(
 			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
@@ -368,12 +492,35 @@ export async function addTrackToPlaylist(
 		.run(playlistId, trackId, max.m + 1);
 }
 
+/** One page of playlists, newest first. */
+export async function listPlaylistsPage(
+	db: Db,
+	opts: { ownerHandle?: string; publicOnly?: boolean } & PageOptions = {}
+): Promise<Page<PlaylistView>> {
+	const where = ['u.suspended_at IS NULL'];
+	const params: unknown[] = [];
+	if (opts.publicOnly) where.push("p.visibility = 'public'");
+	if (opts.ownerHandle) {
+		where.push('u.handle = ?');
+		params.push(normalizeHandle(opts.ownerHandle));
+	}
+	if (opts.after) {
+		where.push('(p.created_at, p.id) < (?, ?)');
+		params.push(opts.after.createdAt, opts.after.id);
+	}
+	const limit = pageLimit(opts.limit);
+	const rows = await db
+		.prepare(
+			`${playlistSelect()} WHERE ${where.join(' AND ')}
+			 ORDER BY p.created_at DESC, p.id DESC LIMIT ?`
+		)
+		.all<PlaylistView>(...params, limit + 1);
+	return toPage(rows, limit, (p) => ({ createdAt: p.created_at, id: p.id }));
+}
+
+/** The most recent MAX_PAGE_SIZE playlists; use listPlaylistsPage for the rest. */
 export async function listPlaylists(db: Db, ownerHandle?: string): Promise<PlaylistView[]> {
-	const where = `WHERE u.suspended_at IS NULL ${ownerHandle ? 'AND u.handle = ?' : ''}`;
-	const params = ownerHandle ? [normalizeHandle(ownerHandle)] : [];
-	return (await db
-		.prepare(`${playlistSelect()} ${where} ORDER BY p.created_at DESC`)
-		.all(...params)) as PlaylistView[];
+	return (await listPlaylistsPage(db, { ownerHandle, limit: MAX_PAGE_SIZE })).items;
 }
 
 export async function getPlaylist(
@@ -385,16 +532,14 @@ export async function getPlaylist(
 		.prepare(`${playlistSelect()} WHERE p.id = ? AND u.suspended_at IS NULL`)
 		.get(playlistId)) as PlaylistView | undefined;
 	if (!row) return null;
-	const tracks = (await db
+	const tracks = await db
 		.prepare(
-			`SELECT pt.track_id FROM playlist_tracks pt WHERE pt.playlist_id = ? ORDER BY pt.position ASC`
+			`${TRACK_SELECT} JOIN playlist_tracks pt ON pt.track_id = t.id
+			 WHERE pt.playlist_id = ? AND t.hidden_at IS NULL AND u.suspended_at IS NULL
+			 ORDER BY pt.position ASC LIMIT ?`
 		)
-		.all(playlistId)) as { track_id: string }[];
-	const hydrated = await Promise.all(tracks.map((t) => getTrack(db, t.track_id, viewerId)));
-	return {
-		...row,
-		tracks: hydrated.filter((t): t is TrackView => t !== null)
-	};
+		.all<RawTrack>(viewerId ?? '', viewerId ?? '', playlistId, MAX_PLAYLIST_TRACKS);
+	return { ...row, tracks: tracks.map(hydrateTrack) };
 }
 
 export async function artistExists(db: Db, handle: string): Promise<boolean> {

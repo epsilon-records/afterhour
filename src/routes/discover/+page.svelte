@@ -101,5 +101,6 @@
 		{:else}
 			<div class="ah-card"><p class="ah-empty">No tracks yet. Be the first to upload one.</p></div>
 		{/each}
+		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older tracks</a>{/if}
 	</div>
 </div>

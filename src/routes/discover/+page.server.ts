@@ -1,8 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { listTracks, toggleTrackLike, toggleTrackRepost } from '$lib/server/music';
+import { listTracksPage, toggleTrackLike, toggleTrackRepost } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
+import { nextPageHref, pageParams } from '$lib/server/paging';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 function safeBack(request: Request): string {
@@ -22,6 +23,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const sort = url.searchParams.get('sort') === 'charts' ? 'charts' : 'latest';
 	const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
 	const title = tag ? `#${tag} tracks` : sort === 'charts' ? 'Music charts' : 'Discover music';
+	const { items: tracks, next } = await listTracksPage(db, {
+		viewerId: locals.user?.id,
+		sort,
+		tag: tag || undefined,
+		...pageParams(url)
+	});
 	return {
 		seo: pageSeo({
 			title,
@@ -38,7 +45,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		}),
 		sort,
 		tag,
-		tracks: await listTracks(db, { viewerId: locals.user?.id, sort, tag: tag || undefined })
+		tracks,
+		nextHref: nextPageHref(url, next)
 	};
 };
 

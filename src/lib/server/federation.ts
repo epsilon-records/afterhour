@@ -1,7 +1,16 @@
 import type { Db } from './db';
 import type { PlaylistView, PostView, Profile, TrackView } from '$lib/types';
-import { getPost, getProfileByHandle, listFollowers, listFollowing, listPosts } from './social';
-import { getPlaylist, getTrack, listPlaylists, listTracks } from './music';
+import {
+	countConnections,
+	getPost,
+	getProfileByHandle,
+	listConnections,
+	listPostsPage,
+	listProfiles
+} from './social';
+import { getPlaylist, getTrack, listPlaylistsPage, listTracksPage } from './music';
+import { normalizeHandle } from './handles';
+import type { Page, PageOptions } from './paging';
 
 export const AFTERHOUR_DOMAIN = 'afterhour.party';
 export const EPSILONKIT_DOMAIN = 'epsilonkit.id';
@@ -13,6 +22,11 @@ export interface FederationOptions {
 	origin?: string;
 	/** Canonical federation actor base, defaults to https://epsilonkit.id. */
 	canonicalBase?: string;
+	/**
+	 * Handles whose epsilonkit.id account is verified (see linkedHandles in identity.ts). Everyone
+	 * else is described with Afterhour URLs only.
+	 */
+	linked?: ReadonlySet<string>;
 }
 
 export function federationConfig(env: NodeJS.ProcessEnv = process.env): {
@@ -41,42 +55,47 @@ function resolvedOptions(
 	};
 }
 
+/** Actor id: the epsilonkit.id actor for a verified link, otherwise the Afterhour actor document. */
 export function canonicalActorId(handle: string, options: FederationOptions = {}): string {
-	const { canonicalBase } = resolvedOptions(options);
-	return `${canonicalBase}/users/${encodeURIComponent(handle)}`;
+	const { origin, canonicalBase } = resolvedOptions(options);
+	const name = encodeURIComponent(handle);
+	return options.linked?.has(handle)
+		? `${canonicalBase}/users/${name}`
+		: `${origin}/api/v1/federation/profiles/${name}`;
 }
 
 export function canonicalActorProfileUrl(handle: string, options: FederationOptions = {}): string {
-	const { canonicalBase } = resolvedOptions(options);
-	return `${canonicalBase}/@${encodeURIComponent(handle)}`;
+	const { origin, canonicalBase } = resolvedOptions(options);
+	const base = options.linked?.has(handle) ? canonicalBase : origin;
+	return `${base}/@${encodeURIComponent(handle)}`;
 }
 
-export function canonicalHandle(handle: string): string {
-	return `@${handle}@${EPSILONKIT_DOMAIN}`;
+export function canonicalHandle(handle: string, options: FederationOptions = {}): string {
+	return `@${handle}@${options.linked?.has(handle) ? EPSILONKIT_DOMAIN : AFTERHOUR_DOMAIN}`;
 }
 
 export function serializeActor(profile: Profile, options: FederationOptions = {}) {
-	const { origin, canonicalBase } = resolvedOptions(options);
-	const actorId = `${canonicalBase}/users/${encodeURIComponent(profile.handle)}`;
-	const canonicalUrl = `${canonicalBase}/@${encodeURIComponent(profile.handle)}`;
+	const { origin } = resolvedOptions(options);
+	const canonicalUrl = canonicalActorProfileUrl(profile.handle, options);
+	const profileUrl = `${origin}/@${profile.handle}`;
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
-		id: actorId,
+		id: canonicalActorId(profile.handle, options),
 		type: profile.kind === 'agent' ? 'Service' : 'Person',
 		preferredUsername: profile.handle,
 		handle: `@${profile.handle}@${AFTERHOUR_DOMAIN}`,
-		canonicalHandle: canonicalHandle(profile.handle),
+		canonicalHandle: canonicalHandle(profile.handle, options),
 		name: profile.display_name,
 		summary: profile.bio ?? '',
 		url: canonicalUrl,
-		aliases: [canonicalUrl, `${origin}/@${profile.handle}`],
-		profileUrl: `${origin}/@${profile.handle}`,
+		aliases: [...new Set([canonicalUrl, profileUrl])],
+		profileUrl,
 		published: profile.created_at,
 		attachment: [
 			{
 				type: 'PropertyValue',
 				name: 'Afterhour profile',
-				value: `<a href="${origin}/@${profile.handle}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
+				value: `<a href="${profileUrl}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
 			}
 		]
 	};
@@ -90,8 +109,12 @@ function requirePublic(item: { visibility?: string | null }, label: string): voi
 
 export function serializePostNote(post: PostView, options: FederationOptions = {}) {
 	requirePublic(post, 'Post');
-	const { origin, canonicalBase } = resolvedOptions(options);
-	const actorId = canonicalActorId(post.handle, options);
+	const { origin } = resolvedOptions(options);
+	// Only humans can be linked, so an epsilonkit.id actor would unmask a Blind Hour author.
+	const actorId = canonicalActorId(
+		post.handle,
+		post.veil_hidden ? { ...options, linked: undefined } : options
+	);
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
 		id: `${origin}/api/v1/federation/posts/${post.id}`,
@@ -103,7 +126,7 @@ export function serializePostNote(post: PostView, options: FederationOptions = {
 		mediaType: 'text/plain',
 		published: post.created_at,
 		to: ['https://www.w3.org/ns/activitystreams#Public'],
-		cc: [`${canonicalBase}/users/${encodeURIComponent(post.handle)}/followers`],
+		cc: [`${actorId}/followers`],
 		...(post.scene_slug ? { tag: [{ type: 'Hashtag', name: post.scene_slug }] } : {}),
 		...(post.track_title
 			? {
@@ -241,7 +264,15 @@ export function serializePlaylist(
 
 export function serializeCollection(
 	items: Record<string, unknown>[],
-	input: { id: string; name?: string; summary?: string }
+	input: {
+		id: string;
+		name?: string;
+		summary?: string;
+		/** Size of the whole collection when `items` is one page of it. */
+		totalItems?: number;
+		/** URL of the following page. */
+		next?: string | null;
+	}
 ): Record<string, unknown> {
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
@@ -249,8 +280,9 @@ export function serializeCollection(
 		type: 'OrderedCollection',
 		...(input.name ? { name: input.name } : {}),
 		...(input.summary ? { summary: input.summary } : {}),
-		totalItems: items.length,
-		orderedItems: items
+		totalItems: input.totalItems ?? items.length,
+		orderedItems: items,
+		...(input.next ? { next: input.next } : {})
 	};
 }
 
@@ -258,7 +290,8 @@ export function serializeFollowCollection(
 	handle: string,
 	kind: 'followers' | 'following',
 	profiles: Profile[],
-	options: FederationOptions = {}
+	options: FederationOptions = {},
+	paging: { totalItems?: number; next?: string | null } = {}
 ): Record<string, unknown> {
 	const { origin } = resolvedOptions(options);
 	return serializeCollection(
@@ -272,7 +305,8 @@ export function serializeFollowCollection(
 		{
 			id: `${canonicalActorId(handle, options)}/${kind}`,
 			name: `@${handle}@${AFTERHOUR_DOMAIN} ${kind}`,
-			summary: `One-way ${kind} on Afterhour. These are follows, not mutual friendships.`
+			summary: `One-way ${kind} on Afterhour. These are follows, not mutual friendships.`,
+			...paging
 		}
 	);
 }
@@ -281,13 +315,16 @@ export function buildWebFinger(
 	handleRaw: string,
 	options: FederationOptions = {}
 ): Record<string, unknown> {
-	const handle = handleRaw.trim().replace(/^@/, '').toLowerCase();
-	const { origin, canonicalBase } = resolvedOptions(options);
-	const actorId = `${canonicalBase}/users/${encodeURIComponent(handle)}`;
-	const canonicalUrl = `${canonicalBase}/@${encodeURIComponent(handle)}`;
+	const handle = normalizeHandle(handleRaw);
+	const { origin } = resolvedOptions(options);
+	const actorId = canonicalActorId(handle, options);
+	const canonicalUrl = canonicalActorProfileUrl(handle, options);
+	const profileUrl = `${origin}/@${handle}`;
+	const aliases = [canonicalUrl, actorId, profileUrl];
+	if (options.linked?.has(handle)) aliases.unshift(`acct:${handle}@${EPSILONKIT_DOMAIN}`);
 	return {
 		subject: `acct:${handle}@${AFTERHOUR_DOMAIN}`,
-		aliases: [`acct:${handle}@${EPSILONKIT_DOMAIN}`, canonicalUrl, actorId, `${origin}/@${handle}`],
+		aliases: [...new Set(aliases)],
 		links: [
 			{
 				rel: 'self',
@@ -299,14 +336,7 @@ export function buildWebFinger(
 				type: 'text/html',
 				href: canonicalUrl
 			},
-			{
-				rel: 'me',
-				href: canonicalUrl
-			},
-			{
-				rel: 'me',
-				href: `${origin}/@${handle}`
-			}
+			...[...new Set([canonicalUrl, profileUrl])].map((href) => ({ rel: 'me', href }))
 		]
 	};
 }
@@ -317,23 +347,49 @@ export async function getPublicProfile(db: Db, handleRaw: string): Promise<Profi
 	return profile;
 }
 
-export async function listPublicProfiles(db: Db): Promise<Profile[]> {
-	const rows = (await db.prepare('SELECT handle FROM users ORDER BY created_at ASC').all()) as {
-		handle: string;
-	}[];
-	const profiles = await Promise.all(rows.map((row) => getProfileByHandle(db, row.handle)));
-	return profiles.filter((profile): profile is Profile => profile !== null);
+/** One page of a public collection plus the size of the whole. */
+export type CollectionPage<T> = Page<T> & { total: number };
+
+async function count(db: Db, sql: string, ...params: unknown[]): Promise<number> {
+	return (await db.prepare(`SELECT COUNT(*) AS total ${sql}`).get<{ total: number }>(...params))!
+		.total;
+}
+
+/** Count of public, visible rows by unsuspended owners, optionally for one owner. */
+async function countPublic(
+	db: Db,
+	table: 'posts' | 'tracks' | 'playlists',
+	ownerHandle?: string
+): Promise<number> {
+	const owner = { posts: 'author_id', tracks: 'artist_id', playlists: 'owner_id' }[table];
+	return count(
+		db,
+		`FROM ${table} item JOIN users u ON u.id = item.${owner}
+		 WHERE item.visibility = 'public' AND u.suspended_at IS NULL
+		   ${table === 'playlists' ? '' : 'AND item.hidden_at IS NULL'}
+		   ${ownerHandle ? 'AND u.handle = ?' : ''}`,
+		...(ownerHandle ? [normalizeHandle(ownerHandle)] : [])
+	);
+}
+
+export async function listPublicProfiles(
+	db: Db,
+	opts: PageOptions = {}
+): Promise<CollectionPage<Profile>> {
+	return {
+		...(await listProfiles(db, opts)),
+		total: await count(db, 'FROM users WHERE suspended_at IS NULL')
+	};
 }
 
 export async function listPublicPosts(
 	db: Db,
-	opts: { authorHandle?: string; limit?: number } = {}
-): Promise<PostView[]> {
-	return listPosts(db, {
-		viewerId: null,
-		authorHandle: opts.authorHandle,
-		limit: opts.limit
-	});
+	opts: { authorHandle?: string } & PageOptions = {}
+): Promise<CollectionPage<PostView>> {
+	return {
+		...(await listPostsPage(db, { ...opts, viewerId: null })),
+		total: await countPublic(db, 'posts', opts.authorHandle)
+	};
 }
 
 export async function getPublicPost(db: Db, id: string): Promise<PostView | null> {
@@ -344,13 +400,12 @@ export async function getPublicPost(db: Db, id: string): Promise<PostView | null
 
 export async function listPublicTracks(
 	db: Db,
-	opts: { artistHandle?: string; limit?: number } = {}
-): Promise<TrackView[]> {
-	return listTracks(db, {
-		viewerId: null,
-		artistHandle: opts.artistHandle,
-		limit: opts.limit
-	});
+	opts: { artistHandle?: string } & PageOptions = {}
+): Promise<CollectionPage<TrackView>> {
+	return {
+		...(await listTracksPage(db, { ...opts, viewerId: null })),
+		total: await countPublic(db, 'tracks', opts.artistHandle)
+	};
 }
 
 export async function getPublicTrack(db: Db, id: string): Promise<TrackView | null> {
@@ -359,10 +414,14 @@ export async function getPublicTrack(db: Db, id: string): Promise<TrackView | nu
 	return track;
 }
 
-export async function listPublicPlaylists(db: Db, ownerHandle?: string): Promise<PlaylistView[]> {
-	// listPlaylists includes all rows; filter to public playlists only for federation.
-	const all = await listPlaylists(db, ownerHandle);
-	return all.filter((playlist) => playlist.visibility === 'public');
+export async function listPublicPlaylists(
+	db: Db,
+	opts: { ownerHandle?: string } & PageOptions = {}
+): Promise<CollectionPage<PlaylistView>> {
+	return {
+		...(await listPlaylistsPage(db, { ...opts, publicOnly: true })),
+		total: await countPublic(db, 'playlists', opts.ownerHandle)
+	};
 }
 
 export async function getPublicPlaylist(db: Db, id: string): Promise<PlaylistView | null> {
@@ -371,10 +430,14 @@ export async function getPublicPlaylist(db: Db, id: string): Promise<PlaylistVie
 	return playlist;
 }
 
-export async function getFollowerProfiles(db: Db, userId: string): Promise<Profile[]> {
-	return listFollowers(db, userId);
-}
-
-export async function getFollowingProfiles(db: Db, userId: string): Promise<Profile[]> {
-	return listFollowing(db, userId);
+export async function listPublicConnections(
+	db: Db,
+	kind: 'followers' | 'following',
+	userId: string,
+	opts: PageOptions = {}
+): Promise<CollectionPage<Profile>> {
+	return {
+		...(await listConnections(db, kind, userId, opts)),
+		total: (await countConnections(db, userId))[kind]
+	};
 }

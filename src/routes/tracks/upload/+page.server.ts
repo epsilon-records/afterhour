@@ -3,6 +3,8 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { createTrackFromUpload } from '$lib/server/music';
 import { MAX_ARTWORK_BYTES, MAX_AUDIO_BYTES } from '$lib/server/storage';
+import { errorStatus } from '$lib/server/errors';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -26,6 +28,12 @@ function asFile(value: FormDataEntryValue | null): File | null {
 export const actions: Actions = {
 	default: async ({ request, locals }) => {
 		if (!locals.user) throw redirect(303, '/login?next=/tracks/upload');
+		try {
+			// Counted before the body is read, so a refused upload costs no memory.
+			enforceRateLimit('upload', userKey(locals.user.id));
+		} catch (err) {
+			return fail(errorStatus(err), { error: (err as Error).message });
+		}
 		const form = await request.formData();
 		const audio = asFile(form.get('audio'));
 		const artwork = asFile(form.get('artwork'));
@@ -51,7 +59,7 @@ export const actions: Actions = {
 			throw redirect(303, `/tracks/${trackId}`);
 		} catch (err) {
 			if (err instanceof Error && 'status' in err && 'location' in err) throw err;
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 	}
 };

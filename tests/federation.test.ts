@@ -122,15 +122,29 @@ describe('federation public serializers and endpoints', () => {
 		process.env.DATABASE_URL = 'memory://afterhour-federation-test';
 		db = await getDb();
 		await seedDemo(db);
+		// Give @nora a verified epsilonkit.id link; everyone else stays unlinked.
+		process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN = 'test-token';
+		const now = new Date().toISOString();
+		await db.prepare("UPDATE users SET clerk_user_id = 'clerk_nora' WHERE id = 'u_nora'").run();
+		await db
+			.prepare(
+				`INSERT INTO identity_links
+				   (user_id, username, clerk_user_id, verified_at, checked_at, next_check_at)
+				 VALUES ('u_nora', 'nora', 'clerk_nora', ?, ?, ?)`
+			)
+			.run(now, now, now);
 	});
 
 	afterAll(async () => {
+		delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
 		await closeDb();
 	});
 
-	it('serializes actors with canonical epsilonkit.id URL and aliases', async () => {
+	const linked = new Set(['nora']);
+
+	it('serializes verified actors with canonical epsilonkit.id URL and aliases', async () => {
 		const nora = (await getProfileByHandle(db, 'nora'))!;
-		const actor = serializeActor(nora, { origin: 'https://afterhour.party' }) as any;
+		const actor = serializeActor(nora, { origin: 'https://afterhour.party', linked }) as any;
 		expect(actor.id).toBe('https://epsilonkit.id/users/nora');
 		expect(actor.aliases).toContain('https://epsilonkit.id/@nora');
 		expect(actor.aliases).toContain('https://afterhour.party/@nora');
@@ -155,8 +169,8 @@ describe('federation public serializers and endpoints', () => {
 		expect(list.orderedItems.some((a: any) => a.preferredUsername === 'nora')).toBe(true);
 	});
 
-	it('exposes WebFinger delegating afterhour.party acct to epsilonkit.id plus rel=me links', async () => {
-		const wf = buildWebFinger('nora', { origin: 'https://afterhour.party' }) as any;
+	it('exposes WebFinger delegating a verified afterhour.party acct to epsilonkit.id plus rel=me links', async () => {
+		const wf = buildWebFinger('nora', { origin: 'https://afterhour.party', linked }) as any;
 		expect(wf.subject).toBe('acct:nora@afterhour.party');
 		expect(wf.aliases).toContain('acct:nora@epsilonkit.id');
 		expect(wf.aliases).toContain('https://epsilonkit.id/users/nora');

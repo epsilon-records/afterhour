@@ -37,5 +37,6 @@
 		{:else}
 			<div class="ah-card"><p class="ah-empty">No posts in this scene yet.</p></div>
 		{/each}
+		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older posts</a>{/if}
 	</div>
 </div>

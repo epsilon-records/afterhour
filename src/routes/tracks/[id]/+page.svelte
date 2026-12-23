@@ -81,7 +81,7 @@
 
 	<div class="ah-profile-grid" style="grid-template-columns:1.4fr .8fr">
 		<div class="ah-panel">
-			<div class="ah-h">Timed comments ({data.comments.length})</div>
+			<div class="ah-h">Timed comments ({t.comment_count})</div>
 			{#if data.user}
 				<form method="POST" action="?/comment" class="ah-form" style="margin-bottom:12px">
 					<label>
@@ -120,6 +120,9 @@
 				{:else}
 					<p class="ah-empty">No comments yet. Leave the first timed note.</p>
 				{/each}
+				{#if data.moreCommentsHref}
+					<a class="ah-btn ghost sm" href={data.moreCommentsHref}>Later comments</a>
+				{/if}
 			</div>
 		</div>
 

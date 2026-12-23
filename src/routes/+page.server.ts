@@ -7,12 +7,12 @@ import {
 	createPost,
 	createReply,
 	declineFriendRequest,
-	getFriendStatus,
 	getProfileByHandle,
 	listFriendRequests,
 	listPeopleToKnow,
 	listPosts,
-	listReplies,
+	listRelationships,
+	listRepliesByPost,
 	listRooms,
 	listScenes,
 	listTop8,
@@ -49,9 +49,17 @@ export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServe
 					? 'music'
 					: undefined;
 	const posts = await listPosts(db, { viewerId: locals.user?.id, tab: tabFilter });
-	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts)
-		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
+	const repliesByPost = await listRepliesByPost(
+		db,
+		posts.map((post) => post.id),
+		locals.user?.id
+	);
+	const people = await listPeopleToKnow(db, locals.user?.id, 4);
+	const relationships = await listRelationships(
+		db,
+		locals.user?.id,
+		people.map((p) => p.id)
+	);
 	const top8User = locals.user ?? (await getProfileByHandle(db, 'nora'));
 	const tabLabel =
 		tab === 'following'
@@ -72,12 +80,7 @@ export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServe
 		repliesByPost,
 		scenes: await listScenes(db, locals.user?.id),
 		rooms: await listRooms(db),
-		people: await Promise.all(
-			(await listPeopleToKnow(db, locals.user?.id, 4)).map(async (p) => ({
-				...p,
-				friendStatus: await getFriendStatus(db, locals.user?.id, p.id)
-			}))
-		),
+		people: people.map((p) => ({ ...p, friendStatus: relationships.get(p.id)!.friendStatus })),
 		friendRequests: locals.user
 			? await listFriendRequests(db, locals.user.id)
 			: { incoming: [], outgoing: [] },

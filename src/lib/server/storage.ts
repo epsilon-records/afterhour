@@ -1,9 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 
 export const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 export const MAX_ARTWORK_BYTES = 5 * 1024 * 1024;
+
+const DEFAULT_UPLOAD_QUOTA_MB = 500;
+
+/** Total bytes one account may store. */
+export function uploadQuotaBytes(): number {
+	const configured = Number(process.env.AFTERHOUR_UPLOAD_QUOTA_MB?.trim() || NaN);
+	const megabytes = configured > 0 ? configured : DEFAULT_UPLOAD_QUOTA_MB;
+	return Math.floor(megabytes * 1024 * 1024);
+}
 
 export type UploadKind = 'audio' | 'artwork';
 
@@ -70,13 +80,15 @@ export function validateUpload(
 	return { mime, ext };
 }
 
-function safeKey(key: string): string {
-	if (
-		!/^(audio|artwork)\/[a-f0-9-]+\.(mp3|wav|ogg|webm|m4a|flac|aac|jpg|png|webp|gif)$/.test(key)
-	) {
-		throw new Error('Invalid media key');
-	}
-	return key;
+export function isValidMediaKey(key: string): boolean {
+	return /^(audio|artwork)\/[a-f0-9-]+\.(mp3|wav|ogg|webm|m4a|flac|aac|jpg|png|webp|gif)$/.test(
+		key
+	);
+}
+
+function storedPath(key: string): string {
+	if (!isValidMediaKey(key)) throw new Error('Invalid media key');
+	return path.join(storageRoot(), key);
 }
 
 export function storeUpload(
@@ -88,23 +100,59 @@ export function storeUpload(
 		bytes: input.bytes.byteLength
 	});
 	const key = `${kind}/${randomUUID()}.${ext}`;
-	const full = path.join(storageRoot(), safeKey(key));
+	const full = storedPath(key);
 	fs.mkdirSync(path.dirname(full), { recursive: true });
 	fs.writeFileSync(full, input.bytes);
 	return { key, mime, bytes: input.bytes.byteLength };
 }
 
-export function readStoredObject(key: string): { bytes: Buffer; mime: string } | null {
-	const clean = safeKey(key);
-	const full = path.join(storageRoot(), clean);
-	if (!fs.existsSync(full)) return null;
-	const ext = path.extname(clean).slice(1);
-	return { bytes: fs.readFileSync(full), mime: EXT_MIME[ext] ?? 'application/octet-stream' };
+/** Size and type of a stored file, without reading it. */
+export async function statStoredObject(
+	key: string
+): Promise<{ size: number; mime: string } | null> {
+	const full = storedPath(key);
+	try {
+		const stat = await fs.promises.stat(full);
+		if (!stat.isFile()) return null;
+		return {
+			size: stat.size,
+			mime: EXT_MIME[path.extname(key).slice(1)] ?? 'application/octet-stream'
+		};
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+		throw err;
+	}
+}
+
+/** Stream bytes `start` to `end` (both included). Nothing outside that range is read. */
+export async function streamStoredObject(
+	key: string,
+	start: number,
+	end: number
+): Promise<ReadableStream<Uint8Array>> {
+	const file = await fs.promises.open(storedPath(key), 'r');
+	return Readable.toWeb(file.createReadStream({ start, end })) as ReadableStream<Uint8Array>;
+}
+
+export type ByteRange = { start: number; end: number };
+
+/**
+ * Parse a Range header for a file of `size` bytes. Returns null when the whole file should be sent
+ * (no header, another unit, or several ranges, which are not supported) and 'invalid' for a 416.
+ */
+export function parseByteRange(header: string | null, size: number): ByteRange | 'invalid' | null {
+	const spec = /^\s*bytes\s*=(.*)$/i.exec(header ?? '')?.[1];
+	if (spec === undefined) return null;
+	if (/^\s*\d*-\d*\s*(,\s*\d*-\d*\s*)+$/.test(spec)) return null;
+	const match = /^\s*(\d*)-(\d*)\s*$/.exec(spec);
+	if (!match || (!match[1] && !match[2])) return 'invalid';
+	const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+	const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+	return start <= end ? { start, end } : 'invalid';
 }
 
 export function deleteStoredObject(key: string): void {
-	const full = path.join(storageRoot(), safeKey(key));
-	if (fs.existsSync(full)) fs.rmSync(full, { force: true });
+	fs.rmSync(storedPath(key), { force: true });
 }
 
 /** Generate a stable, deterministic waveform (0-100 bars) from raw audio bytes. */

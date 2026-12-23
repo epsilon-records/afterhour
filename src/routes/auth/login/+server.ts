@@ -33,7 +33,7 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 	}
 	const { state, nonce } = generateOidcState();
 	const { verifier, challenge } = generatePkce();
-	const next = safeNext(url.searchParams.get('next'));
+	const next = safeNext(url.searchParams.get('next'), url.origin);
 	cookies.set(OIDC_STATE_COOKIE, state, oidcCookie);
 	cookies.set(OIDC_NONCE_COOKIE, nonce, oidcCookie);
 	cookies.set(OIDC_VERIFIER_COOKIE, verifier, oidcCookie);

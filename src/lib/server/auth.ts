@@ -9,6 +9,7 @@ import {
 import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
 import { sanitizeAvatarUrl } from '$lib/avatar';
+import { handleFromName, isValidHandle, normalizeHandle } from './handles';
 
 export const DEFAULT_OIDC_ISSUER = 'https://clerk.epsilonkit.id';
 export const DEFAULT_OIDC_REDIRECT_URI = 'https://afterhour.party/auth/callback';
@@ -20,9 +21,44 @@ export const OIDC_VERIFIER_COOKIE = 'afterhour_oidc_verifier';
 export const OIDC_NEXT_COOKIE = 'afterhour_oidc_next';
 const SESSION_DAYS = 30;
 
-export function safeNext(raw: string | null): string {
-	if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/';
-	return raw;
+/** Backslashes and control characters: browsers rewrite or drop these while parsing a URL. */
+// eslint-disable-next-line no-control-regex
+const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f-\u009f]/;
+const MAX_NEXT_LENGTH = 2048;
+
+/** False if any level of percent-decoding turns the path into `//host` or adds unsafe characters. */
+function isSafePath(pathname: string): boolean {
+	let path = pathname;
+	for (let depth = 0; depth < 5; depth++) {
+		if (!path.startsWith('/') || path.startsWith('//') || UNSAFE_URL_CHARS.test(path)) return false;
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(path);
+		} catch {
+			return false;
+		}
+		if (decoded === path) return true;
+		path = decoded;
+	}
+	return false;
+}
+
+/**
+ * Turn a requested post-login destination into a path on this site, or `/` when it could lead
+ * anywhere else. Check on the way in and again on the way out: the stored value is a cookie.
+ */
+export function safeNext(raw: string | null | undefined, siteOrigin: string): string {
+	if (!raw || raw.length > MAX_NEXT_LENGTH || UNSAFE_URL_CHARS.test(raw)) return '/';
+	let url: URL;
+	try {
+		url = new URL(raw, siteOrigin);
+	} catch {
+		return '/';
+	}
+	const site = new URL(siteOrigin);
+	if (url.origin !== site.origin || url.protocol !== site.protocol) return '/';
+	// Checked after parsing, because removing dot segments can itself produce a leading `//`.
+	return isSafePath(url.pathname) ? `${url.pathname}${url.search}${url.hash}` : '/';
 }
 
 export function hashToken(raw: string): string {
@@ -202,14 +238,6 @@ export async function isSuspended(db: Db, userId: string): Promise<boolean> {
 	);
 }
 
-export function isValidHandle(handle: string): boolean {
-	return /^[a-z0-9][a-z0-9_-]{1,23}$/.test(handle);
-}
-
-function normalizeHandleInput(raw: string): string {
-	return raw.trim().toLowerCase().replace(/^@/, '');
-}
-
 export async function createHumanAccount(
 	db: Db,
 	input: {
@@ -221,7 +249,7 @@ export async function createHumanAccount(
 		clerk_user_id?: string | null;
 	}
 ): Promise<SessionUser> {
-	const handle = normalizeHandleInput(input.handle);
+	const handle = normalizeHandle(input.handle);
 	if (!isValidHandle(handle)) {
 		throw new Error('Handle must be 2-24 chars: lowercase letters, numbers, _ or -');
 	}
@@ -530,12 +558,7 @@ export async function verifyIdToken(
 
 function handleBaseFromClaims(claims: OidcClaims): string {
 	const raw = claims.email?.split('@')[0] || claims.name || 'listener';
-	const cleaned = raw
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[^a-z0-9_-]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 20);
+	const cleaned = handleFromName(raw, 20);
 	if (cleaned.length >= 2) return cleaned;
 	return 'listener';
 }

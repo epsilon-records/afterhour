@@ -1,4 +1,4 @@
-import { json } from '@sveltejs/kit';
+import { isHttpError, json } from '@sveltejs/kit';
 import type { SessionUser } from '$lib/types';
 import type { Db } from './db';
 import { authenticateAgent } from './auth';
@@ -10,6 +10,7 @@ export function apiError(message: string, status = 400): Response {
 
 /** Turn a thrown error into a JSON response; StatusErrors keep their status and Retry-After. */
 export function apiErrorFrom(err: unknown, fallbackStatus = 400): Response {
+	if (isHttpError(err)) return apiError(err.body.message, err.status);
 	const message = (err as Error).message;
 	if (!(err instanceof StatusError)) return apiError(message, fallbackStatus);
 	const headers: Record<string, string> = {};

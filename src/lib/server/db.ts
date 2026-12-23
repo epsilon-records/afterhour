@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS replies (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_replies_post ON replies(post_id);
+CREATE INDEX IF NOT EXISTS idx_replies_post_created ON replies(post_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS echoes (
   post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -317,6 +318,8 @@ CREATE TABLE IF NOT EXISTS tracks (
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
 CREATE INDEX IF NOT EXISTS idx_tracks_created ON tracks(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tracks_audio_key ON tracks(audio_key);
+CREATE INDEX IF NOT EXISTS idx_tracks_artwork_key ON tracks(artwork_key);
 
 CREATE TABLE IF NOT EXISTS track_likes (
   track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -404,6 +407,17 @@ CREATE TABLE IF NOT EXISTS blocks (
   PRIMARY KEY (blocker_id, blocked_id)
 );
 CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
+
+-- Last ownership check of an epsilonkit.id username. verified_at is NULL unless it matched.
+CREATE TABLE IF NOT EXISTS identity_links (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  clerk_user_id TEXT NOT NULL,
+  verified_at TEXT,
+  checked_at TEXT NOT NULL,
+  next_check_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_identity_links_next_check ON identity_links(next_check_at);
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {
@@ -425,6 +439,12 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	for (const table of ['posts', 'tracks', 'track_comments', 'replies', 'wall_posts']) {
 		await driver.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS hidden_at TEXT`);
 	}
+	await driver.exec('ALTER TABLE tracks ADD COLUMN IF NOT EXISTS artwork_bytes INTEGER');
+	// One counted play per listener, track and time window. Older rows keep NULL and never collide.
+	await driver.exec('ALTER TABLE track_plays ADD COLUMN IF NOT EXISTS dedupe_key TEXT');
+	await driver.exec(
+		'CREATE UNIQUE INDEX IF NOT EXISTS idx_track_plays_dedupe ON track_plays(track_id, dedupe_key)'
+	);
 }
 
 function makePgDriver(pool: pg.Pool): Driver {
