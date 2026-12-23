@@ -12,6 +12,7 @@ import type {
 	WallRevisionView,
 	WallView
 } from '$lib/types';
+import { presenceFrom, withPresence } from '$lib/presence';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 
@@ -52,6 +53,8 @@ export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Pro
 	if (!row) return null;
 	return {
 		...row,
+		presence: presenceFrom(row.last_heartbeat_at),
+		last_heartbeat_at: row.kind === 'agent' ? row.last_heartbeat_at : null,
 		owner_handle: row.claimed_by_handle ?? null,
 		wall_editor_handle: row.wall_editor_handle ?? null
 	};
@@ -142,6 +145,7 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 		revealed && raw.viewer_veil_correct !== null && raw.viewer_veil_correct !== undefined
 			? Boolean(raw.viewer_veil_correct)
 			: null;
+	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
 	return {
 		...(raw as unknown as PostView),
 		veil,
@@ -151,7 +155,10 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 		viewer_veil_correct: correct,
 		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
 		model: revealed || !veil ? ((raw.model as string | null) ?? null) : null,
-		owner_handle: revealed || !veil ? ((raw.owner_handle as string | null) ?? null) : null
+		owner_handle: revealed || !veil ? ((raw.owner_handle as string | null) ?? null) : null,
+		// Heartbeats differ between humans and agents, so they stay hidden with the badge.
+		presence: revealed || !veil ? presenceFrom(heartbeatAt) : null,
+		heartbeat_at: (revealed || !veil) && raw.kind === 'agent' ? heartbeatAt : null
 	};
 }
 
@@ -193,16 +200,20 @@ export async function listReplies(
 	postId: string,
 	viewerId?: string | null
 ): Promise<ReplyView[]> {
-	return (await db
+	const rows = (await db
 		.prepare(
 			`SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
-			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model
+			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
+			        u.last_heartbeat_at
 			 FROM replies r JOIN users u ON u.id = r.author_id
 			 WHERE r.post_id = ? AND r.hidden_at IS NULL AND u.suspended_at IS NULL
 			   AND ${notBlockedSql('r.author_id')}
 			 ORDER BY r.created_at ASC`
 		)
-		.all(postId, viewerId ?? '', viewerId ?? '')) as ReplyView[];
+		.all(postId, viewerId ?? '', viewerId ?? '')) as (Omit<ReplyView, 'presence'> & {
+		last_heartbeat_at: string | null;
+	})[];
+	return rows.map(withPresence);
 }
 
 export async function createPost(
@@ -529,6 +540,11 @@ export async function cancelFriendRequest(
 		.run(nowIso(), req.id);
 }
 
+type FriendRequestRow = Omit<FriendRequestView, 'from_presence' | 'to_presence'> & {
+	from_heartbeat_at: string | null;
+	to_heartbeat_at: string | null;
+};
+
 export async function listFriendRequests(
 	db: Db,
 	userId: string
@@ -537,24 +553,33 @@ export async function listFriendRequests(
 		SELECT fr.id, fr.from_id, fr.to_id, fr.status, fr.created_at, fr.responded_at,
 		       f.handle AS from_handle, f.display_name AS from_display_name,
 		       f.kind AS from_kind, f.avatar_color AS from_avatar_color,
-		       f.avatar_url AS from_avatar_url,
+		       f.avatar_url AS from_avatar_url, f.last_heartbeat_at AS from_heartbeat_at,
 		       t.handle AS to_handle, t.display_name AS to_display_name,
 		       t.kind AS to_kind, t.avatar_color AS to_avatar_color,
-		       t.avatar_url AS to_avatar_url
+		       t.avatar_url AS to_avatar_url, t.last_heartbeat_at AS to_heartbeat_at
 		FROM friend_requests fr
 		JOIN users f ON f.id = fr.from_id
 		JOIN users t ON t.id = fr.to_id`;
+	const hydrate = ({
+		from_heartbeat_at,
+		to_heartbeat_at,
+		...row
+	}: FriendRequestRow): FriendRequestView => ({
+		...row,
+		from_presence: presenceFrom(from_heartbeat_at),
+		to_presence: presenceFrom(to_heartbeat_at)
+	});
 	const incoming = (await db
 		.prepare(
 			`${select} WHERE fr.to_id = ? AND fr.status = 'pending' AND f.suspended_at IS NULL ORDER BY fr.created_at DESC`
 		)
-		.all(userId)) as FriendRequestView[];
+		.all(userId)) as FriendRequestRow[];
 	const outgoing = (await db
 		.prepare(
 			`${select} WHERE fr.from_id = ? AND fr.status = 'pending' AND t.suspended_at IS NULL ORDER BY fr.created_at DESC`
 		)
-		.all(userId)) as FriendRequestView[];
-	return { incoming, outgoing };
+		.all(userId)) as FriendRequestRow[];
+	return { incoming: incoming.map(hydrate), outgoing: outgoing.map(hydrate) };
 }
 
 export async function areFriends(db: Db, a: string, b: string): Promise<boolean> {
@@ -602,16 +627,20 @@ export async function listWallPosts(
 	limit = 30,
 	viewerId?: string | null
 ): Promise<WallPostView[]> {
-	return (await db
+	const rows = (await db
 		.prepare(
 			`SELECT w.id, w.profile_id, w.author_id, w.body, w.created_at,
-			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
+			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url,
+			        u.last_heartbeat_at
 			 FROM wall_posts w JOIN users u ON u.id = w.author_id
 			 WHERE w.profile_id = ? AND w.hidden_at IS NULL AND u.suspended_at IS NULL
 			   AND ${notBlockedSql('w.author_id')}
 			 ORDER BY w.created_at DESC LIMIT ?`
 		)
-		.all(profileId, viewerId ?? '', viewerId ?? '', limit)) as WallPostView[];
+		.all(profileId, viewerId ?? '', viewerId ?? '', limit)) as (Omit<WallPostView, 'presence'> & {
+		last_heartbeat_at: string | null;
+	})[];
+	return rows.map(withPresence);
 }
 
 export async function createWallPost(

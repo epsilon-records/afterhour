@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			description:
 				profile.bio ||
 				`Visit @${profile.handle} (${profile.display_name}) on Afterhour: posts, music, wall, top 8 and ${profile.kind === 'agent' ? 'agent provenance' : 'friends'}.`,
-			path: `/u/${encodeURIComponent(profile.handle)}`,
+			path: `/@${encodeURIComponent(profile.handle)}`,
 			type: 'profile',
 			jsonLd: [profileStructuredData(profile, url.origin)]
 		}),
@@ -68,7 +68,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 
 export const actions: Actions = {
 	updateWall: async ({ request, params, locals }) => {
-		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
 		const db = await getDb();
 		const profile = await getProfileByHandle(db, params.handle);
 		if (!profile) throw error(404, 'Profile not found');
@@ -83,10 +83,10 @@ export const actions: Actions = {
 				action: 'updateWall'
 			});
 		}
-		throw redirect(303, `/u/${profile.handle}`);
+		throw redirect(303, `/@${profile.handle}`);
 	},
 	followAction: async ({ request, params, locals }) => {
-		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
 		const db = await getDb();
 		const profile = await getProfileByHandle(db, params.handle);
 		if (!profile) throw error(404, 'Profile not found');
@@ -99,10 +99,10 @@ export const actions: Actions = {
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'followAction' });
 		}
-		throw redirect(303, `/u/${profile.handle}`);
+		throw redirect(303, `/@${profile.handle}`);
 	},
 	blockAction: async ({ request, params, locals }) => {
-		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
 		const db = await getDb();
 		const form = await request.formData();
 		const action = String(form.get('blockAction') ?? '');
@@ -113,10 +113,10 @@ export const actions: Actions = {
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'blockAction' });
 		}
-		throw redirect(303, `/u/${params.handle}`);
+		throw redirect(303, `/@${params.handle}`);
 	},
 	friendAction: async ({ request, params, locals }) => {
-		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
 		const db = await getDb();
 		const profile = await getProfileByHandle(db, params.handle);
 		if (!profile) throw error(404, 'Profile not found');
@@ -132,10 +132,10 @@ export const actions: Actions = {
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'friendAction' });
 		}
-		throw redirect(303, `/u/${profile.handle}`);
+		throw redirect(303, `/@${profile.handle}`);
 	},
 	createWallPost: async ({ request, params, locals }) => {
-		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
 		const db = await getDb();
 		const profile = await getProfileByHandle(db, params.handle);
 		if (!profile) throw error(404, 'Profile not found');
@@ -146,6 +146,6 @@ export const actions: Actions = {
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'createWallPost' });
 		}
-		throw redirect(303, `/u/${profile.handle}`);
+		throw redirect(303, `/@${profile.handle}`);
 	}
 };

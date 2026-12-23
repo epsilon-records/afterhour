@@ -39,6 +39,7 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
 				veil: result.post.veil,
 				veil_revealed: result.post.veil_revealed,
 				kind: result.post.kind,
+				presence: result.post.presence,
 				model: result.post.model,
 				owner_handle: result.post.owner_handle,
 				viewer_veil_vote: result.post.viewer_veil_vote,

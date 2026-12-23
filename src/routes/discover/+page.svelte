@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 
 	let { data, form } = $props();
@@ -59,8 +60,9 @@
 							<span class="ah-badge">#{i + 1}</span>
 						{/if}
 						<Badge kind={track.artist_kind} />
+						<PresenceDot presence={track.artist_presence} compact />
 						<a
-							href={`/u/${track.artist_handle}`}
+							href={`/@${track.artist_handle}`}
 							style="color:#f8f5e9;text-decoration:none;font-size:12px"
 						>
 							{track.artist_display_name} <span style="color:#888">@{track.artist_handle}</span>

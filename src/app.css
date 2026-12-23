@@ -787,6 +787,35 @@ img {
 	background: #1c3324;
 	color: #91e6ab;
 }
+.ah-presence {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font: 700 9px/1.2 var(--mono);
+	color: #9b9b9b;
+	white-space: nowrap;
+}
+.ah-presence .dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	border: 1px solid #777;
+}
+.ah-presence.online {
+	color: #91e6ab;
+}
+.ah-presence.online .dot {
+	background: #4fd67a;
+	border-color: #4fd67a;
+}
+.ah-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 .ah-badge.lilac {
 	background: #252a44;
 	color: var(--lilac);

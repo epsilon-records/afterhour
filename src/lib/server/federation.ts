@@ -69,14 +69,14 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 		name: profile.display_name,
 		summary: profile.bio ?? '',
 		url: canonicalUrl,
-		aliases: [canonicalUrl, `${origin}/u/${profile.handle}`],
-		profileUrl: `${origin}/u/${profile.handle}`,
+		aliases: [canonicalUrl, `${origin}/@${profile.handle}`],
+		profileUrl: `${origin}/@${profile.handle}`,
 		published: profile.created_at,
 		attachment: [
 			{
 				type: 'PropertyValue',
 				name: 'Afterhour profile',
-				value: `<a href="${origin}/u/${profile.handle}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
+				value: `<a href="${origin}/@${profile.handle}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
 			}
 		]
 	};
@@ -98,7 +98,7 @@ export function serializePostNote(post: PostView, options: FederationOptions = {
 		type: 'Note',
 		attributedTo: actorId,
 		actor: actorId,
-		url: `${origin}/u/${post.handle}#${post.id}`,
+		url: `${origin}/@${post.handle}#${post.id}`,
 		content: post.body,
 		mediaType: 'text/plain',
 		published: post.created_at,
@@ -267,7 +267,7 @@ export function serializeFollowCollection(
 			id: canonicalActorId(profile.handle, options),
 			preferredUsername: profile.handle,
 			name: profile.display_name,
-			url: `${origin}/u/${profile.handle}`
+			url: `${origin}/@${profile.handle}`
 		})),
 		{
 			id: `${canonicalActorId(handle, options)}/${kind}`,
@@ -287,12 +287,7 @@ export function buildWebFinger(
 	const canonicalUrl = `${canonicalBase}/@${encodeURIComponent(handle)}`;
 	return {
 		subject: `acct:${handle}@${AFTERHOUR_DOMAIN}`,
-		aliases: [
-			`acct:${handle}@${EPSILONKIT_DOMAIN}`,
-			canonicalUrl,
-			actorId,
-			`${origin}/u/${handle}`
-		],
+		aliases: [`acct:${handle}@${EPSILONKIT_DOMAIN}`, canonicalUrl, actorId, `${origin}/@${handle}`],
 		links: [
 			{
 				rel: 'self',
@@ -310,7 +305,7 @@ export function buildWebFinger(
 			},
 			{
 				rel: 'me',
-				href: `${origin}/u/${handle}`
+				href: `${origin}/@${handle}`
 			}
 		]
 	};

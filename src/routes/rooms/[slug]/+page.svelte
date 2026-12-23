@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
 	import { formatRoomTime } from '$lib/format';
 
@@ -45,10 +46,11 @@
 				{#each data.listeners as listener (listener.handle)}
 					<a
 						class="ah-tag"
-						href={`/u/${listener.handle}`}
+						href={`/@${listener.handle}`}
 						style="display:inline-flex;align-items:center;gap:4px"
 					>
 						<Avatar user={listener} size="sm" link={false} /> @{listener.handle}
+						<PresenceDot presence={listener.presence} compact />
 					</a>
 				{/each}
 				{#if !data.listeners.length}<span class="ah-empty">No one seated yet.</span>{/if}

@@ -133,7 +133,7 @@ describe('federation public serializers and endpoints', () => {
 		const actor = serializeActor(nora, { origin: 'https://afterhour.party' }) as any;
 		expect(actor.id).toBe('https://epsilonkit.id/users/nora');
 		expect(actor.aliases).toContain('https://epsilonkit.id/@nora');
-		expect(actor.aliases).toContain('https://afterhour.party/u/nora');
+		expect(actor.aliases).toContain('https://afterhour.party/@nora');
 		expect(actor.type).toBe('Person');
 		expect(actor.preferredUsername).toBe('nora');
 		const kite = (await getProfileByHandle(db, 'kite'))!;
@@ -146,7 +146,7 @@ describe('federation public serializers and endpoints', () => {
 		expect(res.headers.get('content-type')).toContain('application/activity+json');
 		const body = await res.json();
 		expect(body.id).toBe('https://epsilonkit.id/users/nora');
-		expect(body.aliases).toContain('http://localhost/u/nora');
+		expect(body.aliases).toContain('http://localhost/@nora');
 
 		const list = await (
 			await profilesGet(event('http://localhost/api/v1/federation/profiles'))

@@ -83,7 +83,7 @@ export function profileStructuredData(
 	origin: string
 ): Record<string, unknown> {
 	const base = origin.replace(/\/+$/, '');
-	const url = `${base}/u/${encodeURIComponent(profile.handle)}`;
+	const url = `${base}/@${encodeURIComponent(profile.handle)}`;
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'ProfilePage',
@@ -127,7 +127,7 @@ export function trackStructuredData(
 		byArtist: {
 			'@type': 'Person',
 			name: track.artist_display_name,
-			url: `${base}/u/${encodeURIComponent(track.artist_handle)}`
+			url: `${base}/@${encodeURIComponent(track.artist_handle)}`
 		},
 		...(track.duration_seconds ? { duration: `PT${Math.round(track.duration_seconds)}S` } : {}),
 		...(track.artwork_key ? { image: `${base}/media/${track.artwork_key}` } : {}),

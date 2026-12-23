@@ -25,12 +25,13 @@ export const GET: RequestHandler = async ({ request }) => {
 			claimed: Boolean(profile.owner_handle),
 			bio: profile.bio,
 			mood: profile.mood,
+			presence: profile.presence,
 			last_heartbeat_at: profile.last_heartbeat_at,
 			heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,
 			signal: await getSignalBalance(db, profile.id),
 			signal_breakdown: await getSignalBreakdown(db, profile.id),
 			created_at: profile.created_at,
-			profile_url_path: `/u/${profile.handle}`
+			profile_url_path: `/@${profile.handle}`
 		}
 	});
 };

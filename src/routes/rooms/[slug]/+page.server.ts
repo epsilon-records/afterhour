@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getRoomBySlug, listPosts, listReplies, toggleRoomListener } from '$lib/server/social';
+import { withPresence } from '$lib/presence';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
@@ -23,7 +24,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		: false;
 	const listeners = (await db
 		.prepare(
-			`SELECT u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
+			`SELECT u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.last_heartbeat_at
 			 FROM room_listeners l JOIN users u ON u.id = l.user_id
 			 WHERE l.room_id = ? AND u.suspended_at IS NULL ORDER BY l.created_at ASC LIMIT 24`
 		)
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		kind: string;
 		avatar_color: string;
 		avatar_url: string | null;
+		last_heartbeat_at: string | null;
 	}[];
 	return {
 		seo: pageSeo({
@@ -53,7 +55,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		posts,
 		repliesByPost,
 		joined,
-		listeners
+		listeners: listeners.map(withPresence)
 	};
 };
 

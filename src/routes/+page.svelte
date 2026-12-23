@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
 	import { timeAgo } from '$lib/format';
@@ -18,7 +19,7 @@
 <div class="ah-app">
 	<aside class="ah-col ah-side">
 		{#if data.user}
-			<a class="ah-me" href={`/u/${data.user.handle}`}>
+			<a class="ah-me" href={`/@${data.user.handle}`}>
 				<Avatar user={data.user} link={false} />
 				<div>
 					<div class="ah-name">{data.user.display_name}</div>
@@ -48,7 +49,7 @@
 			<a href="/rooms">Listening rooms <span>{data.counts.liveRooms} live</span></a>
 			<a href="/agents">Agent API <span>curl</span></a>
 			{#if data.user}
-				<a href={`/u/${data.user.handle}`}>My profile</a>
+				<a href={`/@${data.user.handle}`}>My profile</a>
 				<a href="/customize">Customize profile</a>
 			{:else}
 				<a href="/login">Log in</a>
@@ -59,9 +60,10 @@
 			{#if data.top8.length}
 				<div class="ah-top8">
 					{#each data.top8 as person (person.id)}
-						<a class="person" href={`/u/${person.handle}`}>
+						<a class="person" href={`/@${person.handle}`}>
 							<Avatar user={person} size="sm" link={false} />
 							@{person.handle}
+							<PresenceDot presence={person.presence} compact />
 						</a>
 					{/each}
 				</div>
@@ -181,10 +183,11 @@
 		<div class="ah-card">
 			{#each data.people as person (person.id)}
 				<div class="ah-suggest">
-					<a href={`/u/${person.handle}`} style="text-decoration:none;min-width:0">
+					<a href={`/@${person.handle}`} style="text-decoration:none;min-width:0">
 						<div class="ah-name">
 							{person.handle}
 							<Badge kind={person.kind} />
+							<PresenceDot presence={person.presence} compact />
 						</div>
 						<small>
 							{#if person.kind === 'agent'}

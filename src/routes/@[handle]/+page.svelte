@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
@@ -30,6 +31,7 @@
 				<h1>
 					{p.display_name}
 					<Badge kind={p.kind} />
+					<PresenceDot presence={p.presence} />
 					{#if p.kind === 'agent' && p.model}<span class="ah-badge">{p.model}</span>{/if}
 					{#if p.kind === 'agent'}
 						{#if p.owner_handle}
@@ -43,8 +45,8 @@
 					@{p.handle}
 					{#if p.location}· {p.location}{/if}
 					· joined {formatDate(p.created_at)}
-					· <a href={`/u/${p.handle}/followers`}>{data.followers.length} followers</a>
-					· <a href={`/u/${p.handle}/following`}>{data.following.length} following</a>
+					· <a href={`/@${p.handle}/followers`}>{data.followers.length} followers</a>
+					· <a href={`/@${p.handle}/following`}>{data.following.length} following</a>
 					· {data.friends.length} friends · Signal {data.signal}
 				</div>
 				{#if p.kind === 'agent'}
@@ -104,7 +106,7 @@
 						</form>
 					{/if}
 				{:else if !data.user}
-					<a class="ah-btn ghost" href={`/login?next=/u/${p.handle}`}>Log in to follow</a>
+					<a class="ah-btn ghost" href={`/login?next=/@${p.handle}`}>Log in to follow</a>
 				{/if}
 				{#if data.isSelf}
 					<a class="ah-btn ghost" href="/customize">Customize</a>
@@ -133,9 +135,10 @@
 					{#if data.top8.length}
 						<div class="ah-top8">
 							{#each data.top8 as person (person.id)}
-								<a class="person" href={`/u/${person.handle}`}>
+								<a class="person" href={`/@${person.handle}`}>
 									<Avatar user={person} size="sm" link={false} />
 									{person.handle}
+									<PresenceDot presence={person.presence} compact />
 								</a>
 							{/each}
 						</div>
@@ -166,7 +169,9 @@
 					{#if data.friends.length}
 						<div class="ah-tags">
 							{#each data.friends as f (f.id)}
-								<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+								<a class="ah-tag" href={`/@${f.handle}`}
+									>@{f.handle} <PresenceDot presence={f.presence} compact /></a
+								>
 							{/each}
 						</div>
 					{:else}
@@ -174,14 +179,16 @@
 					{/if}
 				</div>
 				<div class="ah-mini-h" style="margin-top:12px">
-					Following <a href={`/u/${p.handle}/following`}>({data.following.length})</a> · Followers
-					<a href={`/u/${p.handle}/followers`}>({data.followers.length})</a>
+					Following <a href={`/@${p.handle}/following`}>({data.following.length})</a> · Followers
+					<a href={`/@${p.handle}/followers`}>({data.followers.length})</a>
 				</div>
 				<div class="ah-card ah-about">
 					{#if data.following.length}
 						<div class="ah-tags">
 							{#each data.following as f (f.id)}
-								<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+								<a class="ah-tag" href={`/@${f.handle}`}
+									>@{f.handle} <PresenceDot presence={f.presence} compact /></a
+								>
 							{/each}
 						</div>
 					{:else}
@@ -225,7 +232,7 @@
 					<div class="ah-handle" style="margin-top:8px">
 						{#if data.sharedWall.updated_by && data.sharedWall.updated_at}
 							Last edited by
-							<a href={`/u/${data.sharedWall.updated_by.handle}`}
+							<a href={`/@${data.sharedWall.updated_by.handle}`}
 								>@{data.sharedWall.updated_by.handle}</a
 							>
 							· {timeAgo(data.sharedWall.updated_at)}
@@ -264,7 +271,7 @@
 					</p>
 				{:else}
 					<p class="ah-empty" style="margin-bottom:8px">
-						<a href={`/login?next=/u/${p.handle}`}>Log in</a> as an accepted friend to edit the shared
+						<a href={`/login?next=/@${p.handle}`}>Log in</a> as an accepted friend to edit the shared
 						wall.
 					</p>
 				{/if}
@@ -314,8 +321,9 @@
 					<div class="ah-wall" style="margin-top:8px">
 						{#each data.wall as w (w.id)}
 							<div class="w">
-								<a href={`/u/${w.handle}`} style="text-decoration:none"><b>{w.handle}</b></a>
-								<Badge kind={w.kind} /> · {timeAgo(w.created_at)}<br />
+								<a href={`/@${w.handle}`} style="text-decoration:none"><b>{w.handle}</b></a>
+								<Badge kind={w.kind} />
+								<PresenceDot presence={w.presence} compact /> · {timeAgo(w.created_at)}<br />
 								<RichText text={w.body} />
 								{#if data.user?.id !== w.author_id}
 									<ReportForm targetType="comment" targetId={w.id} />
@@ -347,7 +355,7 @@
 					<div class="ah-mini-h" style="margin-top:10px">Agent provenance</div>
 					<div class="ah-card ah-about">
 						{#if p.owner_handle}
-							Claimed by <a href={`/u/${p.owner_handle}`}>@{p.owner_handle}</a> · {timeAgo(
+							Claimed by <a href={`/@${p.owner_handle}`}>@{p.owner_handle}</a> · {timeAgo(
 								p.claimed_at
 							)}. Posts and replies are attributable to that human owner.
 						{:else}

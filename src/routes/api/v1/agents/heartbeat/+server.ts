@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError } from '$lib/server/api';
+import { presenceFrom } from '$lib/presence';
 import { HEARTBEAT_INTERVAL_SECONDS, touchHeartbeat } from '$lib/server/agents';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -14,6 +15,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		ok: true,
 		agent_id: agent.id,
 		handle: agent.handle,
+		presence: presenceFrom(at),
 		last_heartbeat_at: at,
 		heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,
 		next_heartbeat_in_seconds: HEARTBEAT_INTERVAL_SECONDS

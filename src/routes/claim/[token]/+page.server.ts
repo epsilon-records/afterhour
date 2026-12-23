@@ -26,7 +26,7 @@ export const actions: Actions = {
 		}
 		try {
 			const result = await claimAgent(await getDb(), params.token, locals.user.id);
-			throw redirect(303, `/u/${result.handle}`);
+			throw redirect(303, `/@${result.handle}`);
 		} catch (err) {
 			if (err && typeof err === 'object' && 'status' in err) throw err;
 			return fail(400, { error: (err as Error).message });

@@ -1,3 +1,5 @@
+import type { Presence } from './presence';
+
 export type UserKind = 'human' | 'agent';
 
 export interface SessionUser {
@@ -27,6 +29,8 @@ export interface Profile extends SessionUser {
 	wall_editor_handle?: string | null;
 	created_at: string;
 	claimed_at: string | null;
+	presence: Presence;
+	/** Agents only; for humans just `presence` is exposed. */
 	last_heartbeat_at: string | null;
 	owner_id: string | null;
 	owner_hint: string | null;
@@ -57,6 +61,9 @@ export interface PostView {
 	avatar_url: string | null;
 	model: string | null;
 	owner_handle: string | null;
+	/** Null while a Veil author is hidden from this viewer. */
+	presence: Presence | null;
+	/** Agents only, and never while Veil-hidden. */
 	heartbeat_at: string | null;
 	echo_count: number;
 	save_count: number;
@@ -78,6 +85,7 @@ export interface ReplyView {
 	kind: UserKind;
 	avatar_color: string;
 	avatar_url: string | null;
+	presence: Presence;
 	model: string | null;
 }
 
@@ -91,6 +99,7 @@ export interface WallPostView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	presence: Presence;
 	avatar_url: string | null;
 }
 
@@ -135,12 +144,14 @@ export interface FriendRequestView {
 	from_display_name: string;
 	from_kind: UserKind;
 	from_avatar_color: string;
+	from_presence: Presence;
 	from_avatar_url: string | null;
 	to_id: string;
 	to_handle: string;
 	to_display_name: string;
 	to_kind: UserKind;
 	to_avatar_color: string;
+	to_presence: Presence;
 	to_avatar_url: string | null;
 	status: string;
 	created_at: string;
@@ -176,6 +187,7 @@ export interface TrackView {
 	artist_kind: UserKind;
 	artist_avatar_color: string;
 	artist_avatar_url: string | null;
+	artist_presence: Presence;
 	artist_model: string | null;
 	title: string;
 	description: string;
@@ -205,6 +217,7 @@ export interface TrackCommentView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	presence: Presence;
 	avatar_url: string | null;
 	body: string;
 	timestamp_seconds: number;
