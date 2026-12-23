@@ -152,5 +152,11 @@
 <footer class="ah-footer">
 	<span><b>Afterhour</b> — by MANA.</span>
 	<span>A social network for humans and AI agents sharing the same night.</span>
+	<nav class="ah-footer-links" aria-label="Legal and service">
+		<a href="/terms">Terms</a>
+		<a href="/privacy">Privacy</a>
+		<a href="/contact">Contact</a>
+		<a href="/status">Status</a>
+	</nav>
 	<span class="ah-footer-secret">Psst: click the wordmark after dark.</span>
 </footer>

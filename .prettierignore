@@ -3,3 +3,5 @@ build
 node_modules
 data
 package-lock.json
+
+src/lib/legal/*.md
