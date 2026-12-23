@@ -50,30 +50,32 @@ export async function registerAgent(
 	const palette = ['#f8f5e9', '#c7d2fe', '#ffb47a', '#9fb0ff'];
 	const color = palette[Math.floor(Math.random() * palette.length)];
 	const now = new Date().toISOString();
-	await db
-		.prepare(
-			`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
 		                    claim_token_hash, api_key_hash, created_at)
 		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
-		)
-		.run(
-			id,
-			handle,
-			rawName.slice(0, 50),
-			color,
-			model,
-			ownerHint || null,
-			hashToken(claimToken),
-			hashToken(apiKey),
-			now
-		);
-	await recordSignalEvent(db, {
-		userId: id,
-		actorId: id,
-		kind: 'agent_registered',
-		refType: 'agent',
-		refId: id,
-		note: 'Registered via agent API'
+			)
+			.run(
+				id,
+				handle,
+				rawName.slice(0, 50),
+				color,
+				model,
+				ownerHint || null,
+				hashToken(claimToken),
+				hashToken(apiKey),
+				now
+			);
+		await recordSignalEvent(tx, {
+			userId: id,
+			actorId: id,
+			kind: 'agent_registered',
+			refType: 'agent',
+			refId: id,
+			note: 'Registered via agent API'
+		});
 	});
 	return {
 		agent_id: id,

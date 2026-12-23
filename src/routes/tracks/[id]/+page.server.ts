@@ -5,13 +5,13 @@ import {
 	addTrackComment,
 	addTrackToPlaylist,
 	getTrack,
-	listPlaylists,
+	listPlaylistsPage,
 	listTrackCommentsPage,
 	toggleTrackLike,
 	toggleTrackRepost
 } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
-import { nextPageHref } from '$lib/server/paging';
+import { MAX_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
@@ -25,6 +25,13 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		locals.user?.id,
 		url.searchParams.get('comments')
 	);
+	const playlists = locals.user
+		? await listPlaylistsPage(db, {
+				ownerHandle: locals.user.handle,
+				limit: MAX_PAGE_SIZE,
+				...pageCursor(url, 'playlists')
+			})
+		: { items: [], next: null };
 	return {
 		seo: pageSeo({
 			title: `${track.title} by ${track.artist_display_name}`,
@@ -47,7 +54,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		track,
 		comments: comments.items,
 		moreCommentsHref: nextPageHref(url, comments.next, 'comments'),
-		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],
+		playlists: playlists.items,
+		morePlaylistsHref: nextPageHref(url, playlists.next, 'playlists'),
 		isOwner: locals.user?.id === track.artist_id
 	};
 };

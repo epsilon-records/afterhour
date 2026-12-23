@@ -298,6 +298,17 @@ describe('agent registration', () => {
 		expect((await register('10.9.0.2', valid())).status).toBe(201);
 	});
 
+	it('stores no agent when registration fails half way', async () => {
+		const input = valid();
+		await db.exec('ALTER TABLE signal_events ADD CONSTRAINT refuse_new CHECK (FALSE) NOT VALID');
+		try {
+			expect((await register('10.9.0.4', input)).status).toBe(400);
+		} finally {
+			await db.exec('ALTER TABLE signal_events DROP CONSTRAINT refuse_new');
+		}
+		expect((await register('10.9.0.4', input)).status).toBe(201);
+	});
+
 	it('bounds requests that reach the database', async () => {
 		const taken = valid();
 		const statuses = new Set<number>();
@@ -319,6 +330,19 @@ describe('limiter memory and keys', () => {
 		// Expired keys are dropped.
 		enforceRateLimit('play', 'ip:later', now + 3_600_000);
 		expect(trackedKeys('play')).toBe(1);
+	});
+
+	it('gives an attempt back only to the window that counted it', () => {
+		const now = 1_000_000;
+		const { max, windowSeconds } = RATE_LIMITS.wall;
+		const later = now + windowSeconds * 1000;
+		const refundOld = enforceRateLimit('wall', 'k', now);
+		const refundNew = enforceRateLimit('wall', 'k', later);
+		for (let i = 1; i < max; i++) enforceRateLimit('wall', 'k', later);
+		refundOld();
+		expect(() => enforceRateLimit('wall', 'k', later)).toThrow('Too many requests');
+		refundNew();
+		enforceRateLimit('wall', 'k', later);
 	});
 
 	it('groups IPv6 addresses by network and keeps IPv4 apart', () => {

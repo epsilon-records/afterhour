@@ -19,8 +19,6 @@ interface Entry {
 }
 
 const PAGE_SIZE = 1000;
-/** Enough for 50,000 of each kind; the sitemap protocol allows 50,000 files in an index. */
-const MAX_PAGES = 50;
 
 /** User-created pages. Each source is listed PAGE_SIZE rows per sitemap page. */
 const SOURCES = [
@@ -112,10 +110,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	const totals = (await db
 		.prepare(`SELECT ${SOURCES.map((s, i) => `(SELECT COUNT(*) ${s.from}) AS n${i}`).join(', ')}`)
 		.get<Record<string, number>>())!;
-	const pages = Math.min(
-		MAX_PAGES,
-		Math.max(1, Math.ceil(Math.max(...Object.values(totals)) / PAGE_SIZE))
-	);
+	const pages = Math.max(1, Math.ceil(Math.max(...Object.values(totals)) / PAGE_SIZE));
 	const requested = url.searchParams.get('page');
 	if (requested === null && pages > 1) {
 		const maps = Array.from(

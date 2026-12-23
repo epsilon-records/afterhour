@@ -60,31 +60,34 @@ function prune(now: number): void {
 	lastPrunedAt = now;
 }
 
-/** Count one attempt; throws a 429 StatusError once the window's allowance is used up. */
-export function enforceRateLimit(action: RateLimitAction, key: string, now = Date.now()): void {
+/**
+ * Count one attempt; throws a 429 StatusError once the window's allowance is used up. Call the
+ * returned function to give back an attempt that turned out not to count.
+ */
+export function enforceRateLimit(
+	action: RateLimitAction,
+	key: string,
+	now = Date.now()
+): () => void {
 	if (now - lastPrunedAt >= PRUNE_INTERVAL_MS) prune(now);
 	const { max, windowSeconds } = RATE_LIMITS[action];
 	let keys = buckets.get(action);
 	if (!keys) buckets.set(action, (keys = new Map()));
-	const bucket = keys.get(key);
+	let bucket = keys.get(key);
 	if (!bucket || bucket.resetAt <= now) {
 		// Re-inserting moves the key to the end, which keeps the map ordered by age.
 		keys.delete(key);
 		if (keys.size >= MAX_KEYS_PER_ACTION) keys.delete(keys.keys().next().value!);
-		keys.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
-		return;
+		bucket = { count: 0, resetAt: now + windowSeconds * 1000 };
+		keys.set(key, bucket);
 	}
 	if (bucket.count >= max) {
 		const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
 		throw new StatusError(`Too many requests; try again in ${retryAfter}s`, 429, retryAfter);
 	}
 	bucket.count++;
-}
-
-/** Give back one attempt that turned out not to count. */
-export function refundRateLimit(action: RateLimitAction, key: string): void {
-	const bucket = buckets.get(action)?.get(key);
-	if (bucket && bucket.count > 0) bucket.count--;
+	const counted = bucket;
+	return () => void counted.count--;
 }
 
 export function userKey(userId: string): string {

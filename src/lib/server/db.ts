@@ -415,6 +415,7 @@ CREATE TABLE IF NOT EXISTS identity_links (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   username TEXT NOT NULL,
   clerk_user_id TEXT NOT NULL,
+  service TEXT NOT NULL,
   verified_at TEXT,
   checked_at TEXT NOT NULL,
   next_check_at TEXT NOT NULL

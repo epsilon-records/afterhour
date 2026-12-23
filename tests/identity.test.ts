@@ -152,10 +152,11 @@ describe('epsilonkit.id links require verified ownership', () => {
 		expect(await refreshIdentityLink(db, bot.agent_id)).toBeNull();
 		expect(requests).toHaveLength(0);
 		const later = new Date(Date.now() + 1000).toISOString();
+		const service = `https://epsilonkit.id ${process.env.AFTERHOUR_IDENTITY_CHECK_URL}`;
 		await db.prepare("UPDATE users SET clerk_user_id = 'x' WHERE id = ?").run(bot.agent_id);
 		await db
-			.prepare("INSERT INTO identity_links VALUES (?, ?, 'x', ?, ?, ?)")
-			.run(bot.agent_id, bot.handle, later, later, later);
+			.prepare("INSERT INTO identity_links VALUES (?, ?, 'x', ?, ?, ?, ?)")
+			.run(bot.agent_id, bot.handle, service, later, later, later);
 		expect((await linkedHandles(db, [bot.handle])).size).toBe(0);
 		expect(pointsAt(await surfaces(bot.handle), bot.handle)).toBe(false);
 	});
@@ -276,6 +277,35 @@ describe('identity checks fail closed', () => {
 	});
 });
 
+describe('stored results', () => {
+	it('do not carry over to another identity service', async () => {
+		const user = await person();
+		await refreshIdentityLink(db, user.id);
+		for (const [name, value] of [
+			['AFTERHOUR_FEDERATION_BASE_URL', 'https://other.example'],
+			['AFTERHOUR_IDENTITY_CHECK_URL', 'http://127.0.0.1:1/other']
+		]) {
+			const before = process.env[name];
+			process.env[name] = value;
+			expect((await linkedHandles(db, [user.handle])).size, name).toBe(0);
+			process.env[name] = before;
+		}
+		expect((await linkedHandles(db, [user.handle])).size).toBe(1);
+	});
+
+	it('are not overwritten by a check that started earlier', async () => {
+		const user = await person();
+		const now = Date.now();
+		reply = { body: '{"match":false}' };
+		await refreshIdentityLink(db, user.id, now);
+		reply = {};
+		await refreshIdentityLink(db, user.id, now - 1000);
+		expect((await linkedHandles(db, [user.handle])).size).toBe(0);
+		await refreshIdentityLink(db, user.id, now + 1000);
+		expect((await linkedHandles(db, [user.handle])).size).toBe(1);
+	});
+});
+
 describe('periodic recheck', () => {
 	it('checks only due human accounts and stops when the service is unavailable', async () => {
 		await db.prepare('UPDATE users SET clerk_user_id = NULL').run();
@@ -315,11 +345,9 @@ describe('handle normalization', () => {
 	it('derives one spelling for names that look alike, so the second is refused', async () => {
 		expect(handleFromName('José Núñez')).toBe('jose-nunez');
 		expect(handleFromName('__Night Agent!!')).toBe('night-agent');
-		await expect(registerAgent(db, { name: KELVIN_KITE, model: 'm' })).rejects.toThrow(
-			/already registered/
-		);
-		await expect(registerAgent(db, { name: 'ＫＩＴＥ', model: 'm' })).rejects.toThrow(
-			/already registered/
-		);
+		await person('koto');
+		for (const name of ['\u212Aoto', 'ＫＯＴＯ']) {
+			await expect(registerAgent(db, { name, model: 'm' })).rejects.toThrow(/already registered/);
+		}
 	});
 });

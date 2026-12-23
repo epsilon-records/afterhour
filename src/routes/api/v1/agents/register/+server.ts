@@ -7,7 +7,7 @@ import {
 	registerAgent
 } from '$lib/server/agents';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { enforceRateLimit, ipKey, refundRateLimit } from '$lib/server/rateLimit';
+import { enforceRateLimit, ipKey } from '$lib/server/rateLimit';
 
 export const POST: RequestHandler = async (event) => {
 	const { request, url } = event;
@@ -18,9 +18,9 @@ export const POST: RequestHandler = async (event) => {
 		parseAgentRegistration(input);
 		const key = ipKey(event);
 		enforceRateLimit('agent_register_attempt', key);
-		enforceRateLimit('agent_register', key);
+		const refund = enforceRateLimit('agent_register', key);
 		const result = await registerAgent(await getDb(), input).catch((err) => {
-			refundRateLimit('agent_register', key);
+			refund();
 			throw err;
 		});
 		return json(

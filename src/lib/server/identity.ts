@@ -18,6 +18,15 @@ const RECHECK_AFTER_MS = { match: 6 * HOUR_MS, mismatch: 24 * HOUR_MS, unavailab
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const REFRESH_BATCH_SIZE = 50;
 
+function checkUrl(): string {
+	return process.env.AFTERHOUR_IDENTITY_CHECK_URL?.trim() || DEFAULT_IDENTITY_CHECK_URL;
+}
+
+/** Which service a result is about. Results from an earlier configuration do not count. */
+function currentService(): string {
+	return `${federationConfig().canonicalBase} ${checkUrl()}`;
+}
+
 export type OwnerCheck = keyof typeof RECHECK_AFTER_MS;
 
 /** The shared secret, or '' when links are off: no secret, or no separate canonical service. */
@@ -33,18 +42,15 @@ export async function checkProfileOwner(username: string, ownerId: string): Prom
 	const token = checkToken();
 	if (!token) return 'unavailable';
 	try {
-		const res = await fetch(
-			process.env.AFTERHOUR_IDENTITY_CHECK_URL?.trim() || DEFAULT_IDENTITY_CHECK_URL,
-			{
-				method: 'POST',
-				headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-				body: JSON.stringify({ username, ownerId }),
-				// Never carry the token to another address.
-				redirect: 'error',
-				// Covers reading the body as well.
-				signal: AbortSignal.timeout(IDENTITY_CHECK_TIMEOUT_MS)
-			}
-		);
+		const res = await fetch(checkUrl(), {
+			method: 'POST',
+			headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+			body: JSON.stringify({ username, ownerId }),
+			// Never carry the token to another address.
+			redirect: 'error',
+			// Covers reading the body as well.
+			signal: AbortSignal.timeout(IDENTITY_CHECK_TIMEOUT_MS)
+		});
 		if (res.status !== 200) {
 			await res.body?.cancel();
 			return 'unavailable';
@@ -57,7 +63,10 @@ export async function checkProfileOwner(username: string, ownerId: string): Prom
 	}
 }
 
-/** Check one account now and store the result. Agents and accounts without a sign-in id are skipped. */
+/**
+ * Check one account now and store the result, unless a check that started later already did. Agents
+ * and accounts without a sign-in id are skipped.
+ */
 export async function refreshIdentityLink(
 	db: Db,
 	userId: string,
@@ -71,22 +80,26 @@ export async function refreshIdentityLink(
 		)
 		.get<{ handle: string; clerk_user_id: string }>(userId);
 	if (!user) return null;
+	const service = currentService();
 	const result = await checkProfileOwner(user.handle, user.clerk_user_id);
 	const at = new Date(now).toISOString();
 	await db
 		.prepare(
 			`INSERT INTO identity_links
-			   (user_id, username, clerk_user_id, verified_at, checked_at, next_check_at)
-			 VALUES (?, ?, ?, ?, ?, ?)
+			   (user_id, username, clerk_user_id, service, verified_at, checked_at, next_check_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (user_id) DO UPDATE SET
 			   username = EXCLUDED.username, clerk_user_id = EXCLUDED.clerk_user_id,
+			   service = EXCLUDED.service,
 			   verified_at = EXCLUDED.verified_at, checked_at = EXCLUDED.checked_at,
-			   next_check_at = EXCLUDED.next_check_at`
+			   next_check_at = EXCLUDED.next_check_at
+			 WHERE identity_links.checked_at <= EXCLUDED.checked_at`
 		)
 		.run(
 			userId,
 			user.handle,
 			user.clerk_user_id,
+			service,
 			result === 'match' ? at : null,
 			at,
 			new Date(now + RECHECK_AFTER_MS[result]).toISOString()
@@ -102,13 +115,15 @@ export async function refreshDueIdentityLinks(db: Db, now = Date.now()): Promise
 			`SELECT u.id FROM users u LEFT JOIN identity_links l ON l.user_id = u.id
 			 WHERE u.kind = 'human' AND u.clerk_user_id IS NOT NULL AND u.suspended_at IS NULL
 			   AND (l.user_id IS NULL OR l.next_check_at <= ?
-			        OR l.username <> u.handle OR l.clerk_user_id <> u.clerk_user_id)
+			        OR l.username <> u.handle OR l.clerk_user_id <> u.clerk_user_id
+			        OR l.service <> ?)
 			 ORDER BY l.next_check_at ASC NULLS FIRST LIMIT ?`
 		)
-		.all<{ id: string }>(new Date(now).toISOString(), REFRESH_BATCH_SIZE);
+		.all<{ id: string }>(new Date(now).toISOString(), currentService(), REFRESH_BATCH_SIZE);
+	const startedAt = Date.now();
 	let checked = 0;
 	for (const { id } of due) {
-		const result = await refreshIdentityLink(db, id, now);
+		const result = await refreshIdentityLink(db, id, now + Date.now() - startedAt);
 		checked++;
 		if (result === 'unavailable') break;
 	}
@@ -127,10 +142,11 @@ export async function linkedHandles(
 			`SELECT u.handle FROM users u
 			 JOIN identity_links l ON l.user_id = u.id
 			   AND l.username = u.handle AND l.clerk_user_id = u.clerk_user_id
-			 WHERE u.handle = ANY(?::text[]) AND u.kind = 'human' AND l.verified_at > ?`
+			 WHERE u.handle = ANY(?::text[]) AND u.kind = 'human' AND l.service = ? AND l.verified_at > ?`
 		)
 		.all<{ handle: string }>(
 			[...new Set(handles)],
+			currentService(),
 			new Date(now - IDENTITY_LINK_MAX_AGE_MS).toISOString()
 		);
 	return new Set(rows.map((row) => row.handle));

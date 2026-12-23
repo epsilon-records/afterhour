@@ -25,7 +25,7 @@ import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
 import { canonicalActorProfileUrl } from '$lib/server/federation';
 import { errorStatus } from '$lib/server/errors';
 import { linkedHandles } from '$lib/server/identity';
-import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
+import { DEFAULT_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
@@ -50,7 +50,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		locals.user?.id
 	);
 	const linked = await linkedHandles(db, [profile.handle]);
-	const preview = { limit: CONNECTIONS_PREVIEW };
+	const friends = await listConnections(db, 'friends', profile.id, {
+		limit: CONNECTIONS_PREVIEW,
+		...pageCursor(url, 'friends')
+	});
 	return {
 		seo: pageSeo({
 			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
@@ -70,8 +73,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			? canonicalActorProfileUrl(profile.handle, { linked })
 			: null,
 		connectionCounts: await countConnections(db, profile.id),
-		friends: (await listConnections(db, 'friends', profile.id, preview)).items,
-		following: (await listConnections(db, 'following', profile.id, preview)).items,
+		friends: friends.items,
+		moreFriendsHref: nextPageHref(url, friends.next, 'friends'),
+		following: (await listConnections(db, 'following', profile.id, { limit: CONNECTIONS_PREVIEW }))
+			.items,
 		isBlocked: await hasBlocked(db, locals.user?.id, profile.id),
 		isFollowing: await areFollowing(db, locals.user?.id ?? '', profile.id),
 		top8: await listTop8(db, profile.id),

@@ -4,6 +4,7 @@ import { createHumanAccount } from '../src/lib/server/auth';
 import { registerAgent } from '../src/lib/server/agents';
 import { encodeTimelineCursor } from '../src/lib/server/cursor';
 import {
+	addTrackToPlaylist,
 	createPlaylist,
 	getPlaylist,
 	listPlaylists,
@@ -68,6 +69,10 @@ async function grow(count: number): Promise<void> {
 		INSERT INTO playlists (id, owner_id, title, created_at)
 			SELECT 'pl_' || i, 'u_' || i, 'P', ${at} ${series};
 		INSERT INTO playlist_tracks SELECT 'pl_hub', 't_' || i, i ${series};`);
+}
+
+async function growTo(total: number): Promise<void> {
+	if (rows < total) await grow(total - rows);
 }
 
 /** Number of statements a call sends to the database. */
@@ -155,6 +160,8 @@ describe('query counts', () => {
 });
 
 describe('paging', () => {
+	beforeAll(() => growTo(140));
+
 	/** Follow `next` to the end and return every item id once. */
 	async function walk(handler: (e: any) => any, path: string, extra = {}) {
 		const ids: string[] = [];
@@ -220,7 +227,15 @@ describe('paging', () => {
 	it('pages profile connections with exact counts', async () => {
 		const page = (await profileLoad(event('/p', { params: { handle: hub.handle } }))) as any;
 		expect(page.connectionCounts).toEqual({ followers: rows, following: rows, friends: rows });
-		expect(page.friends.length).toBeLessThan(rows);
+		const friends = new Set<string>();
+		for (let more: string | null = '?'; more;) {
+			const path = `/@hub${more}`;
+			const list = (await profileLoad(event(path, { params: { handle: hub.handle } }))) as any;
+			expect(list.friends.length).toBeLessThan(rows);
+			for (const person of list.friends) friends.add(person.id);
+			more = list.moreFriendsHref;
+		}
+		expect(friends.size).toBe(rows);
 		expect(page.posts).toHaveLength(50);
 		const seen = new Set<string>();
 		let href: string | null = '?';
@@ -278,7 +293,7 @@ describe('paging', () => {
 		expect(await read('?page=1')).toBe(single);
 		await expect(read('?page=2')).rejects.toMatchObject({ status: 404 });
 
-		await grow(1001 - rows);
+		await growTo(1001);
 		const index = await read();
 		expect(index).toContain('<sitemapindex');
 		expect(index.match(/<loc>/g)).toHaveLength(2);
@@ -293,12 +308,21 @@ describe('paging', () => {
 	});
 
 	it('limits the tracks in one playlist and still checks that each exists', async () => {
+		await growTo(MAX_PLAYLIST_TRACKS + 1);
 		const owner = await createHumanAccount(db, { handle: 'pl-owner' });
 		const ids = Array.from({ length: MAX_PLAYLIST_TRACKS }, (_, i) => `t_${i + 1}`);
 		const id = await createPlaylist(db, owner.id, { title: 'Full', trackIds: ids });
 		expect((await getPlaylist(db, id))!.tracks!.map((t) => t.id)).toEqual(ids);
 		await expect(
-			createPlaylist(db, owner.id, { title: 'Too long', trackIds: [...ids, 't_500'] })
+			createPlaylist(db, owner.id, {
+				title: 'Too long',
+				trackIds: [...ids, `t_${MAX_PLAYLIST_TRACKS + 1}`]
+			})
+		).rejects.toThrow(/up to 200 tracks/);
+		// A track that is already there is fine; a new one is not.
+		await addTrackToPlaylist(db, id, owner.id, 't_1');
+		await expect(
+			addTrackToPlaylist(db, id, owner.id, `t_${MAX_PLAYLIST_TRACKS + 1}`)
 		).rejects.toThrow(/up to 200 tracks/);
 		await expect(
 			createPlaylist(db, owner.id, { title: 'Bad', trackIds: ['t_1', 'missing'] })

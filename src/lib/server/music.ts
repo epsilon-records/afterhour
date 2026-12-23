@@ -481,20 +481,24 @@ export async function addTrackToPlaylist(
 	if (playlist.owner_id !== actorId)
 		throw new Error('Only the playlist owner can edit this playlist');
 	await requireTrack(db, trackId);
-	const max = (await db
-		.prepare(
-			`SELECT COALESCE(MAX(position), 0) AS m, COUNT(*) AS size
-			 FROM playlist_tracks WHERE playlist_id = ?`
-		)
-		.get(playlistId)) as { m: number; size: number };
-	if (max.size >= MAX_PLAYLIST_TRACKS) {
-		throw new Error(`Playlists can hold up to ${MAX_PLAYLIST_TRACKS} tracks`);
-	}
-	await db
-		.prepare(
-			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
-		)
-		.run(playlistId, trackId, max.m + 1);
+	await db.transaction(async (tx) => {
+		// Lock the playlist so parallel additions cannot pass the size check or share a position.
+		await tx.prepare('SELECT id FROM playlists WHERE id = ? FOR UPDATE').get(playlistId);
+		const { last, size, present } = (await tx
+			.prepare(
+				`SELECT COALESCE(MAX(position), 0) AS last, COUNT(*) AS size,
+				        COALESCE(BOOL_OR(track_id = ?), FALSE) AS present
+				 FROM playlist_tracks WHERE playlist_id = ?`
+			)
+			.get<{ last: number; size: number; present: boolean }>(trackId, playlistId))!;
+		if (present) return;
+		if (size >= MAX_PLAYLIST_TRACKS) {
+			throw new Error(`Playlists can hold up to ${MAX_PLAYLIST_TRACKS} tracks`);
+		}
+		await tx
+			.prepare('INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)')
+			.run(playlistId, trackId, last + 1);
+	});
 }
 
 /** One page of playlists, newest first. */

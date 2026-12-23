@@ -175,6 +175,7 @@
 									>@{f.handle} <PresenceDot presence={f.presence} compact /></a
 								>
 							{/each}
+							{#if data.moreFriendsHref}<a class="ah-tag" href={data.moreFriendsHref}>More…</a>{/if}
 						</div>
 					{:else}
 						<p class="ah-empty">No friends added yet.</p>

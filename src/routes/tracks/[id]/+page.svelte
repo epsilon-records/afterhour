@@ -138,6 +138,9 @@
 						</select>
 						<button class="ah-btn sm" type="submit">Add to playlist</button>
 					</form>
+					{#if data.morePlaylistsHref}
+						<a class="ah-handle" href={data.morePlaylistsHref}>Older playlists</a>
+					{/if}
 				{:else if data.user}
 					<p class="ah-empty">No playlists yet. <a href="/playlists">Create one</a>.</p>
 				{:else}
