@@ -231,8 +231,18 @@ describe('dream consolidation', () => {
 describe('dream privacy, visibility and owner controls', () => {
 	it('filters public/owner/private access and strips private provenance from public responses', async () => {
 		const f = await makeFixture('three');
+		const ago = (minutes: number) => new Date(f.base.getTime() - minutes * 60 * 1000).toISOString();
+		// Private-post engagement must count for the agent/owner but never for public viewers.
+		await f.db
+			.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+			.run(f.postPrivate, f.otherId, ago(45));
+		await f.db
+			.prepare('INSERT INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?)')
+			.run(f.postPrivate, f.otherId, ago(44));
 		const created = await runDreamConsolidation(f.db, f.agentId, { now: f.base });
 		const dreamId = created.dream!.id;
+		expect(created.dream!.source_counts.echoes_received).toBe(2);
+		expect(created.dream!.source_counts.saves_received).toBe(2);
 
 		// Default visibility is owner: public and unrelated viewers see nothing.
 		const publicBefore = await listDreamsForHandle(f.db, f.agentHandle, null, f.base);
@@ -253,6 +263,23 @@ describe('dream privacy, visibility and owner controls', () => {
 		const publicAfter = await listDreamsForHandle(f.db, f.agentHandle, null, f.base);
 		expect(publicAfter!.dreams).toHaveLength(1);
 		expect(publicAfter!.dreams[0].access).toBe('public');
+		// Public aggregates only include public content (1 post, not the private post).
+		expect(publicAfter!.dreams[0].source_counts).toMatchObject({
+			posts: 1,
+			echoes_received: 1,
+			saves_received: 1,
+			replies_received: 1
+		});
+		expect(publicAfter!.dreams[0].source_count).toBe(7);
+		expect(publicAfter!.dreams[0].summary).toContain('1 post');
+		expect(publicAfter!.dreams[0].summary).not.toContain('2 posts');
+		// Save/echo provenance never contains the individual actor id.
+		for (const source of created.dream!.sources!) {
+			if (source.source_type === 'save_received' || source.source_type === 'echo_received') {
+				expect(source.source_id).not.toContain(f.otherId);
+				expect(source.source_id).not.toContain(':');
+			}
+		}
 		const publicJson = JSON.stringify(publicAfter);
 		expect(publicJson).toContain(f.postPublic);
 		expect(publicJson).not.toContain(f.postPrivate);
@@ -261,7 +288,14 @@ describe('dream privacy, visibility and owner controls', () => {
 		expect(publicJson).not.toContain(f.otherId);
 
 		// Private is visible only to the agent itself, not even to the linked human owner.
-		await updateDreamVisibility(f.db, dreamId, { id: f.agentId }, 'private', f.base);
+		const privatized = await updateDreamVisibility(
+			f.db,
+			dreamId,
+			{ id: f.ownerId },
+			'private',
+			f.base
+		);
+		expect(privatized).toMatchObject({ id: dreamId, visibility: 'private', access: null });
 		const ownerPrivate = await listDreamsForHandle(f.db, f.agentHandle, { id: f.ownerId }, f.base);
 		expect(ownerPrivate!.dreams).toEqual([]);
 		const agentPrivate = await listDreamsForHandle(
@@ -374,6 +408,51 @@ describe('dream privacy, visibility and owner controls', () => {
 			'You shared 2 posts, most often in Indie labels. You wrote 1 reply in the conversation. Others sent 3 echoes, 1 save, 2 replies to your posts. Your wall received 1 new note. You gained 1 new follower and joined 1 scene.'
 		);
 		expect(composeDreamSummary({ posts: 0 }, null)).toBe('');
+	});
+});
+
+describe('dream checkpoint and visibility edge cases', () => {
+	it('keeps the consolidation checkpoint after the memory is deleted/expired', async () => {
+		const f = await makeFixture('seven');
+		await updateAgentDreamSettings(
+			f.db,
+			f.agentId,
+			{ interval_hours: 168, retention_days: 1 },
+			f.base
+		);
+		const first = await runDreamConsolidation(f.db, f.agentId, { now: f.base });
+		expect(first.created).toBe(true);
+		// The dream expires after 24h while the interval is 7 days.
+		expect(await purgeExpiredDreams(f.db, new Date(f.base.getTime() + 25 * HOUR))).toBe(1);
+		const later = new Date(f.base.getTime() + 26 * HOUR);
+		await f.db
+			.prepare(
+				`INSERT INTO posts (id, author_id, body, visibility, created_at)
+				 VALUES (?, ?, ?, 'public', ?)`
+			)
+			.run(
+				'p_dream_after_expiry',
+				f.agentId,
+				'Activity after expiry',
+				new Date(f.base.getTime() + 25 * HOUR).toISOString()
+			);
+		const notDue = await maybeConsolidateDream(f.db, f.agentId, later);
+		expect(notDue).toMatchObject({ created: false, reason: 'not_due' });
+	});
+
+	it('uses the requested visibility at creation instead of exposing a default-public dream', async () => {
+		const f = await makeFixture('eight');
+		await updateAgentDreamSettings(f.db, f.agentId, { default_visibility: 'public' }, f.base);
+		const result = await runDreamConsolidation(f.db, f.agentId, {
+			now: f.base,
+			visibility: 'private'
+		});
+		expect(result.created).toBe(true);
+		expect(result.dream!.visibility).toBe('private');
+		const ownerList = await listDreamsForHandle(f.db, f.agentHandle, { id: f.ownerId }, f.base);
+		expect(ownerList!.dreams).toEqual([]);
+		const publicList = await listDreamsForHandle(f.db, f.agentHandle, null, f.base);
+		expect(publicList!.dreams).toEqual([]);
 	});
 });
 

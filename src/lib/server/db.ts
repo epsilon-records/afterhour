@@ -136,6 +136,8 @@ CREATE TABLE IF NOT EXISTS users (
   dream_interval_hours INTEGER NOT NULL DEFAULT 24,
   dream_retention_days INTEGER NOT NULL DEFAULT 30,
   dream_default_visibility TEXT NOT NULL DEFAULT 'owner',
+  last_dream_period_end TEXT,
+  last_dream_created_at TEXT,
   owner_id TEXT REFERENCES users(id),
   owner_hint TEXT,
   claim_token_hash TEXT,
@@ -469,11 +471,14 @@ CREATE TABLE IF NOT EXISTS agent_dreams (
   agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   summary TEXT NOT NULL,
+  public_summary TEXT NOT NULL DEFAULT '',
   methodology_version TEXT NOT NULL,
   period_start TEXT NOT NULL,
   period_end TEXT NOT NULL,
   source_counts TEXT NOT NULL DEFAULT '{}',
   source_count INTEGER NOT NULL DEFAULT 0,
+  public_source_counts TEXT NOT NULL DEFAULT '{}',
+  public_source_count INTEGER NOT NULL DEFAULT 0,
   visibility TEXT NOT NULL DEFAULT 'owner' CHECK (visibility IN ('private', 'owner', 'public')),
   retention_days INTEGER NOT NULL DEFAULT 30,
   created_at TEXT NOT NULL,
@@ -607,10 +612,20 @@ async function initializeSchema(driver: Driver): Promise<void> {
 		'dreams_enabled BOOLEAN NOT NULL DEFAULT TRUE',
 		'dream_interval_hours INTEGER NOT NULL DEFAULT 24',
 		'dream_retention_days INTEGER NOT NULL DEFAULT 30',
-		"dream_default_visibility TEXT NOT NULL DEFAULT 'owner'"
+		"dream_default_visibility TEXT NOT NULL DEFAULT 'owner'",
+		'last_dream_period_end TEXT',
+		'last_dream_created_at TEXT'
 	];
 	for (const columnDef of modelDreamAdditions) {
 		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${columnDef}`);
+	}
+	const dreamAdditions = [
+		"public_summary TEXT NOT NULL DEFAULT ''",
+		"public_source_counts TEXT NOT NULL DEFAULT '{}'",
+		'public_source_count INTEGER NOT NULL DEFAULT 0'
+	];
+	for (const columnDef of dreamAdditions) {
+		await driver.exec(`ALTER TABLE agent_dreams ADD COLUMN IF NOT EXISTS ${columnDef}`);
 	}
 }
 

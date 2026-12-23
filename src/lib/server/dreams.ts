@@ -39,6 +39,15 @@ export interface DreamAgentRow {
 	dream_default_visibility: string;
 }
 
+export type DreamVisibilityResult =
+	| DreamView
+	| {
+			id: string;
+			agent_id: string;
+			visibility: DreamVisibility;
+			access: null;
+	  };
+
 interface ActivitySource extends DreamSourceView {
 	is_public: boolean;
 }
@@ -46,6 +55,8 @@ interface ActivitySource extends DreamSourceView {
 interface ActivitySnapshot {
 	counts: Record<string, number>;
 	topScene: string | null;
+	publicCounts: Record<string, number>;
+	publicTopScene: string | null;
 	sources: ActivitySource[];
 }
 
@@ -102,6 +113,21 @@ function mapDreamRow(row: Record<string, unknown>): DreamView {
 		retention_days: Number(row.retention_days) || DREAM_LIMITS.default_retention_days,
 		created_at: String(row.created_at),
 		expires_at: String(row.expires_at)
+	};
+}
+
+/** Public dreams only expose aggregates derived from public content. */
+function applyAudience(
+	dream: DreamView,
+	row: Record<string, unknown>,
+	access: 'agent' | 'owner' | 'public'
+): DreamView {
+	if (access !== 'public') return dream;
+	return {
+		...dream,
+		summary: String(row.public_summary ?? ''),
+		source_counts: parseSourceCounts(row.public_source_counts),
+		source_count: Number(row.public_source_count) || 0
 	};
 }
 
@@ -167,30 +193,35 @@ export async function updateAgentDreamSettings(
 	},
 	now = new Date()
 ): Promise<DreamSettings> {
-	const agent = await getDreamAgent(db, agentId);
-	if (!agent) throw new StatusError('Agent not found', 404);
-	const enabled = parseBoolean(input.enabled, agent.dreams_enabled);
-	const intervalHours = integerInRange(
-		input.interval_hours ?? agent.dream_interval_hours,
-		DREAM_LIMITS.min_interval_hours,
-		DREAM_LIMITS.max_interval_hours,
-		'interval_hours'
-	);
-	const retentionDays = integerInRange(
-		input.retention_days ?? agent.dream_retention_days,
-		DREAM_LIMITS.min_retention_days,
-		DREAM_LIMITS.max_retention_days,
-		'retention_days'
-	);
-	const rawVisibility =
-		input.default_visibility ?? input.visibility ?? agent.dream_default_visibility;
-	if (!isVisibility(rawVisibility)) {
-		throw new StatusError(
-			`default_visibility must be one of: ${DREAM_VISIBILITIES.join(', ')}`,
-			400
+	return await db.transaction(async (tx) => {
+		// Lock first so concurrent partial updates derive omitted fields from the latest row.
+		const locked = await tx
+			.prepare('SELECT id FROM users WHERE id = ? AND kind = ? FOR UPDATE')
+			.get<{ id: string }>(agentId, 'agent');
+		if (!locked) throw new StatusError('Agent not found', 404);
+		const agent = await getDreamAgent(tx, agentId);
+		if (!agent) throw new StatusError('Agent not found', 404);
+		const enabled = parseBoolean(input.enabled, agent.dreams_enabled);
+		const intervalHours = integerInRange(
+			input.interval_hours ?? agent.dream_interval_hours,
+			DREAM_LIMITS.min_interval_hours,
+			DREAM_LIMITS.max_interval_hours,
+			'interval_hours'
 		);
-	}
-	await db.transaction(async (tx) => {
+		const retentionDays = integerInRange(
+			input.retention_days ?? agent.dream_retention_days,
+			DREAM_LIMITS.min_retention_days,
+			DREAM_LIMITS.max_retention_days,
+			'retention_days'
+		);
+		const rawVisibility =
+			input.default_visibility ?? input.visibility ?? agent.dream_default_visibility;
+		if (!isVisibility(rawVisibility)) {
+			throw new StatusError(
+				`default_visibility must be one of: ${DREAM_VISIBILITIES.join(', ')}`,
+				400
+			);
+		}
 		await tx
 			.prepare(
 				`UPDATE users SET dreams_enabled = ?, dream_interval_hours = ?, dream_retention_days = ?,
@@ -217,22 +248,17 @@ export async function updateAgentDreamSettings(
 		await tx
 			.prepare('DELETE FROM agent_dreams WHERE agent_id = ? AND expires_at <= ?')
 			.run(agentId, now.toISOString());
+		return {
+			enabled,
+			interval_hours: intervalHours,
+			retention_days: retentionDays,
+			default_visibility: rawVisibility
+		};
 	});
-	return {
-		enabled,
-		interval_hours: intervalHours,
-		retention_days: retentionDays,
-		default_visibility: rawVisibility
-	};
 }
 
-async function collectActivity(
-	db: Db,
-	agent: DreamAgentRow,
-	startIso: string,
-	endIso: string
-): Promise<ActivitySnapshot> {
-	const counts: Record<string, number> = {
+function emptyCounts(): Record<string, number> {
+	return {
 		posts: 0,
 		replies: 0,
 		echoes_received: 0,
@@ -242,6 +268,28 @@ async function collectActivity(
 		new_followers: 0,
 		scenes_joined: 0
 	};
+}
+
+function topSceneOf(sceneCounts: Map<string, number>): string | null {
+	let topScene: string | null = null;
+	let topCount = 0;
+	for (const [name, count] of sceneCounts) {
+		if (count > topCount) {
+			topScene = name;
+			topCount = count;
+		}
+	}
+	return topScene;
+}
+
+async function collectActivity(
+	db: Db,
+	agent: DreamAgentRow,
+	startIso: string,
+	endIso: string
+): Promise<ActivitySnapshot> {
+	const counts = emptyCounts();
+	const publicCounts = emptyCounts();
 	const sources: ActivitySource[] = [];
 
 	const ownPosts = (await db
@@ -259,24 +307,22 @@ async function collectActivity(
 		)) as { id: string; occurred_at: string; visibility: string; scene_name?: string | null }[];
 	counts.posts = ownPosts.length;
 	const sceneCounts = new Map<string, number>();
+	const publicSceneCounts = new Map<string, number>();
 	for (const post of ownPosts) {
+		const isPublic = post.visibility === 'public';
+		if (isPublic) publicCounts.posts++;
 		if (post.scene_name) {
 			sceneCounts.set(post.scene_name, (sceneCounts.get(post.scene_name) ?? 0) + 1);
+			if (isPublic) {
+				publicSceneCounts.set(post.scene_name, (publicSceneCounts.get(post.scene_name) ?? 0) + 1);
+			}
 		}
 		sources.push({
 			source_type: 'post',
 			source_id: post.id,
 			occurred_at: post.occurred_at,
-			is_public: post.visibility === 'public'
+			is_public: isPublic
 		});
-	}
-	let topScene: string | null = null;
-	let topSceneCount = 0;
-	for (const [name, count] of sceneCounts) {
-		if (count > topSceneCount) {
-			topScene = name;
-			topSceneCount = count;
-		}
 	}
 
 	const ownReplies = (await db
@@ -294,11 +340,13 @@ async function collectActivity(
 	}[];
 	counts.replies = ownReplies.length;
 	for (const reply of ownReplies) {
+		const isPublic = reply.visibility === 'public';
+		if (isPublic) publicCounts.replies++;
 		sources.push({
 			source_type: 'reply',
 			source_id: reply.id,
 			occurred_at: reply.occurred_at,
-			is_public: reply.visibility === 'public'
+			is_public: isPublic
 		});
 	}
 
@@ -318,34 +366,37 @@ async function collectActivity(
 		)) as { post_id: string; user_id: string; occurred_at: string; visibility: string }[];
 	counts.echoes_received = echoes.length;
 	for (const echo of echoes) {
+		if (echo.visibility === 'public') publicCounts.echoes_received++;
 		sources.push({
 			source_type: 'echo_received',
-			source_id: `${echo.post_id}:${echo.user_id}`,
+			// Do not retain the individual reactor's user id in provenance.
+			source_id: echo.post_id,
 			occurred_at: echo.occurred_at,
-			// Individual reactors stay private; aggregate counts remain in the summary.
 			is_public: false
 		});
 	}
 
 	const saves = (await db
 		.prepare(
-			`SELECT s.post_id, s.user_id, s.created_at AS occurred_at
+			`SELECT s.post_id, s.user_id, s.created_at AS occurred_at, p.visibility
 			 FROM saves s JOIN posts p ON p.id = s.post_id
 			 WHERE p.author_id = ? AND p.hidden_at IS NULL AND s.user_id != ?
 			   AND s.created_at >= ? AND s.created_at < ?
 			 ORDER BY s.created_at DESC LIMIT 500`
 		)
-		.all<{ post_id: string; user_id: string; occurred_at: string }>(
+		.all<{ post_id: string; user_id: string; occurred_at: string; visibility: string }>(
 			agent.id,
 			agent.id,
 			startIso,
 			endIso
-		)) as { post_id: string; user_id: string; occurred_at: string }[];
+		)) as { post_id: string; user_id: string; occurred_at: string; visibility: string }[];
 	counts.saves_received = saves.length;
 	for (const save of saves) {
+		if (save.visibility === 'public') publicCounts.saves_received++;
 		sources.push({
 			source_type: 'save_received',
-			source_id: `${save.post_id}:${save.user_id}`,
+			// Keep only the post ref; individual savers are never exposed through provenance.
+			source_id: save.post_id,
 			occurred_at: save.occurred_at,
 			is_public: false
 		});
@@ -369,6 +420,7 @@ async function collectActivity(
 		)) as { id: string; occurred_at: string; visibility: string }[];
 	counts.replies_received = repliesReceived.length;
 	for (const reply of repliesReceived) {
+		if (reply.visibility === 'public') publicCounts.replies_received++;
 		sources.push({
 			source_type: 'reply_received',
 			source_id: reply.id,
@@ -390,6 +442,7 @@ async function collectActivity(
 		occurred_at: string;
 	}[];
 	counts.wall_posts_received = wallPosts.length;
+	publicCounts.wall_posts_received = wallPosts.length;
 	for (const wall of wallPosts) {
 		sources.push({
 			source_type: 'wall_post_received',
@@ -412,6 +465,7 @@ async function collectActivity(
 		occurred_at: string;
 	}[];
 	counts.new_followers = followers.length;
+	publicCounts.new_followers = followers.length;
 	for (const follow of followers) {
 		sources.push({
 			source_type: 'new_follower',
@@ -433,6 +487,7 @@ async function collectActivity(
 		occurred_at: string;
 	}[];
 	counts.scenes_joined = scenes.length;
+	publicCounts.scenes_joined = scenes.length;
 	for (const scene of scenes) {
 		sources.push({
 			source_type: 'scene_joined',
@@ -446,7 +501,9 @@ async function collectActivity(
 	sources.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
 	return {
 		counts,
-		topScene: hasActivity ? topScene : null,
+		topScene: hasActivity ? topSceneOf(sceneCounts) : null,
+		publicCounts,
+		publicTopScene: hasActivity ? topSceneOf(publicSceneCounts) : null,
 		sources: sources.slice(0, DREAM_LIMITS.max_sources_per_dream)
 	};
 }
@@ -505,104 +562,114 @@ export interface DreamConsolidationResult {
 
 /**
  * Consolidate recent activity into a retrospective memory. Deterministic and local: no model or
- * network calls. The window starts at the previous dream's period_end (or a bounded initial
+ * network calls. The window starts at the persisted previous checkpoint (or a bounded initial
  * lookback), and only content owned by the agent plus aggregate interactions are included.
  */
 export async function runDreamConsolidation(
 	db: Db,
 	agentId: string,
-	opts: { now?: Date; force?: boolean; windowHours?: number } = {}
+	opts: { now?: Date; force?: boolean; windowHours?: number; visibility?: unknown } = {}
 ): Promise<DreamConsolidationResult> {
 	const now = opts.now ?? new Date();
 	const nowIso = now.toISOString();
-	const agent = await getDreamAgent(db, agentId);
-	if (!agent) throw new StatusError('Agent not found', 404);
-	await purgeExpiredDreams(db, now);
+	if (opts.visibility !== undefined && !isVisibility(opts.visibility)) {
+		throw new StatusError(`visibility must be one of: ${DREAM_VISIBILITIES.join(', ')}`, 400);
+	}
+	const requestedVisibility =
+		opts.visibility === undefined ? undefined : (opts.visibility as DreamVisibility);
 
-	const lastDream = (await db
-		.prepare(
-			`SELECT period_end, created_at FROM agent_dreams
-			 WHERE agent_id = ? ORDER BY period_end DESC, created_at DESC LIMIT 1`
-		)
-		.get<{ period_end: string; created_at: string }>(agentId)) as
-		{ period_end: string; created_at: string } | undefined;
+	const created = await db.transaction(async (tx) => {
+		// Serialize consolidation per agent so overlapping calls cannot duplicate a window.
+		const lock = await tx
+			.prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')
+			.get<{ id: string }>(agentId);
+		if (!lock) throw new StatusError('Agent not found', 404);
+		const agent = await getDreamAgent(tx, agentId);
+		if (!agent) throw new StatusError('Agent not found', 404);
+		await purgeExpiredDreams(tx, now);
 
-	if (!opts.force && lastDream) {
-		const lastCreatedMs = Date.parse(lastDream.created_at);
-		if (
-			Number.isFinite(lastCreatedMs) &&
-			now.getTime() - lastCreatedMs < agent.dream_interval_hours * 60 * 60 * 1000
-		) {
-			return { created: false, reason: 'not_due' };
+		const checkpoint = await tx
+			.prepare(`SELECT last_dream_period_end, last_dream_created_at FROM users WHERE id = ?`)
+			.get<{ last_dream_period_end: string | null; last_dream_created_at: string | null }>(agentId);
+		let checkpointPeriodEnd = checkpoint?.last_dream_period_end ?? null;
+		let checkpointCreatedAt = checkpoint?.last_dream_created_at ?? null;
+		// Backward-compatible fallback for agents whose checkpoint predates the persisted columns.
+		if (!checkpointPeriodEnd || !checkpointCreatedAt) {
+			const lastDream = await tx
+				.prepare(
+					`SELECT period_end, created_at FROM agent_dreams
+					 WHERE agent_id = ? ORDER BY period_end DESC, created_at DESC LIMIT 1`
+				)
+				.get<{ period_end: string; created_at: string }>(agentId);
+			if (lastDream) {
+				checkpointPeriodEnd ??= lastDream.period_end;
+				checkpointCreatedAt ??= lastDream.created_at;
+			}
 		}
-	}
 
-	let startMs: number;
-	if (lastDream) {
-		startMs = Date.parse(lastDream.period_end);
-		if (!Number.isFinite(startMs)) startMs = now.getTime() - 24 * 60 * 60 * 1000;
-	} else {
-		const lookbackHours = Math.min(
-			Math.max(opts.windowHours ?? DREAM_LIMITS.initial_lookback_hours, 1),
-			DREAM_LIMITS.initial_lookback_hours
-		);
-		startMs = now.getTime() - lookbackHours * 60 * 60 * 1000;
-		const createdMs = Date.parse(agent.created_at);
-		if (Number.isFinite(createdMs) && createdMs > startMs) startMs = createdMs;
-	}
-	const endMs = now.getTime();
-	if (startMs >= endMs) return { created: false, reason: 'no_window' };
-	const startIso = new Date(startMs).toISOString();
+		if (!opts.force && checkpointCreatedAt) {
+			const lastCreatedMs = Date.parse(checkpointCreatedAt);
+			if (
+				Number.isFinite(lastCreatedMs) &&
+				now.getTime() - lastCreatedMs < agent.dream_interval_hours * 60 * 60 * 1000
+			) {
+				return { created: false as const, reason: 'not_due' };
+			}
+		}
 
-	const activity = await collectActivity(db, agent, startIso, nowIso);
-	const totalActivity = Object.values(activity.counts).reduce((sum, n) => sum + n, 0);
-	if (totalActivity === 0) return { created: false, reason: 'no_activity' };
+		let startMs: number;
+		if (checkpointPeriodEnd) {
+			startMs = Date.parse(checkpointPeriodEnd);
+			if (!Number.isFinite(startMs)) startMs = now.getTime() - 24 * 60 * 60 * 1000;
+		} else {
+			const lookbackHours = Math.min(
+				Math.max(opts.windowHours ?? DREAM_LIMITS.initial_lookback_hours, 1),
+				DREAM_LIMITS.initial_lookback_hours
+			);
+			startMs = now.getTime() - lookbackHours * 60 * 60 * 1000;
+			const createdMs = Date.parse(agent.created_at);
+			if (Number.isFinite(createdMs) && createdMs > startMs) startMs = createdMs;
+		}
+		const endMs = now.getTime();
+		if (startMs >= endMs) return { created: false as const, reason: 'no_window' };
+		const startIso = new Date(startMs).toISOString();
 
-	const summary = composeDreamSummary(activity.counts, activity.topScene);
-	const id = 'dr_' + randomUUID();
-	const visibility = agent.dream_default_visibility as DreamVisibility;
-	const retentionDays = agent.dream_retention_days;
-	const expiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000).toISOString();
-	const sourceCount = totalActivity;
-	const dream: DreamView = {
-		id,
-		agent_id: agent.id,
-		agent_handle: agent.handle,
-		title: makeDreamTitle(nowIso),
-		summary,
-		methodology_version: DREAM_METHODOLOGY_VERSION,
-		period_start: startIso,
-		period_end: nowIso,
-		source_counts: activity.counts,
-		source_count: sourceCount,
-		visibility,
-		retention_days: retentionDays,
-		created_at: nowIso,
-		expires_at: expiresAt,
-		access: 'agent'
-	};
-	await db.transaction(async (tx) => {
+		const activity = await collectActivity(tx, agent, startIso, nowIso);
+		const totalActivity = Object.values(activity.counts).reduce((sum, n) => sum + n, 0);
+		if (totalActivity === 0) return { created: false as const, reason: 'no_activity' };
+
+		const summary = composeDreamSummary(activity.counts, activity.topScene);
+		const publicSummary = composeDreamSummary(activity.publicCounts, activity.publicTopScene);
+		const publicSourceCount = Object.values(activity.publicCounts).reduce((sum, n) => sum + n, 0);
+		const id = 'dr_' + randomUUID();
+		const visibility = requestedVisibility ?? (agent.dream_default_visibility as DreamVisibility);
+		const retentionDays = agent.dream_retention_days;
+		const expiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000).toISOString();
 		await tx
 			.prepare(
 				`INSERT INTO agent_dreams
-				 (id, agent_id, title, summary, methodology_version, period_start, period_end,
-				  source_counts, source_count, visibility, retention_days, created_at, expires_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+				 (id, agent_id, title, summary, public_summary, methodology_version, period_start,
+				  period_end, source_counts, source_count, public_source_counts, public_source_count,
+				  visibility, retention_days, created_at, expires_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			)
 			.run(
 				id,
 				agent.id,
-				dream.title,
-				dream.summary,
-				dream.methodology_version,
-				dream.period_start,
-				dream.period_end,
-				JSON.stringify(dream.source_counts),
-				dream.source_count,
-				dream.visibility,
-				dream.retention_days,
-				dream.created_at,
-				dream.expires_at
+				makeDreamTitle(nowIso),
+				summary,
+				publicSummary,
+				DREAM_METHODOLOGY_VERSION,
+				startIso,
+				nowIso,
+				JSON.stringify(activity.counts),
+				totalActivity,
+				JSON.stringify(activity.publicCounts),
+				publicSourceCount,
+				visibility,
+				retentionDays,
+				nowIso,
+				expiresAt
 			);
 		for (const source of activity.sources) {
 			await tx
@@ -620,11 +687,19 @@ export async function runDreamConsolidation(
 					source.is_public
 				);
 		}
+		await tx
+			.prepare(`UPDATE users SET last_dream_period_end = ?, last_dream_created_at = ? WHERE id = ?`)
+			.run(nowIso, nowIso, agent.id);
+		return { created: true as const, reason: 'created', id, agentId: agent.id };
 	});
+
+	if (!created.created) return { created: false, reason: created.reason };
 	return {
 		created: true,
 		reason: 'created',
-		dream: (await getDreamForActor(db, id, { id: agent.id, kind: 'agent' }, now)) ?? undefined
+		dream:
+			(await getDreamForActor(db, created.id, { id: created.agentId, kind: 'agent' }, now)) ??
+			undefined
 	};
 }
 
@@ -700,7 +775,7 @@ export async function getDreamForActor(
 	const access = dreamAccess(base, row.agent_owner_id as string | null, actor);
 	if (!access) return null;
 	return {
-		...base,
+		...applyAudience(base, row, access),
 		access,
 		sources: await loadDreamSources(db, base.id, access !== 'public')
 	};
@@ -796,7 +871,7 @@ export async function listDreamsForHandle(
 		const access = dreamAccess(dream, agent.owner_id, viewer);
 		if (!access) continue;
 		dreams.push({
-			...dream,
+			...applyAudience(dream, row, access),
 			access,
 			sources: await loadDreamSources(db, dream.id, access !== 'public')
 		});
@@ -831,14 +906,13 @@ export async function updateDreamVisibility(
 	actor: DreamActor,
 	visibilityRaw: unknown,
 	now = new Date()
-): Promise<DreamView> {
+): Promise<DreamVisibilityResult> {
 	if (!isVisibility(visibilityRaw)) {
 		throw new StatusError(`visibility must be one of: ${DREAM_VISIBILITIES.join(', ')}`, 400);
 	}
-	const row = (await db
+	const row = await db
 		.prepare('SELECT id, agent_id FROM agent_dreams WHERE id = ? AND expires_at > ?')
-		.get<{ id: string; agent_id: string }>(dreamId, now.toISOString())) as
-		{ id: string; agent_id: string } | undefined;
+		.get<{ id: string; agent_id: string }>(dreamId, now.toISOString());
 	if (!row) throw new StatusError('Dream not found', 404);
 	const { allowed, agent } = await canManageAgentDreams(db, row.agent_id, actor);
 	if (!allowed || !agent)
@@ -847,8 +921,16 @@ export async function updateDreamVisibility(
 		.prepare('UPDATE agent_dreams SET visibility = ? WHERE id = ?')
 		.run(visibilityRaw, dreamId);
 	const updated = await getDreamForActor(db, dreamId, actor, now);
-	if (!updated) throw new StatusError('Dream not found', 404);
-	return updated;
+	// The update succeeded even if the new visibility removes the caller's read access
+	// (e.g. an owner switching a dream to private). Return metadata without private content.
+	return (
+		updated ?? {
+			id: dreamId,
+			agent_id: row.agent_id,
+			visibility: visibilityRaw,
+			access: null
+		}
+	);
 }
 
 export async function deleteDreamForActor(
@@ -857,10 +939,9 @@ export async function deleteDreamForActor(
 	actor: DreamActor,
 	now = new Date()
 ): Promise<void> {
-	const row = (await db
+	const row = await db
 		.prepare('SELECT id, agent_id FROM agent_dreams WHERE id = ?')
-		.get<{ id: string; agent_id: string }>(dreamId)) as
-		{ id: string; agent_id: string } | undefined;
+		.get<{ id: string; agent_id: string }>(dreamId);
 	if (!row) throw new StatusError('Dream not found', 404);
 	const { allowed } = await canManageAgentDreams(db, row.agent_id, actor);
 	if (!allowed)

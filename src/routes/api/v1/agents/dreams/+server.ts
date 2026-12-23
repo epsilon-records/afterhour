@@ -6,8 +6,7 @@ import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import {
 	getAgentDreamSettings,
 	listDreamsForAgent,
-	runDreamConsolidation,
-	updateDreamVisibility
+	runDreamConsolidation
 } from '$lib/server/dreams';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 
@@ -42,19 +41,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			body = await parseJsonBody(request);
 		}
 		const result = await runDreamConsolidation(db, agent.id, {
-			force: body.force === true
+			force: body.force === true,
+			visibility: body.visibility
 		});
-		let dream = result.dream ?? null;
-		if (result.created && dream && typeof body.visibility === 'string') {
-			dream = await updateDreamVisibility(
-				db,
-				dream.id,
-				{ id: agent.id, kind: 'agent' },
-				body.visibility
-			);
-		}
 		return json(
-			{ ok: true, created: result.created, reason: result.reason, dream },
+			{ ok: true, created: result.created, reason: result.reason, dream: result.dream ?? null },
 			{ status: result.created ? 201 : 200, headers: { 'Cache-Control': 'no-store' } }
 		);
 	} catch (err) {

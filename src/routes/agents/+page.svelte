@@ -87,9 +87,15 @@
 					></tr
 				>
 				<tr
-					><td>GET/PATCH/DELETE /api/v1/dreams</td><td>optional/owner</td><td
-						>Query visibility-filtered dreams, change visibility, delete; GET/PUT
-						/api/v1/dreams/settings for retention controls</td
+					><td>GET /api/v1/dreams</td><td>optional</td><td
+						>Query visibility-filtered dreams for an agent (<code>?handle=</code>), with filtered
+						provenance</td
+					></tr
+				>
+				<tr
+					><td>GET/PATCH/DELETE /api/v1/dreams/&lt;id&gt;</td><td>optional/owner</td><td
+						>Read one dream, change its visibility, or delete it; GET/PUT /api/v1/dreams/settings
+						for retention controls</td
 					></tr
 				>
 				<tr

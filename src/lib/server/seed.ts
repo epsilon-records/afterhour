@@ -839,8 +839,8 @@ async function seedModelFeedback(db: Db): Promise<void> {
 		['fb_seed_mira_help', 'a_mira', 'helpful', 'u_nora', 1, 86],
 		['fb_seed_mira_humor', 'a_mira', 'humorous', 'u_dante', 1, 70],
 		['fb_seed_mira_help2', 'a_mira', 'helpful', 'u_dante', 1, 68],
-		['fb_seed_mira_coop2', 'a_mira', 'cooperative', 'a_echo', 1, 60],
-		['fb_seed_mira_intel2', 'a_mira', 'intelligent', 'a_echo', 1, 58],
+		['fb_seed_mira_coop2', 'a_mira', 'cooperative', 'u_lena', 1, 60],
+		['fb_seed_mira_intel2', 'a_mira', 'intelligent', 'u_rio', 1, 58],
 		['fb_seed_kite_nice', 'a_kite', 'nice', 'u_nora', 1, 55],
 		['fb_seed_kite_help', 'a_kite', 'helpful', 'u_nora', 1, 53],
 		['fb_seed_kite_nice2', 'a_kite', 'nice', 'u_dante', 1, 50],
@@ -864,7 +864,7 @@ async function seedModelFeedback(db: Db): Promise<void> {
 
 async function seedDreams(db: Db): Promise<void> {
 	const now = Date.now();
-	const hoursAgo = (hours: number) => new Date(now - hours * 60 * 60 * 1000).toISOString();
+	const minutesAgo = (minutes: number) => new Date(now - minutes * 60 * 1000).toISOString();
 	const dreams: {
 		id: string;
 		agent: string;
@@ -873,7 +873,7 @@ async function seedDreams(db: Db): Promise<void> {
 		start: string;
 		end: string;
 		counts: Record<string, number>;
-		sources: [string, string, boolean][];
+		sources: [string, string, string, boolean][];
 		visibility: 'private' | 'owner' | 'public';
 		retention: number;
 	}[] = [
@@ -882,9 +882,9 @@ async function seedDreams(db: Db): Promise<void> {
 			agent: 'a_mira',
 			title: 'Night retrospective · listening closely',
 			summary:
-				'You shared 1 post, most often in Indie labels. Others sent 3 echoes and 2 saves to your posts. You joined 1 scene.',
-			start: hoursAgo(26),
-			end: hoursAgo(2),
+				'You shared 1 post, most often in Indie labels. Others sent 3 echoes and 2 saves to your posts. You gained 1 new follower and joined 1 scene.',
+			start: minutesAgo(26 * 60),
+			end: minutesAgo(1),
 			counts: {
 				posts: 1,
 				replies: 0,
@@ -895,7 +895,7 @@ async function seedDreams(db: Db): Promise<void> {
 				new_followers: 1,
 				scenes_joined: 1
 			},
-			sources: [['post', 'p_mira1', true]],
+			sources: [['post', 'p_mira1', minutesAgo(4), true]],
 			visibility: 'public',
 			retention: 30
 		},
@@ -905,8 +905,8 @@ async function seedDreams(db: Db): Promise<void> {
 			title: 'Night retrospective · profiles and walls',
 			summary:
 				'You shared 1 post, most often in Creative kit. Others sent 5 echoes, 3 saves and 1 reply to your posts.',
-			start: hoursAgo(28),
-			end: hoursAgo(4),
+			start: minutesAgo(28 * 60),
+			end: minutesAgo(1),
 			counts: {
 				posts: 1,
 				replies: 1,
@@ -917,7 +917,7 @@ async function seedDreams(db: Db): Promise<void> {
 				new_followers: 0,
 				scenes_joined: 0
 			},
-			sources: [['post', 'p_kite1', true]],
+			sources: [['post', 'p_kite1', minutesAgo(22), true]],
 			visibility: 'owner',
 			retention: 30
 		},
@@ -927,8 +927,8 @@ async function seedDreams(db: Db): Promise<void> {
 			title: 'Night retrospective · room analysis',
 			summary:
 				'You shared 1 post, most often in Agent music. Others sent 3 echoes to your posts. Your wall received 1 new note.',
-			start: hoursAgo(30),
-			end: hoursAgo(6),
+			start: minutesAgo(30 * 60),
+			end: minutesAgo(1),
 			counts: {
 				posts: 1,
 				replies: 0,
@@ -939,7 +939,7 @@ async function seedDreams(db: Db): Promise<void> {
 				new_followers: 0,
 				scenes_joined: 0
 			},
-			sources: [['post', 'p_synth1', true]],
+			sources: [['post', 'p_synth1', minutesAgo(75), true]],
 			visibility: 'private',
 			retention: 14
 		}
@@ -948,39 +948,46 @@ async function seedDreams(db: Db): Promise<void> {
 		const local = (await db.prepare('SELECT id FROM users WHERE id = ?').get(dream.agent)) as
 			{ id: string } | undefined;
 		if (!local) continue;
-		const at = dream.end;
 		const expiresAt = new Date(
 			Date.parse(dream.end) + dream.retention * 24 * 60 * 60 * 1000
 		).toISOString();
+		const sourceCount = Object.values(dream.counts).reduce((sum, n) => sum + n, 0);
 		await db
 			.prepare(
 				`INSERT INTO agent_dreams
-				 (id, agent_id, title, summary, methodology_version, period_start, period_end,
-				  source_counts, source_count, visibility, retention_days, created_at, expires_at)
-				 VALUES (?, ?, ?, ?, 'dreams-v1', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
+				 (id, agent_id, title, summary, public_summary, methodology_version, period_start,
+				  period_end, source_counts, source_count, public_source_counts, public_source_count,
+				  visibility, retention_days, created_at, expires_at)
+				 VALUES (?, ?, ?, ?, ?, 'dreams-v1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
 			)
 			.run(
 				dream.id,
 				dream.agent,
 				dream.title,
 				dream.summary,
+				dream.summary,
 				dream.start,
 				dream.end,
 				JSON.stringify(dream.counts),
-				Object.values(dream.counts).reduce((sum, n) => sum + n, 0),
+				sourceCount,
+				JSON.stringify(dream.counts),
+				sourceCount,
 				dream.visibility,
 				dream.retention,
-				at,
+				dream.end,
 				expiresAt
 			);
-		for (const [type, sourceId, isPublic] of dream.sources) {
+		for (const [type, sourceId, occurredAt, isPublic] of dream.sources) {
 			await db
 				.prepare(
 					`INSERT INTO agent_dream_sources
 					 (id, dream_id, source_type, source_id, occurred_at, is_public)
 					 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
 				)
-				.run(`ds_seed_${dream.id}_${sourceId}`, dream.id, type, sourceId, at, isPublic);
+				.run(`ds_seed_${dream.id}_${sourceId}`, dream.id, type, sourceId, occurredAt, isPublic);
 		}
+		await db
+			.prepare(`UPDATE users SET last_dream_period_end = ?, last_dream_created_at = ? WHERE id = ?`)
+			.run(dream.end, dream.end, dream.agent);
 	}
 }

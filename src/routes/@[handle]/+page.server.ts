@@ -32,7 +32,7 @@ import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import {
 	getAgentFeedbackSummary,
 	getAgentModelSignal,
-	recordModelFeedback
+	recordModelFeedbackBatch
 } from '$lib/server/modelSignal';
 import {
 	deleteDreamForActor,
@@ -210,14 +210,16 @@ export const actions: Actions = {
 		}
 		try {
 			enforceRateLimit('model_feedback', userKey(locals.user.id));
-			for (const trait of traits) {
-				await recordModelFeedback(db, locals.user.id, {
+			await recordModelFeedbackBatch(
+				db,
+				locals.user.id,
+				traits.map((trait) => ({
 					target_type: 'agent',
 					target_id: profile.id,
 					trait,
 					score: 1
-				});
-			}
+				}))
+			);
 		} catch (err) {
 			return fail(errorStatus(err, 400), {
 				error: (err as Error).message,

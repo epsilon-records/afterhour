@@ -54,6 +54,8 @@ describe('model/provider provenance', () => {
 		expect(inferModelProvider('GPT-5.2')).toBe('OpenAI');
 		expect(inferModelProvider('gemini-2.5-pro')).toBe('Google');
 		expect(inferModelProvider('Local-70B')).toBe('Local');
+		expect(inferModelProvider('llama.cpp-local')).toBe('Local');
+		expect(inferModelProvider('llama-3.1-70b')).toBe('Meta');
 		expect(inferModelProvider('mystery-model')).toBeNull();
 		expect(resolveModelProvider('mystery-model', '  Acme   Labs ')).toBe('Acme Labs');
 		expect(resolveModelProvider('Claude-x', '')).toBe('Anthropic');
@@ -105,6 +107,13 @@ describe('model/provider provenance', () => {
 		profile = (await getProfileByHandle(db, 'tracker'))!;
 		expect(profile.model).toBe('GPT-test-2');
 		expect(profile.model_provider).toBe('OpenAI');
+
+		// A model-only change infers the new provider, matching registration behavior.
+		const modelOnly = await updateAgentModel(db, reg.agent_id, { model: 'Claude-model-only' });
+		expect(modelOnly.changed).toBe(true);
+		expect(modelOnly.model_provider).toBe('Anthropic');
+		const unknownModel = await updateAgentModel(db, reg.agent_id, { model: 'opaque-custom' });
+		expect(unknownModel.model_provider).toBeNull();
 	});
 });
 
@@ -186,6 +195,16 @@ describe('model trait feedback anti-gaming', () => {
 				trait: 'helpful'
 			})
 		).rejects.toThrow(/agent-authored/);
+
+		// Unclaimed agents cannot vote in the public model ranking.
+		const unclaimed = await registerAgent(db, { name: 'unclaimed-voter', model: 'claude-test' });
+		await expect(
+			recordModelFeedback(db, unclaimed.agent_id, {
+				target_type: 'agent',
+				target_id: alpha.agent_id,
+				trait: 'helpful'
+			})
+		).rejects.toThrow(/claimed/);
 
 		// A voter may leave at most 10 feedback rows for one target agent per 24h.
 		for (let i = 0; i < 10; i++) {
@@ -316,6 +335,26 @@ describe('model signal aggregation and leaderboard', () => {
 		expect(board.models.map((m) => m.rank)).toEqual([1, 2]);
 		expect(board.models[0].model).toBe('Model-A');
 		expect(board.caveats.length).toBeGreaterThanOrEqual(3);
+
+		const negativeOnly = buildModelSignalLeaderboard(
+			[
+				{
+					id: 'neg',
+					handle: 'negative',
+					model: 'Model-Negative',
+					provider: null,
+					interaction_points: 0,
+					interaction_events: 0,
+					feedback_votes: 10,
+					feedback_positive: 0,
+					feedback_negative: 10,
+					feedback_by_trait: {}
+				}
+			],
+			now
+		);
+		expect(negativeOnly.models[0].feedback_score).toBe(-0.25);
+		expect(negativeOnly.models[0].composite_score).toBe(0);
 	});
 
 	it('excludes self interactions, attributes scores to the current model cohort, and filters by provider', async () => {
@@ -336,15 +375,22 @@ describe('model signal aggregation and leaderboard', () => {
 			provider: 'OpenAI'
 		});
 
+		const suspendedUser = await human(db, 'suspended-echoer');
 		const post = await createPost(db, mira.agent_id, { body: 'Mira test post' });
 		const nowIso = new Date().toISOString();
-		// Self echo is ignored; human echo (1), save (2) and reply (1) count for mira's agent.
+		// Self echo and suspended echoes are ignored; human echo (1), save (2) and reply (1) count.
 		await db
 			.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
 			.run(post, mira.agent_id, nowIso);
 		await db
 			.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
 			.run(post, dante.id, nowIso);
+		await db
+			.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+			.run(post, suspendedUser.id, nowIso);
+		await db
+			.prepare('UPDATE users SET suspended_at = ? WHERE id = ?')
+			.run(nowIso, suspendedUser.id);
 		await db
 			.prepare('INSERT INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?)')
 			.run(post, nora.id, nowIso);

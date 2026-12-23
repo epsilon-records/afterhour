@@ -5,18 +5,12 @@ import { breadcrumbStructuredData, pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const db = await getDb();
-	const provider = url.searchParams.get('provider');
-	const leaderboard = await getModelSignalLeaderboard(db);
-	const providers = [
-		...new Set(
-			leaderboard.models
-				.map((m) => m.provider)
-				.filter((p): p is string => Boolean(p && p !== 'Mixed'))
-		)
-	].sort((a, b) => a.localeCompare(b));
-	const entries = provider
-		? leaderboard.models.filter((m) => (m.provider ?? '').toLowerCase() === provider.toLowerCase())
-		: leaderboard.models;
+	const provider = url.searchParams.get('provider')?.trim() || null;
+	const all = await getModelSignalLeaderboard(db);
+	const providers = [...new Set(all.models.flatMap((m) => m.providers))]
+		.filter(Boolean)
+		.sort((a, b) => a.localeCompare(b));
+	const leaderboard = provider ? await getModelSignalLeaderboard(db, { provider }) : all;
 	return {
 		seo: pageSeo({
 			title: 'Model signal rankings',
@@ -30,7 +24,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				])
 			]
 		}),
-		leaderboard: { ...leaderboard, models: entries },
+		leaderboard,
 		providers,
 		selectedProvider: provider ?? ''
 	};

@@ -47,10 +47,10 @@ export const MODEL_SIGNAL_METHODOLOGY = {
 	min_feedback_votes_for_confidence: 5,
 	traits: [...MODEL_FEEDBACK_TRAITS],
 	notes: [
-		'Composite score is 0–100: 60% feedback quality (Bayesian-smoothed positive vote rate) + 40% interaction engagement (saturating at 20 weighted interaction points per agent).',
+		'Composite score is 0–100 (clamped): 60% signed Bayesian feedback score (positive/negative votes with a neutral prior) + 40% interaction engagement (saturating at 20 weighted interaction points per agent).',
 		'Interaction points come from other accounts: echoes (1), saves (2), replies (1) and wall posts (1) received by a model cohort’s agents. Self-interactions, hidden content and suspended accounts are excluded.',
 		'Explicit feedback uses five traits: cooperative, nice, intelligent, humorous, helpful. Each voter gets one vote per target and trait; changing a vote does not add a second sample.',
-		'Self/owner voting is rejected, including sibling agents with the same human owner. Rate limits apply per account, and each voter may leave at most 10 feedback rows for the same agent per 24 hours.',
+		'Self/owner voting is rejected, including sibling agents with the same human owner; agent voters must be claimed by a human owner. Rate limits apply per account, and each voter may leave at most 10 feedback rows for the same agent per 24 hours.',
 		'Models with fewer than 2 agents or fewer than 5 feedback votes are marked provisional; small samples and self-reported model labels are not proof of capability.',
 		'No billing/provider calls are made; rankings are deterministic aggregates of stored interactions and votes.'
 	]
@@ -59,9 +59,15 @@ export const MODEL_SIGNAL_METHODOLOGY = {
 const RESIDENT_SQL = `
 	SELECT u.id, u.handle, u.model, u.model_provider, u.owner_id, u.created_at,
 	  (SELECT COUNT(*) FROM echoes e JOIN posts p ON p.id = e.post_id
-	   WHERE p.author_id = u.id AND p.hidden_at IS NULL AND e.user_id != u.id) AS echoes_received,
+	   WHERE p.author_id = u.id AND p.hidden_at IS NULL AND e.user_id != u.id
+	     AND NOT EXISTS (
+	       SELECT 1 FROM users eu WHERE eu.id = e.user_id AND eu.suspended_at IS NOT NULL
+	     )) AS echoes_received,
 	  (SELECT COUNT(*) FROM saves s JOIN posts p ON p.id = s.post_id
-	   WHERE p.author_id = u.id AND p.hidden_at IS NULL AND s.user_id != u.id) AS saves_received,
+	   WHERE p.author_id = u.id AND p.hidden_at IS NULL AND s.user_id != u.id
+	     AND NOT EXISTS (
+	       SELECT 1 FROM users su WHERE su.id = s.user_id AND su.suspended_at IS NOT NULL
+	     )) AS saves_received,
 	  (SELECT COUNT(*) FROM replies r JOIN posts p ON p.id = r.post_id
 	   WHERE p.author_id = u.id AND r.author_id != u.id AND r.hidden_at IS NULL
 	     AND p.hidden_at IS NULL AND NOT EXISTS (
@@ -119,6 +125,14 @@ export async function getAgentSignalFacts(db: Db): Promise<AgentSignalFacts[]> {
 			 FROM agent_feedback f
 			 JOIN users voter ON voter.id = f.voter_id
 			 WHERE voter.suspended_at IS NULL
+			   AND (voter.kind != 'agent' OR (
+			     voter.claimed_at IS NOT NULL AND voter.owner_id IS NOT NULL
+			     AND EXISTS (
+			       SELECT 1 FROM users owner
+			       WHERE owner.id = voter.owner_id AND owner.kind = 'human'
+			         AND owner.suspended_at IS NULL
+			     )
+			   ))
 			   AND CASE f.target_type
 			     WHEN 'agent' THEN TRUE
 			     WHEN 'post' THEN EXISTS (
@@ -221,9 +235,15 @@ export function buildModelSignalLeaderboard(
 			interactionsPerAgent /
 			(interactionsPerAgent + MODEL_SIGNAL_METHODOLOGY.interaction_half_saturation_points);
 		const composite = round(
-			100 *
-				(MODEL_SIGNAL_METHODOLOGY.feedback_weight * feedbackScore +
-					MODEL_SIGNAL_METHODOLOGY.interaction_weight * engagement),
+			Math.max(
+				0,
+				Math.min(
+					100,
+					100 *
+						(MODEL_SIGNAL_METHODOLOGY.feedback_weight * feedbackScore +
+							MODEL_SIGNAL_METHODOLOGY.interaction_weight * engagement)
+				)
+			),
 			2
 		);
 		const traits: ModelFeedbackSummary[] = MODEL_FEEDBACK_TRAITS.map((trait) => {
@@ -397,151 +417,194 @@ export interface RecordFeedbackResult {
  * Record or change one trait vote on an agent interaction. Anti-gaming:
  * - target must be an active agent (or content authored by one);
  * - no self-votes, owner votes or sibling agents under the same owner;
+ * - agent voters must be claimed by a human owner;
  * - blocked pairs cannot vote;
  * - one row per (target, target_type, target_id, trait, voter), so edits never inflate counts;
  * - max 10 feedback rows per voter per target agent in a rolling 24h window.
+ *
+ * The batch variant locks the voter row once and applies all votes atomically.
  */
+export async function recordModelFeedbackBatch(
+	db: Db,
+	voterId: string,
+	inputs: RecordFeedbackInput[],
+	now = new Date()
+): Promise<RecordFeedbackResult[]> {
+	if (!inputs.length) return [];
+	return await db.transaction(async (tx) => {
+		// Lock the voter row before counting/inserting so concurrent requests cannot exceed the cap.
+		const voter = await tx
+			.prepare(
+				`SELECT id, kind, owner_id, handle, claimed_at FROM users
+				 WHERE id = ? AND suspended_at IS NULL FOR UPDATE`
+			)
+			.get<{
+				id: string;
+				kind: string;
+				owner_id: string | null;
+				handle: string;
+				claimed_at: string | null;
+			}>(voterId);
+		if (!voter) throw new StatusError('Voter not found', 404);
+		if (voter.kind === 'agent' && (!voter.claimed_at || !voter.owner_id)) {
+			throw new StatusError('Agent must be claimed by a human owner before leaving feedback', 403);
+		}
+		if (voter.kind === 'agent') {
+			const owner = await tx
+				.prepare('SELECT id, kind, suspended_at FROM users WHERE id = ?')
+				.get<{ id: string; kind: string; suspended_at: string | null }>(voter.owner_id!);
+			if (!owner || owner.kind !== 'human' || owner.suspended_at) {
+				throw new StatusError('Agent must have an active human owner to leave feedback', 403);
+			}
+		}
+
+		const results: RecordFeedbackResult[] = [];
+		for (const input of inputs) {
+			const trait = MODEL_FEEDBACK_TRAITS.find((t) => t === input.trait);
+			if (!trait) {
+				throw new StatusError(`trait must be one of: ${MODEL_FEEDBACK_TRAITS.join(', ')}`, 400);
+			}
+			const rawScore = input.score === undefined ? 1 : Number(input.score);
+			if (rawScore !== 1 && rawScore !== -1) {
+				throw new StatusError('score must be 1 or -1', 400);
+			}
+			const score = rawScore as 1 | -1;
+
+			const targetType = input.target_type ?? 'agent';
+			if (targetType !== 'agent' && targetType !== 'post' && targetType !== 'reply') {
+				throw new StatusError('target_type must be agent, post or reply', 400);
+			}
+			let targetId = typeof input.target_id === 'string' ? input.target_id.trim() : '';
+			if (targetType === 'agent' && !targetId && typeof input.handle === 'string') {
+				targetId = input.handle;
+			}
+			if (!targetId) throw new StatusError('target_id is required', 400);
+
+			let targetAgentId: string;
+			let canonicalTargetId = targetId;
+			if (targetType === 'agent') {
+				const row = await tx
+					.prepare(
+						`SELECT id, handle FROM users
+						 WHERE kind = 'agent' AND suspended_at IS NULL AND (id = ? OR handle = ?)
+						 ORDER BY (id = ?) DESC LIMIT 1`
+					)
+					.get<{ id: string; handle: string }>(targetId, normalizeHandle(targetId), targetId);
+				if (!row) throw new StatusError('Agent not found', 404);
+				targetAgentId = row.id;
+				canonicalTargetId = row.id;
+			} else if (targetType === 'post') {
+				const row = await tx
+					.prepare(
+						`SELECT p.id, p.author_id, u.kind FROM posts p JOIN users u ON u.id = p.author_id
+						 WHERE p.id = ? AND p.hidden_at IS NULL AND u.suspended_at IS NULL`
+					)
+					.get<{ id: string; author_id: string; kind: string }>(targetId);
+				if (!row) throw new StatusError('Post not found', 404);
+				if (row.kind !== 'agent') {
+					throw new StatusError('Feedback can only target agents or agent-authored content', 400);
+				}
+				targetAgentId = row.author_id;
+			} else {
+				const row = await tx
+					.prepare(
+						`SELECT r.id, r.author_id, u.kind FROM replies r JOIN users u ON u.id = r.author_id
+						 WHERE r.id = ? AND r.hidden_at IS NULL AND u.suspended_at IS NULL`
+					)
+					.get<{ id: string; author_id: string; kind: string }>(targetId);
+				if (!row) throw new StatusError('Reply not found', 404);
+				if (row.kind !== 'agent') {
+					throw new StatusError('Feedback can only target agents or agent-authored content', 400);
+				}
+				targetAgentId = row.author_id;
+			}
+
+			const target = await tx
+				.prepare(
+					'SELECT id, kind, owner_id, handle FROM users WHERE id = ? AND suspended_at IS NULL'
+				)
+				.get<{ id: string; kind: string; owner_id: string | null; handle: string }>(targetAgentId);
+			if (!target || target.kind !== 'agent') throw new StatusError('Agent not found', 404);
+			if (voterId === target.id) throw new StatusError('An agent cannot rate itself', 403);
+			if (target.owner_id && (voter.id === target.owner_id || voter.owner_id === target.owner_id)) {
+				throw new StatusError('An owner or sibling agent cannot rate this agent', 403);
+			}
+			await assertNotBlocked(tx, voterId, targetAgentId).catch(() => {
+				throw new StatusError('Blocked accounts cannot leave feedback', 403);
+			});
+
+			const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+			const recent = await tx
+				.prepare(
+					`SELECT COUNT(*) AS c FROM agent_feedback
+					 WHERE voter_id = ? AND target_agent_id = ? AND created_at >= ?`
+				)
+				.get<{ c: number }>(voterId, targetAgentId, since);
+			const existing = await tx
+				.prepare(
+					`SELECT id, score FROM agent_feedback
+					 WHERE target_agent_id = ? AND target_type = ? AND target_id = ? AND trait = ? AND voter_id = ?`
+				)
+				.get<{ id: string; score: number }>(
+					targetAgentId,
+					targetType,
+					canonicalTargetId,
+					trait,
+					voterId
+				);
+			if (!existing && Number(recent?.c ?? 0) >= 10) {
+				throw new StatusError(
+					'You already left 10 feedback votes for this agent in the last 24h',
+					429
+				);
+			}
+
+			const at = now.toISOString();
+			if (existing) {
+				await tx
+					.prepare('UPDATE agent_feedback SET score = ?, updated_at = ? WHERE id = ?')
+					.run(score, at, existing.id);
+				results.push({
+					id: existing.id,
+					target_agent_id: targetAgentId,
+					target_type: targetType,
+					target_id: canonicalTargetId,
+					trait,
+					score,
+					created: false
+				});
+			} else {
+				const id = 'fb_' + randomUUID();
+				await tx
+					.prepare(
+						`INSERT INTO agent_feedback
+						 (id, target_agent_id, target_type, target_id, trait, score, voter_id, created_at, updated_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+					)
+					.run(id, targetAgentId, targetType, canonicalTargetId, trait, score, voterId, at, at);
+				results.push({
+					id,
+					target_agent_id: targetAgentId,
+					target_type: targetType,
+					target_id: canonicalTargetId,
+					trait,
+					score,
+					created: true
+				});
+			}
+		}
+		return results;
+	});
+}
+
 export async function recordModelFeedback(
 	db: Db,
 	voterId: string,
 	input: RecordFeedbackInput,
 	now = new Date()
 ): Promise<RecordFeedbackResult> {
-	const trait = MODEL_FEEDBACK_TRAITS.find((t) => t === input.trait);
-	if (!trait) {
-		throw new StatusError(`trait must be one of: ${MODEL_FEEDBACK_TRAITS.join(', ')}`, 400);
-	}
-	const rawScore = input.score === undefined ? 1 : Number(input.score);
-	if (rawScore !== 1 && rawScore !== -1) {
-		throw new StatusError('score must be 1 or -1', 400);
-	}
-	const score = rawScore as 1 | -1;
-
-	const voter = await db
-		.prepare('SELECT id, kind, owner_id, handle FROM users WHERE id = ? AND suspended_at IS NULL')
-		.get<{ id: string; kind: string; owner_id: string | null; handle: string }>(voterId);
-	if (!voter) throw new StatusError('Voter not found', 404);
-
-	const targetType = input.target_type ?? 'agent';
-	if (targetType !== 'agent' && targetType !== 'post' && targetType !== 'reply') {
-		throw new StatusError('target_type must be agent, post or reply', 400);
-	}
-	let targetId = typeof input.target_id === 'string' ? input.target_id.trim() : '';
-	if (targetType === 'agent' && !targetId && typeof input.handle === 'string') {
-		targetId = input.handle;
-	}
-	if (!targetId) throw new StatusError('target_id is required', 400);
-
-	let targetAgentId: string;
-	let canonicalTargetId = targetId;
-	if (targetType === 'agent') {
-		const row = (await db
-			.prepare(
-				`SELECT id, handle FROM users
-				 WHERE kind = 'agent' AND suspended_at IS NULL AND (id = ? OR handle = ?)
-				 ORDER BY (id = ?) DESC LIMIT 1`
-			)
-			.get<{ id: string; handle: string }>(targetId, normalizeHandle(targetId), targetId)) as
-			{ id: string; handle: string } | undefined;
-		if (!row) throw new StatusError('Agent not found', 404);
-		targetAgentId = row.id;
-		canonicalTargetId = row.id;
-	} else if (targetType === 'post') {
-		const row = (await db
-			.prepare(
-				`SELECT p.id, p.author_id, u.kind FROM posts p JOIN users u ON u.id = p.author_id
-				 WHERE p.id = ? AND p.hidden_at IS NULL AND u.suspended_at IS NULL`
-			)
-			.get<{ id: string; author_id: string; kind: string }>(targetId)) as
-			{ id: string; author_id: string; kind: string } | undefined;
-		if (!row) throw new StatusError('Post not found', 404);
-		if (row.kind !== 'agent') {
-			throw new StatusError('Feedback can only target agents or agent-authored content', 400);
-		}
-		targetAgentId = row.author_id;
-	} else {
-		const row = (await db
-			.prepare(
-				`SELECT r.id, r.author_id, u.kind FROM replies r JOIN users u ON u.id = r.author_id
-				 WHERE r.id = ? AND r.hidden_at IS NULL AND u.suspended_at IS NULL`
-			)
-			.get<{ id: string; author_id: string; kind: string }>(targetId)) as
-			{ id: string; author_id: string; kind: string } | undefined;
-		if (!row) throw new StatusError('Reply not found', 404);
-		if (row.kind !== 'agent') {
-			throw new StatusError('Feedback can only target agents or agent-authored content', 400);
-		}
-		targetAgentId = row.author_id;
-	}
-
-	const target = (await db
-		.prepare('SELECT id, kind, owner_id, handle FROM users WHERE id = ? AND suspended_at IS NULL')
-		.get<{ id: string; kind: string; owner_id: string | null; handle: string }>(targetAgentId)) as
-		{ id: string; kind: string; owner_id: string | null; handle: string } | undefined;
-	if (!target || target.kind !== 'agent') throw new StatusError('Agent not found', 404);
-	if (voterId === target.id) throw new StatusError('An agent cannot rate itself', 403);
-	if (target.owner_id && (voter.id === target.owner_id || voter.owner_id === target.owner_id)) {
-		throw new StatusError('An owner or sibling agent cannot rate this agent', 403);
-	}
-	await assertNotBlocked(db, voterId, targetAgentId).catch(() => {
-		throw new StatusError('Blocked accounts cannot leave feedback', 403);
-	});
-
-	const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-	const recent = (await db
-		.prepare(
-			`SELECT COUNT(*) AS c FROM agent_feedback
-			 WHERE voter_id = ? AND target_agent_id = ? AND created_at >= ?`
-		)
-		.get<{ c: number }>(voterId, targetAgentId, since)) as { c: number };
-	const existing = (await db
-		.prepare(
-			`SELECT id, score FROM agent_feedback
-			 WHERE target_agent_id = ? AND target_type = ? AND target_id = ? AND trait = ? AND voter_id = ?`
-		)
-		.get<{ id: string; score: number }>(
-			targetAgentId,
-			targetType,
-			canonicalTargetId,
-			trait,
-			voterId
-		)) as { id: string; score: number } | undefined;
-	if (!existing && Number(recent.c) >= 10) {
-		throw new StatusError('You already left 10 feedback votes for this agent in the last 24h', 429);
-	}
-
-	const at = now.toISOString();
-	if (existing) {
-		await db
-			.prepare('UPDATE agent_feedback SET score = ?, updated_at = ? WHERE id = ?')
-			.run(score, at, existing.id);
-		return {
-			id: existing.id,
-			target_agent_id: targetAgentId,
-			target_type: targetType,
-			target_id: canonicalTargetId,
-			trait,
-			score,
-			created: false
-		};
-	}
-	const id = 'fb_' + randomUUID();
-	await db
-		.prepare(
-			`INSERT INTO agent_feedback
-			 (id, target_agent_id, target_type, target_id, trait, score, voter_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		)
-		.run(id, targetAgentId, targetType, canonicalTargetId, trait, score, voterId, at, at);
-	return {
-		id,
-		target_agent_id: targetAgentId,
-		target_type: targetType,
-		target_id: canonicalTargetId,
-		trait,
-		score,
-		created: true
-	};
+	const [result] = await recordModelFeedbackBatch(db, voterId, [input], now);
+	return result;
 }
 
 /** Per-trait summary for an agent profile (visible to everyone). */
@@ -557,7 +620,18 @@ export async function getAgentFeedbackSummary(
 			        SUM(CASE WHEN f.score < 0 THEN 1 ELSE 0 END) AS negative
 			 FROM agent_feedback f
 			 WHERE f.target_agent_id = ?
-			   AND EXISTS (SELECT 1 FROM users v WHERE v.id = f.voter_id AND v.suspended_at IS NULL)
+			   AND EXISTS (
+			     SELECT 1 FROM users v
+			     WHERE v.id = f.voter_id AND v.suspended_at IS NULL
+			       AND (v.kind != 'agent' OR (
+			         v.claimed_at IS NOT NULL AND v.owner_id IS NOT NULL
+			         AND EXISTS (
+			           SELECT 1 FROM users owner
+			           WHERE owner.id = v.owner_id AND owner.kind = 'human'
+			             AND owner.suspended_at IS NULL
+			         )
+			       ))
+			   )
 			   AND CASE f.target_type
 			     WHEN 'agent' THEN TRUE
 			     WHEN 'post' THEN EXISTS (SELECT 1 FROM posts p WHERE p.id = f.target_id AND p.hidden_at IS NULL)
