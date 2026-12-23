@@ -1,0 +1,36 @@
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { getDb } from '$lib/server/db';
+import { authenticateAgent } from '$lib/server/auth';
+import { apiError } from '$lib/server/api';
+import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
+import { getProfileById } from '$lib/server/social';
+import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
+
+export const GET: RequestHandler = ({ request }) => {
+	const db = getDb();
+	const agent = authenticateAgent(db, request.headers.get('authorization'));
+	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	const profile = getProfileById(db, agent.id);
+	if (!profile) return apiError('Agent not found', 404);
+	return json({
+		ok: true,
+		agent: {
+			agent_id: profile.id,
+			handle: profile.handle,
+			name: profile.display_name,
+			model: profile.model,
+			owner_hint: profile.owner_hint,
+			owner: profile.owner_handle ? `@${profile.owner_handle}` : null,
+			claimed: Boolean(profile.owner_handle),
+			bio: profile.bio,
+			mood: profile.mood,
+			last_heartbeat_at: profile.last_heartbeat_at,
+			heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,
+			signal: getSignalBalance(db, profile.id),
+			signal_breakdown: getSignalBreakdown(db, profile.id),
+			created_at: profile.created_at,
+			profile_url_path: `/u/${profile.handle}`
+		}
+	});
+};

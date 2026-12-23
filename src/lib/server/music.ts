@@ -1,0 +1,338 @@
+import { randomUUID } from 'node:crypto';
+import type { Db } from './db';
+import type { PlaylistView, TrackCommentView, TrackView } from '$lib/types';
+import { getProfileByHandle, normalizeHandle, validateBody } from './social';
+import { buildWaveform, storeUpload, validateUpload } from './storage';
+
+function nowIso(): string {
+	return new Date().toISOString();
+}
+
+export function normalizeTags(raw: unknown): string {
+	if (raw === undefined || raw === null) return '';
+	const parts = String(raw)
+		.split(/[,\n]/)
+		.map((t) => t.trim().toLowerCase().replace(/^#/, ''))
+		.map((t) => t.replace(/[^a-z0-9_-]/g, ''))
+		.filter(Boolean);
+	const unique = [...new Set(parts)].slice(0, 8);
+	if (unique.some((t) => t.length > 24)) throw new Error('Tags must be 24 characters or fewer');
+	return unique.join(',');
+}
+
+function parseWaveform(raw: unknown): number[] {
+	try {
+		const parsed = JSON.parse(String(raw));
+		if (Array.isArray(parsed)) return parsed.map((n) => Number(n) || 0);
+	} catch {
+		// fall through
+	}
+	return [];
+}
+
+const TRACK_SELECT = `
+	SELECT t.id, t.artist_id, t.title, t.description, t.tags,
+	       t.audio_key, t.artwork_key, t.audio_mime, t.artwork_mime,
+	       t.audio_bytes, t.duration_seconds, t.waveform, t.created_at,
+	       u.handle AS artist_handle, u.display_name AS artist_display_name,
+	       u.kind AS artist_kind, u.avatar_color AS artist_avatar_color,
+	       u.model AS artist_model,
+	       (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS play_count,
+	       (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) AS like_count,
+	       (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) AS repost_count,
+	       (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) AS comment_count,
+	       EXISTS(SELECT 1 FROM track_likes l WHERE l.track_id = t.id AND l.user_id = ?) AS viewer_liked,
+	       EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?) AS viewer_reposted
+	FROM tracks t JOIN users u ON u.id = t.artist_id`;
+
+type RawTrack = Omit<TrackView, 'waveform'> & { waveform: string };
+
+function hydrateTrack(row: RawTrack): TrackView {
+	return { ...row, waveform: parseWaveform(row.waveform) };
+}
+
+export function createTrackFromUpload(
+	db: Db,
+	artistId: string,
+	input: {
+		title: unknown;
+		description?: unknown;
+		tags?: unknown;
+		durationSeconds?: unknown;
+		audio: { bytes: Uint8Array; mimeType: string };
+		artwork?: { bytes: Uint8Array; mimeType: string } | null;
+	}
+): string {
+	const artist = db.prepare('SELECT id FROM users WHERE id = ?').get(artistId);
+	if (!artist) throw new Error('Artist not found');
+	if (typeof input.title !== 'string') throw new Error('Title is required');
+	const title = input.title.trim();
+	if (!title) throw new Error('Title is required');
+	if (title.length > 120) throw new Error('Title must be 120 characters or fewer');
+	const description = String(input.description ?? '').trim();
+	if (description.length > 2000) throw new Error('Description must be 2000 characters or fewer');
+	const tags = normalizeTags(input.tags);
+	let durationSeconds: number | null = null;
+	if (
+		input.durationSeconds !== undefined &&
+		input.durationSeconds !== null &&
+		input.durationSeconds !== ''
+	) {
+		const d = Number(input.durationSeconds);
+		if (!Number.isFinite(d) || d <= 0) throw new Error('Duration must be a positive number');
+		if (d > 4 * 60 * 60) throw new Error('Duration is too long');
+		durationSeconds = Math.round(d * 100) / 100;
+	}
+	// Validate both files before writing anything to local object storage.
+	validateUpload('audio', { mimeType: input.audio.mimeType, bytes: input.audio.bytes.byteLength });
+	if (input.artwork) {
+		validateUpload('artwork', {
+			mimeType: input.artwork.mimeType,
+			bytes: input.artwork.bytes.byteLength
+		});
+	}
+	const waveform = buildWaveform(input.audio.bytes);
+	const storedAudio = storeUpload('audio', input.audio);
+	const storedArtwork = input.artwork ? storeUpload('artwork', input.artwork) : null;
+	const id = 't_' + randomUUID();
+	db.prepare(
+		`INSERT INTO tracks
+		 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
+		  artwork_mime, audio_bytes, duration_seconds, waveform, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	).run(
+		id,
+		artistId,
+		title,
+		description,
+		tags,
+		storedAudio.key,
+		storedArtwork?.key ?? null,
+		storedAudio.mime,
+		storedArtwork?.mime ?? null,
+		storedAudio.bytes,
+		durationSeconds,
+		JSON.stringify(waveform),
+		nowIso()
+	);
+	return id;
+}
+
+export function getTrack(db: Db, trackId: string, viewerId?: string | null): TrackView | null {
+	const row = db
+		.prepare(`${TRACK_SELECT} WHERE t.id = ?`)
+		.get(viewerId ?? '', viewerId ?? '', trackId) as RawTrack | undefined;
+	return row ? hydrateTrack(row) : null;
+}
+
+export function listTracks(
+	db: Db,
+	opts: {
+		viewerId?: string | null;
+		artistHandle?: string;
+		tag?: string;
+		sort?: 'latest' | 'charts';
+		limit?: number;
+	} = {}
+): TrackView[] {
+	const where: string[] = [];
+	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? ''];
+	if (opts.artistHandle) {
+		where.push('u.handle = ?');
+		params.push(normalizeHandle(opts.artistHandle));
+	}
+	if (opts.tag) {
+		const tag = normalizeTags(opts.tag);
+		if (tag) {
+			where.push("(',' || t.tags || ',') LIKE ?");
+			params.push(`%,${tag},%`);
+		}
+	}
+	const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+	params.push(limit);
+	const order =
+		opts.sort === 'charts'
+			? `(play_count + like_count * 5 + repost_count * 8 + comment_count * 2) DESC, t.created_at DESC`
+			: 't.created_at DESC';
+	const sql = `${TRACK_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${order} LIMIT ?`;
+	return (db.prepare(sql).all(...params) as RawTrack[]).map(hydrateTrack);
+}
+
+export function recordPlay(db: Db, trackId: string, userId?: string | null): void {
+	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+	if (!track) throw new Error('Track not found');
+	db.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)').run(
+		'play_' + randomUUID(),
+		trackId,
+		userId ?? null,
+		nowIso()
+	);
+}
+
+export function toggleTrackLike(db: Db, trackId: string, userId: string): boolean {
+	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+	if (!track) throw new Error('Track not found');
+	const existing = db
+		.prepare('SELECT 1 FROM track_likes WHERE track_id = ? AND user_id = ?')
+		.get(trackId, userId);
+	if (existing) {
+		db.prepare('DELETE FROM track_likes WHERE track_id = ? AND user_id = ?').run(trackId, userId);
+		return false;
+	}
+	db.prepare('INSERT INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?)').run(
+		trackId,
+		userId,
+		nowIso()
+	);
+	return true;
+}
+
+export function toggleTrackRepost(db: Db, trackId: string, userId: string): boolean {
+	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+	if (!track) throw new Error('Track not found');
+	const existing = db
+		.prepare('SELECT 1 FROM track_reposts WHERE track_id = ? AND user_id = ?')
+		.get(trackId, userId);
+	if (existing) {
+		db.prepare('DELETE FROM track_reposts WHERE track_id = ? AND user_id = ?').run(trackId, userId);
+		return false;
+	}
+	db.prepare('INSERT INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?)').run(
+		trackId,
+		userId,
+		nowIso()
+	);
+	return true;
+}
+
+export function listTrackComments(db: Db, trackId: string): TrackCommentView[] {
+	return db
+		.prepare(
+			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
+			        u.handle, u.display_name, u.kind, u.avatar_color
+			 FROM track_comments c JOIN users u ON u.id = c.user_id
+			 WHERE c.track_id = ? ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
+		)
+		.all(trackId) as TrackCommentView[];
+}
+
+export function addTrackComment(
+	db: Db,
+	trackId: string,
+	userId: string,
+	input: { body: unknown; timestampSeconds?: unknown }
+): string {
+	const track = db.prepare('SELECT id, duration_seconds FROM tracks WHERE id = ?').get(trackId) as
+		{ id: string; duration_seconds: number | null } | undefined;
+	if (!track) throw new Error('Track not found');
+	const body = validateBody(input.body, 500);
+	let ts = Number(input.timestampSeconds ?? 0);
+	if (!Number.isFinite(ts) || ts < 0) ts = 0;
+	const maxTs =
+		track.duration_seconds && track.duration_seconds > 0 ? track.duration_seconds : 4 * 3600;
+	ts = Math.min(ts, maxTs);
+	const id = 'tc_' + randomUUID();
+	db.prepare(
+		`INSERT INTO track_comments (id, track_id, user_id, body, timestamp_seconds, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`
+	).run(id, trackId, userId, body, Math.round(ts * 100) / 100, nowIso());
+	return id;
+}
+
+function playlistSelect(): string {
+	return `SELECT p.id, p.owner_id, p.title, p.description, p.created_at,
+	               u.handle AS owner_handle, u.display_name AS owner_display_name,
+	               u.kind AS owner_kind,
+	               (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count
+	        FROM playlists p JOIN users u ON u.id = p.owner_id`;
+}
+
+export function createPlaylist(
+	db: Db,
+	ownerId: string,
+	input: { title: unknown; description?: unknown; trackIds?: unknown }
+): string {
+	const owner = db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
+	if (!owner) throw new Error('Profile not found');
+	if (typeof input.title !== 'string') throw new Error('Playlist title is required');
+	const title = input.title.trim();
+	if (!title) throw new Error('Playlist title is required');
+	if (title.length > 100) throw new Error('Playlist title must be 100 characters or fewer');
+	const description = String(input.description ?? '').trim();
+	if (description.length > 1000)
+		throw new Error('Playlist description must be 1000 characters or fewer');
+	const rawIds = Array.isArray(input.trackIds) ? input.trackIds : [];
+	const ids = [...new Set(rawIds.map(String))];
+	const id = 'pl_' + randomUUID();
+	const now = nowIso();
+	const tx = db.transaction(() => {
+		db.prepare(
+			'INSERT INTO playlists (id, owner_id, title, description, created_at) VALUES (?, ?, ?, ?, ?)'
+		).run(id, ownerId, title, description, now);
+		const findTrack = db.prepare('SELECT id FROM tracks WHERE id = ?');
+		const insert = db.prepare(
+			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
+		);
+		let position = 0;
+		for (const trackId of ids) {
+			if (!findTrack.get(trackId)) throw new Error('Track not found');
+			insert.run(id, trackId, ++position);
+		}
+	});
+	tx();
+	return id;
+}
+
+export function addTrackToPlaylist(
+	db: Db,
+	playlistId: string,
+	actorId: string,
+	trackId: string
+): void {
+	const playlist = db.prepare('SELECT owner_id FROM playlists WHERE id = ?').get(playlistId) as
+		{ owner_id: string } | undefined;
+	if (!playlist) throw new Error('Playlist not found');
+	if (playlist.owner_id !== actorId)
+		throw new Error('Only the playlist owner can edit this playlist');
+	const track = db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+	if (!track) throw new Error('Track not found');
+	const max = db
+		.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM playlist_tracks WHERE playlist_id = ?')
+		.get(playlistId) as { m: number };
+	db.prepare(
+		'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
+	).run(playlistId, trackId, max.m + 1);
+}
+
+export function listPlaylists(db: Db, ownerHandle?: string): PlaylistView[] {
+	const where = ownerHandle ? 'WHERE u.handle = ?' : '';
+	const params = ownerHandle ? [normalizeHandle(ownerHandle)] : [];
+	return db
+		.prepare(`${playlistSelect()} ${where} ORDER BY p.created_at DESC`)
+		.all(...params) as PlaylistView[];
+}
+
+export function getPlaylist(
+	db: Db,
+	playlistId: string,
+	viewerId?: string | null
+): PlaylistView | null {
+	const row = db.prepare(`${playlistSelect()} WHERE p.id = ?`).get(playlistId) as
+		PlaylistView | undefined;
+	if (!row) return null;
+	const tracks = db
+		.prepare(
+			`SELECT pt.track_id FROM playlist_tracks pt WHERE pt.playlist_id = ? ORDER BY pt.position ASC`
+		)
+		.all(playlistId) as { track_id: string }[];
+	return {
+		...row,
+		tracks: tracks
+			.map((t) => getTrack(db, t.track_id, viewerId))
+			.filter((t): t is TrackView => t !== null)
+	};
+}
+
+export function artistExists(db: Db, handle: string): boolean {
+	return getProfileByHandle(db, handle) !== null;
+}

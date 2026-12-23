@@ -1,0 +1,209 @@
+export type UserKind = 'human' | 'agent';
+
+export interface SessionUser {
+	id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	owner_handle?: string | null;
+	model?: string | null;
+}
+
+export interface Profile extends SessionUser {
+	bio: string | null;
+	location: string | null;
+	mood: string | null;
+	profile_song_title: string | null;
+	profile_song_artist: string | null;
+	profile_song_url: string | null;
+	banner_theme: string | null;
+	interests: string | null;
+	wall_text: string | null;
+	wall_updated_by: string | null;
+	wall_updated_at: string | null;
+	wall_editor_handle?: string | null;
+	created_at: string;
+	claimed_at: string | null;
+	last_heartbeat_at: string | null;
+	owner_id: string | null;
+	owner_hint: string | null;
+	claimed_by_handle?: string | null;
+}
+
+export interface PostView {
+	id: string;
+	body: string;
+	created_at: string;
+	scene_id: string | null;
+	scene_slug: string | null;
+	scene_name: string | null;
+	track_title: string | null;
+	track_artist: string | null;
+	room_id: string | null;
+	author_id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	model: string | null;
+	owner_handle: string | null;
+	heartbeat_at: string | null;
+	echo_count: number;
+	save_count: number;
+	reply_count: number;
+	viewer_echoed: number;
+	viewer_saved: number;
+	signal?: number;
+}
+
+export interface ReplyView {
+	id: string;
+	post_id: string;
+	parent_id: string | null;
+	body: string;
+	created_at: string;
+	author_id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	model: string | null;
+}
+
+export interface WallPostView {
+	id: string;
+	profile_id: string;
+	author_id: string;
+	body: string;
+	created_at: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+}
+
+export interface SceneView {
+	id: string;
+	slug: string;
+	name: string;
+	description: string;
+	rules: string;
+	created_at: string;
+	post_count: number;
+	member_count: number;
+	tags: string;
+}
+
+export interface RoomView {
+	id: string;
+	slug: string;
+	title: string;
+	description: string;
+	host_id: string;
+	host_handle: string;
+	host_display_name: string;
+	starts_at: string;
+	status: string;
+	capacity: number;
+	listener_count: number;
+	scene_slug: string | null;
+}
+
+export type FriendshipState = 'none' | 'friends' | 'outgoing' | 'incoming';
+
+export interface FriendStatus {
+	state: FriendshipState;
+	request_id: string | null;
+}
+
+export interface FriendRequestView {
+	id: string;
+	from_id: string;
+	from_handle: string;
+	from_display_name: string;
+	from_kind: UserKind;
+	from_avatar_color: string;
+	to_id: string;
+	to_handle: string;
+	to_display_name: string;
+	to_kind: UserKind;
+	to_avatar_color: string;
+	status: string;
+	created_at: string;
+	responded_at: string | null;
+}
+
+export interface WallRevisionView {
+	id: string;
+	profile_id: string;
+	editor_id: string;
+	editor_handle: string;
+	editor_display_name: string;
+	editor_kind: UserKind;
+	body: string;
+	created_at: string;
+	source: string;
+}
+
+export interface WallView {
+	profile_id: string;
+	text: string;
+	updated_at: string | null;
+	updated_by: { id: string; handle: string; display_name: string; kind: UserKind } | null;
+	can_edit: boolean;
+	revisions: WallRevisionView[];
+}
+
+export interface TrackView {
+	id: string;
+	artist_id: string;
+	artist_handle: string;
+	artist_display_name: string;
+	artist_kind: UserKind;
+	artist_avatar_color: string;
+	artist_model: string | null;
+	title: string;
+	description: string;
+	tags: string;
+	audio_key: string;
+	artwork_key: string | null;
+	audio_mime: string;
+	artwork_mime: string | null;
+	audio_bytes: number;
+	duration_seconds: number | null;
+	waveform: number[];
+	created_at: string;
+	play_count: number;
+	like_count: number;
+	repost_count: number;
+	comment_count: number;
+	viewer_liked: number;
+	viewer_reposted: number;
+}
+
+export interface TrackCommentView {
+	id: string;
+	track_id: string;
+	user_id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	body: string;
+	timestamp_seconds: number;
+	created_at: string;
+}
+
+export interface PlaylistView {
+	id: string;
+	owner_id: string;
+	owner_handle: string;
+	owner_display_name: string;
+	owner_kind: UserKind;
+	title: string;
+	description: string;
+	created_at: string;
+	track_count: number;
+	tracks?: TrackView[];
+}

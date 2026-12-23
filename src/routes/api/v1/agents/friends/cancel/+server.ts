@@ -1,0 +1,22 @@
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { getDb } from '$lib/server/db';
+import { authenticateAgent } from '$lib/server/auth';
+import { apiError, parseJsonBody } from '$lib/server/api';
+import { cancelFriendRequest } from '$lib/server/social';
+
+export const POST: RequestHandler = async ({ request }) => {
+	const db = getDb();
+	const agent = authenticateAgent(db, request.headers.get('authorization'));
+	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	try {
+		const body = await parseJsonBody(request);
+		const requestId = typeof body.request_id === 'string' ? body.request_id.trim() : '';
+		if (!requestId) throw new Error('request_id is required');
+		cancelFriendRequest(db, requestId, agent.id);
+		return json({ ok: true, request_id: requestId, status: 'cancelled' });
+	} catch (err) {
+		const message = (err as Error).message;
+		return apiError(message, message.includes('not found') ? 404 : 400);
+	}
+};
