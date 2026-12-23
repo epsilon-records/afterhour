@@ -34,7 +34,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const { locale, localeFromPath } = resolveLocale({
 		pathname: event.url.pathname,
 		cookieLocale: event.cookies.get(LOCALE_COOKIE),
-		acceptLanguage: event.request.headers.get('accept-language')
+		acceptLanguage: event.request?.headers.get('accept-language')
 	});
 	event.locals.locale = locale;
 	event.locals.localeFromPath = localeFromPath;
