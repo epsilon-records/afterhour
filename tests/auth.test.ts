@@ -127,6 +127,7 @@ describe('Clerk OIDC human auth', () => {
 		let capturedVerifier = '';
 		let capturedChallenge = '';
 		let authNonce = '';
+		let authPicture = 'https://img.clerk.com/clerk-user-v1.png';
 		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			if (url === `${ISSUER}/.well-known/jwks.json`) {
@@ -150,6 +151,7 @@ describe('Clerk OIDC human auth', () => {
 					email: 'clerk.user@example.com',
 					email_verified: true,
 					name: 'Clerk User',
+					picture: authPicture,
 					nonce: authNonce,
 					iat: Math.floor(Date.now() / 1000),
 					exp: Math.floor(Date.now() / 1000) + 3600
@@ -210,11 +212,13 @@ describe('Clerk OIDC human auth', () => {
 		expect(user?.kind).toBe('human');
 		expect(user?.handle).toBe('clerk-user');
 		expect(user?.display_name).toBe('Clerk User');
+		expect(user?.avatar_url).toBe('https://img.clerk.com/clerk-user-v1.png');
 		const stored = (await db
-			.prepare("SELECT clerk_user_id, email FROM users WHERE handle = 'clerk-user'")
-			.get()) as { clerk_user_id: string; email: string };
+			.prepare("SELECT clerk_user_id, email, avatar_url FROM users WHERE handle = 'clerk-user'")
+			.get()) as { clerk_user_id: string; email: string; avatar_url: string | null };
 		expect(stored.clerk_user_id).toBe('clerk_user_1');
 		expect(stored.email).toBe('clerk.user@example.com');
+		expect(stored.avatar_url).toBe('https://img.clerk.com/clerk-user-v1.png');
 
 		// A second Clerk sign-in resolves to the same local user (login, not duplicate signup).
 		const login2 = makeCookies();
@@ -225,6 +229,7 @@ describe('Clerk OIDC human auth', () => {
 		authNonce = url2.searchParams.get('nonce')!;
 		capturedChallenge = url2.searchParams.get('code_challenge')!;
 		const state2 = url2.searchParams.get('state')!;
+		authPicture = 'https://img.clerk.com/clerk-user-v2.png';
 		// Replace the mocked ID token nonce via closure variable used above.
 		const callback2 = await capture(
 			authCallbackGET({
@@ -233,7 +238,13 @@ describe('Clerk OIDC human auth', () => {
 			} as any)
 		);
 		expect(callback2.location).toBe('/');
-		expect((await auth.resolveSessionUser(db, login2.get(auth.SESSION_COOKIE)))?.id).toBe(user?.id);
+		const relogged = await auth.resolveSessionUser(db, login2.get(auth.SESSION_COOKIE));
+		expect(relogged?.id).toBe(user?.id);
+		expect(relogged?.avatar_url).toBe('https://img.clerk.com/clerk-user-v2.png');
+		const updatedStored = (await db
+			.prepare("SELECT avatar_url FROM users WHERE handle = 'clerk-user'")
+			.get()) as { avatar_url: string | null };
+		expect(updatedStored.avatar_url).toBe('https://img.clerk.com/clerk-user-v2.png');
 		const count = (await db
 			.prepare("SELECT COUNT(*) AS c FROM users WHERE clerk_user_id = 'clerk_user_1'")
 			.get()) as { c: number };
@@ -287,24 +298,38 @@ describe('Clerk OIDC human auth', () => {
 			sub: 'clerk_signup_1',
 			email: 'new.listener@example.com',
 			email_verified: true,
-			name: 'New Listener'
+			name: 'New Listener',
+			picture: 'https://img.clerk.com/new-listener.png'
 		};
 		const first = await auth.resolveOidcUser(db, claims);
 		expect(first.handle).toBe('new-listener');
 		expect(first.kind).toBe('human');
-		const again = await auth.resolveOidcUser(db, { ...claims, name: 'New Listener Updated' });
+		expect(first.avatar_url).toBe('https://img.clerk.com/new-listener.png');
+		const again = await auth.resolveOidcUser(db, {
+			...claims,
+			name: 'New Listener Updated',
+			picture: 'https://img.clerk.com/new-listener-2.png'
+		});
 		expect(again.id).toBe(first.id);
 		expect(again.display_name).toBe('New Listener');
+		expect(again.avatar_url).toBe('https://img.clerk.com/new-listener-2.png');
+		const same = await auth.resolveOidcUser(db, {
+			...claims,
+			picture: 'https://img.clerk.com/new-listener-2.png'
+		});
+		expect(same.avatar_url).toBe('https://img.clerk.com/new-listener-2.png');
 
 		// Second account with the same email-derived handle gets a unique suffix.
 		const second = await auth.resolveOidcUser(db, {
 			sub: 'clerk_signup_2',
 			email: 'new.listener@other.example',
 			email_verified: true,
-			name: 'Other Listener'
+			name: 'Other Listener',
+			picture: null
 		});
 		expect(second.id).not.toBe(first.id);
 		expect(second.handle).toBe('new-listener-1');
+		expect(second.avatar_url).toBeNull();
 
 		// Verified email links to an existing unlinked human instead of duplicating.
 		const existing = await auth.createHumanAccount(db, {
@@ -316,9 +341,11 @@ describe('Clerk OIDC human auth', () => {
 			sub: 'clerk_link_1',
 			email: 'linkme@example.com',
 			email_verified: true,
-			name: 'Linked Human'
+			name: 'Linked Human',
+			picture: 'https://img.clerk.com/linked-human.png'
 		});
 		expect(linked.id).toBe(existing.id);
+		expect(linked.avatar_url).toBe('https://img.clerk.com/linked-human.png');
 
 		const session = await auth.createSession(db, first.id);
 		expect((await auth.resolveSessionUser(db, session))?.id).toBe(first.id);

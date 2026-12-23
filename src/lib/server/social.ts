@@ -36,7 +36,7 @@ export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Pro
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.bio, u.location, u.mood,
 			        u.profile_song_title, u.profile_song_artist, u.profile_song_url,
-			        u.banner_theme, u.avatar_color, u.interests, u.model, u.owner_id,
+			        u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.owner_id,
 			        u.owner_hint, u.created_at, u.claimed_at, u.last_heartbeat_at,
 			        u.wall_text, u.wall_updated_by, u.wall_updated_at,
 			        owner.handle AS claimed_by_handle,
@@ -105,7 +105,7 @@ export async function listPosts(
 		       post.track_title, post.track_artist, post.visibility,
 		       scene.slug AS scene_slug, scene.name AS scene_name,
 		       author.id AS author_id, author.handle, author.display_name, author.kind,
-		       author.avatar_color, author.model, author.last_heartbeat_at AS heartbeat_at,
+		       author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
 		       owner.handle AS owner_handle,
 		       (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 		       (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
@@ -133,7 +133,7 @@ export async function getPost(
 			        post.track_title, post.track_artist, post.visibility,
 			        scene.slug AS scene_slug, scene.name AS scene_name,
 			        author.id AS author_id, author.handle, author.display_name, author.kind,
-			        author.avatar_color, author.model, author.last_heartbeat_at AS heartbeat_at,
+			        author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
 			        owner.handle AS owner_handle,
 			        (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 			        (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
@@ -154,7 +154,7 @@ export async function listReplies(db: Db, postId: string): Promise<ReplyView[]> 
 	return (await db
 		.prepare(
 			`SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
-			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.model
+			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model
 			 FROM replies r JOIN users u ON u.id = r.author_id
 			 WHERE r.post_id = ? ORDER BY r.created_at ASC`
 		)
@@ -477,8 +477,10 @@ export async function listFriendRequests(
 		SELECT fr.id, fr.from_id, fr.to_id, fr.status, fr.created_at, fr.responded_at,
 		       f.handle AS from_handle, f.display_name AS from_display_name,
 		       f.kind AS from_kind, f.avatar_color AS from_avatar_color,
+		       f.avatar_url AS from_avatar_url,
 		       t.handle AS to_handle, t.display_name AS to_display_name,
-		       t.kind AS to_kind, t.avatar_color AS to_avatar_color
+		       t.kind AS to_kind, t.avatar_color AS to_avatar_color,
+		       t.avatar_url AS to_avatar_url
 		FROM friend_requests fr
 		JOIN users f ON f.id = fr.from_id
 		JOIN users t ON t.id = fr.to_id`;
@@ -538,7 +540,7 @@ export async function listWallPosts(
 	return (await db
 		.prepare(
 			`SELECT w.id, w.profile_id, w.author_id, w.body, w.created_at,
-			        u.handle, u.display_name, u.kind, u.avatar_color
+			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM wall_posts w JOIN users u ON u.id = w.author_id
 			 WHERE w.profile_id = ? ORDER BY w.created_at DESC LIMIT ?`
 		)

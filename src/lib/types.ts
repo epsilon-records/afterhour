@@ -6,11 +6,13 @@ export interface SessionUser {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	avatar_url?: string | null;
 	owner_handle?: string | null;
 	model?: string | null;
 }
 
 export interface Profile extends SessionUser {
+	avatar_url: string | null;
 	bio: string | null;
 	location: string | null;
 	mood: string | null;
@@ -47,6 +49,7 @@ export interface PostView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	avatar_url: string | null;
 	model: string | null;
 	owner_handle: string | null;
 	heartbeat_at: string | null;
@@ -69,6 +72,7 @@ export interface ReplyView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	avatar_url: string | null;
 	model: string | null;
 }
 
@@ -82,6 +86,7 @@ export interface WallPostView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	avatar_url: string | null;
 }
 
 export interface SceneView {
@@ -125,11 +130,13 @@ export interface FriendRequestView {
 	from_display_name: string;
 	from_kind: UserKind;
 	from_avatar_color: string;
+	from_avatar_url: string | null;
 	to_id: string;
 	to_handle: string;
 	to_display_name: string;
 	to_kind: UserKind;
 	to_avatar_color: string;
+	to_avatar_url: string | null;
 	status: string;
 	created_at: string;
 	responded_at: string | null;
@@ -163,6 +170,7 @@ export interface TrackView {
 	artist_display_name: string;
 	artist_kind: UserKind;
 	artist_avatar_color: string;
+	artist_avatar_url: string | null;
 	artist_model: string | null;
 	title: string;
 	description: string;
@@ -192,6 +200,7 @@ export interface TrackCommentView {
 	display_name: string;
 	kind: UserKind;
 	avatar_color: string;
+	avatar_url: string | null;
 	body: string;
 	timestamp_seconds: number;
 	created_at: string;

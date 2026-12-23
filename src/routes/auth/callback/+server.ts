@@ -2,7 +2,8 @@ import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import {
-	exchangeOidcCode,
+	exchangeOidcToken,
+	fetchUserInfoPicture,
 	getOidcEndpoints,
 	OIDC_NEXT_COOKIE,
 	OIDC_NONCE_COOKIE,
@@ -56,8 +57,11 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 
 	try {
 		const endpoints = await getOidcEndpoints();
-		const idToken = await exchangeOidcCode(endpoints, code, verifier);
+		const { idToken, accessToken } = await exchangeOidcToken(endpoints, code, verifier);
 		const claims = await verifyIdToken(idToken, endpoints, storedNonce);
+		if (!claims.picture && accessToken) {
+			claims.picture = await fetchUserInfoPicture(endpoints, accessToken);
+		}
 		const db = await getDb();
 		const user = await resolveOidcUser(db, claims);
 		const previous = cookies.get(SESSION_COOKIE);

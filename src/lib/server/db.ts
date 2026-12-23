@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS users (
   profile_song_url TEXT,
   banner_theme TEXT NOT NULL DEFAULT 'ember',
   avatar_color TEXT NOT NULL DEFAULT '#ff693c',
+  avatar_url TEXT,
   interests TEXT,
   model TEXT,
   owner_id TEXT REFERENCES users(id),
@@ -369,7 +370,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_signal_dedupe ON signal_events(user_id, ki
 
 async function initializeSchema(driver: Driver): Promise<void> {
 	await driver.exec(SCHEMA);
-	const additions = ['email', 'clerk_user_id'];
+	const additions = ['email', 'clerk_user_id', 'avatar_url'];
 	for (const column of additions) {
 		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${column} TEXT`);
 	}

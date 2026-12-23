@@ -32,7 +32,8 @@
 							display_name: req.from_display_name,
 							handle: req.from_handle,
 							kind: req.from_kind,
-							avatar_color: req.from_avatar_color
+							avatar_color: req.from_avatar_color,
+							avatar_url: req.from_avatar_url
 						}}
 						size="sm"
 						link={false}
@@ -73,7 +74,8 @@
 							display_name: req.to_display_name,
 							handle: req.to_handle,
 							kind: req.to_kind,
-							avatar_color: req.to_avatar_color
+							avatar_color: req.to_avatar_color,
+							avatar_url: req.to_avatar_url
 						}}
 						size="sm"
 						link={false}

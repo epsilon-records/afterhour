@@ -8,6 +8,7 @@ import {
 } from 'node:crypto';
 import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
+import { sanitizeAvatarUrl } from '$lib/avatar';
 
 export const DEFAULT_OIDC_ISSUER = 'https://clerk.epsilonkit.id';
 export const DEFAULT_OIDC_REDIRECT_URI = 'https://afterhour.party/auth/callback';
@@ -62,7 +63,7 @@ async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser |
 	const tokenHash = hashToken(rawToken);
 	const row = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
 			        owner.handle AS owner_handle, s.expires_at
 			 FROM sessions s
 			 JOIN users u ON u.id = s.user_id
@@ -78,6 +79,7 @@ async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser |
 		display_name: row.display_name,
 		kind: row.kind,
 		avatar_color: row.avatar_color,
+		avatar_url: row.avatar_url ?? null,
 		owner_handle: row.owner_handle ?? null,
 		model: row.model ?? null
 	};
@@ -184,7 +186,7 @@ export async function authenticateAgent(
 	const hash = hashToken(match[1].trim());
 	const row = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
 			        owner.handle AS owner_handle
 			 FROM users u
 			 LEFT JOIN users owner ON owner.id = u.owner_id
@@ -208,6 +210,7 @@ export async function createHumanAccount(
 		handle: string;
 		display_name?: string;
 		avatar_color?: string;
+		avatar_url?: string | null;
 		email?: string | null;
 		clerk_user_id?: string | null;
 	}
@@ -220,16 +223,18 @@ export async function createHumanAccount(
 	if (existing) throw new Error('That handle is already taken');
 	const id = 'u_' + randomUUID();
 	const now = new Date().toISOString();
+	const avatarUrl = sanitizeAvatarUrl(input.avatar_url);
 	await db
 		.prepare(
-			`INSERT INTO users (id, handle, display_name, kind, avatar_color, email, clerk_user_id, created_at)
-		 VALUES (?, ?, ?, 'human', ?, ?, ?, ?)`
+			`INSERT INTO users (id, handle, display_name, kind, avatar_color, avatar_url, email, clerk_user_id, created_at)
+		 VALUES (?, ?, ?, 'human', ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
 			handle,
 			input.display_name?.trim() || handle,
 			input.avatar_color || '#ff693c',
+			avatarUrl,
 			input.email ?? null,
 			input.clerk_user_id ?? null,
 			now
@@ -240,6 +245,7 @@ export async function createHumanAccount(
 		display_name: input.display_name?.trim() || handle,
 		kind: 'human',
 		avatar_color: input.avatar_color || '#ff693c',
+		avatar_url: avatarUrl,
 		owner_handle: null,
 		model: null
 	};
@@ -254,6 +260,7 @@ export interface OidcEndpoints {
 	authorizationEndpoint: string;
 	tokenEndpoint: string;
 	jwksUri: string;
+	userinfoEndpoint?: string | null;
 	tokenAuthMethods: string[];
 }
 
@@ -262,6 +269,7 @@ export interface OidcClaims {
 	email: string | null;
 	email_verified: boolean;
 	name: string | null;
+	picture?: string | null;
 }
 
 interface DiscoveryDoc {
@@ -269,6 +277,7 @@ interface DiscoveryDoc {
 	authorization_endpoint?: string;
 	token_endpoint?: string;
 	jwks_uri?: string;
+	userinfo_endpoint?: string;
 	token_endpoint_auth_methods_supported?: string[];
 }
 
@@ -319,6 +328,7 @@ export async function getOidcEndpoints(): Promise<OidcEndpoints> {
 		authorizationEndpoint,
 		tokenEndpoint,
 		jwksUri,
+		userinfoEndpoint: doc.userinfo_endpoint ?? null,
 		tokenAuthMethods: doc.token_endpoint_auth_methods_supported ?? []
 	};
 }
@@ -352,11 +362,16 @@ export function buildAuthorizationUrl(
 	return url.toString();
 }
 
-export async function exchangeOidcCode(
+export interface OidcTokenResponse {
+	idToken: string;
+	accessToken: string | null;
+}
+
+export async function exchangeOidcToken(
 	endpoints: OidcEndpoints,
 	code: string,
 	codeVerifier: string
-): Promise<string> {
+): Promise<OidcTokenResponse> {
 	const body = new URLSearchParams({
 		grant_type: 'authorization_code',
 		code,
@@ -382,9 +397,37 @@ export async function exchangeOidcCode(
 		method: 'POST',
 		headers,
 		body: body.toString()
-	})) as { id_token?: string };
+	})) as { id_token?: string; access_token?: string };
 	if (!data.id_token) throw new Error('OIDC token response did not include an id_token');
-	return data.id_token;
+	return {
+		idToken: data.id_token,
+		accessToken:
+			typeof data.access_token === 'string' && data.access_token ? data.access_token : null
+	};
+}
+
+export async function exchangeOidcCode(
+	endpoints: OidcEndpoints,
+	code: string,
+	codeVerifier: string
+): Promise<string> {
+	return (await exchangeOidcToken(endpoints, code, codeVerifier)).idToken;
+}
+
+/** Fetch the optional OIDC userinfo picture claim, sanitized for storage. */
+export async function fetchUserInfoPicture(
+	endpoints: OidcEndpoints,
+	accessToken: string
+): Promise<string | null> {
+	if (!endpoints.userinfoEndpoint) return null;
+	try {
+		const data = (await fetchJson(endpoints.userinfoEndpoint, {
+			headers: { authorization: `Bearer ${accessToken}` }
+		})) as { picture?: unknown };
+		return sanitizeAvatarUrl(data.picture);
+	} catch {
+		return null;
+	}
 }
 
 function decodeJwtPart(part: string): Record<string, unknown> {
@@ -469,11 +512,13 @@ export async function verifyIdToken(
 			: typeof payload.given_name === 'string' || typeof payload.family_name === 'string'
 				? [payload.given_name, payload.family_name].filter(Boolean).join(' ').trim() || null
 				: null;
+	const picture = sanitizeAvatarUrl(payload.picture);
 	return {
 		sub: payload.sub,
 		email,
 		email_verified: payload.email_verified === true,
-		name
+		name,
+		picture
 	};
 }
 
@@ -510,15 +555,20 @@ const AVATAR_COLORS = ['#ff693c', '#ffb47a', '#c7d2fe', '#9fb0ff', '#91e6ab', '#
 export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<SessionUser> {
 	if (!claims.sub) throw new Error('Clerk subject is required');
 	type Row = SessionUser & { email: string | null; clerk_user_id: string | null };
+	const picture = sanitizeAvatarUrl(claims.picture);
 	const bySub = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
 			        owner.handle AS owner_handle, u.email, u.clerk_user_id
 			 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 			 WHERE u.clerk_user_id = ? AND u.kind = 'human'`
 		)
 		.get(claims.sub)) as Row | undefined;
 	if (bySub) {
+		const nextAvatarUrl = picture ?? null;
+		if ((bySub.avatar_url ?? null) !== nextAvatarUrl) {
+			await db.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').run(nextAvatarUrl, bySub.id);
+		}
 		if (claims.email && claims.email !== bySub.email) {
 			await db.prepare('UPDATE users SET email = ? WHERE id = ?').run(claims.email, bySub.id);
 		}
@@ -533,6 +583,7 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 			display_name: bySub.display_name,
 			kind: bySub.kind,
 			avatar_color: bySub.avatar_color,
+			avatar_url: nextAvatarUrl,
 			owner_handle: bySub.owner_handle ?? null,
 			model: bySub.model ?? null
 		};
@@ -540,22 +591,24 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 	if (claims.email && claims.email_verified) {
 		const byEmail = (await db
 			.prepare(
-				`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.model,
+				`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
 				        owner.handle AS owner_handle, u.email, u.clerk_user_id
 				 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 				 WHERE lower(u.email) = ? AND u.kind = 'human' AND u.clerk_user_id IS NULL`
 			)
 			.get(claims.email)) as Row | undefined;
 		if (byEmail) {
+			const nextAvatarUrl = picture ?? byEmail.avatar_url ?? null;
 			await db
-				.prepare('UPDATE users SET clerk_user_id = ?, email = ? WHERE id = ?')
-				.run(claims.sub, claims.email, byEmail.id);
+				.prepare('UPDATE users SET clerk_user_id = ?, email = ?, avatar_url = ? WHERE id = ?')
+				.run(claims.sub, claims.email, nextAvatarUrl, byEmail.id);
 			return {
 				id: byEmail.id,
 				handle: byEmail.handle,
 				display_name: byEmail.display_name,
 				kind: byEmail.kind,
 				avatar_color: byEmail.avatar_color,
+				avatar_url: nextAvatarUrl,
 				owner_handle: byEmail.owner_handle ?? null,
 				model: byEmail.model ?? null
 			};
@@ -568,6 +621,7 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 		handle,
 		display_name: displayName,
 		avatar_color: AVATAR_COLORS[colorIdx],
+		avatar_url: picture,
 		email: claims.email,
 		clerk_user_id: claims.sub
 	});

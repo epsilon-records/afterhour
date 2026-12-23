@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		: false;
 	const listeners = (await db
 		.prepare(
-			`SELECT u.handle, u.display_name, u.kind, u.avatar_color
+			`SELECT u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM room_listeners l JOIN users u ON u.id = l.user_id
 			 WHERE l.room_id = ? ORDER BY l.created_at ASC LIMIT 24`
 		)
@@ -30,6 +30,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		display_name: string;
 		kind: string;
 		avatar_color: string;
+		avatar_url: string | null;
 	}[];
 	return { room, posts, repliesByPost, joined, listeners };
 };
