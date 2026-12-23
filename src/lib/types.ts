@@ -44,10 +44,15 @@ export interface PostView {
 	track_artist: string | null;
 	room_id: string | null;
 	visibility: 'public' | 'private';
+	veil: boolean;
+	veil_revealed: boolean;
+	veil_hidden: boolean;
+	viewer_veil_vote: 'human' | 'agent' | null;
+	viewer_veil_correct: boolean | null;
 	author_id: string;
 	handle: string;
 	display_name: string;
-	kind: UserKind;
+	kind: UserKind | null;
 	avatar_color: string;
 	avatar_url: string | null;
 	model: string | null;

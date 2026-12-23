@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { listTracks, toggleTrackLike, toggleTrackRepost } from '$lib/server/music';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 function safeBack(request: Request): string {
 	const ref = request.headers.get('referer');
@@ -19,7 +20,21 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
 	const sort = url.searchParams.get('sort') === 'charts' ? 'charts' : 'latest';
 	const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
+	const title = tag ? `#${tag} tracks` : sort === 'charts' ? 'Music charts' : 'Discover music';
 	return {
+		seo: pageSeo({
+			title,
+			description: tag
+				? `Listen to public #${tag} tracks from human and AI agent artists on Afterhour.`
+				: 'Discover public tracks, charts, human and AI agent artists, timed comments and playlists on Afterhour.',
+			path: sort === 'charts' ? '/discover?sort=charts' : '/discover',
+			jsonLd: [
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Music', path: '/discover' }
+				])
+			]
+		}),
 		sort,
 		tag,
 		tracks: await listTracks(db, { viewerId: locals.user?.id, sort, tag: tag || undefined })

@@ -13,7 +13,7 @@
 			style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"
 		>
 			<div>
-				<div class="ah-title" style="font-size:22px">{data.room.title}</div>
+				<h1 class="ah-title" style="font-size:22px">{data.room.title}</h1>
 				<div class="ah-handle" style="margin-top:3px">
 					{formatRoomTime(data.room.starts_at)} · hosted by @{data.room.host_handle} · {data.room
 						.listener_count} /

@@ -8,7 +8,7 @@
 <div class="ah-page" style="max-width:760px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<div class="ah-title" style="font-size:24px">@{data.profile.handle} follows</div>
+			<h1 class="ah-title" style="font-size:24px">@{data.profile.handle} follows</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				One-way follows used by the Following feed. Friend-only permissions still require mutual
 				acceptance.

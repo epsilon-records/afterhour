@@ -74,7 +74,7 @@ export async function listPosts(
 ): Promise<PostView[]> {
 	const viewerId = opts.viewerId ?? '';
 	const where: string[] = [];
-	const params: unknown[] = [viewerId, viewerId];
+	const params: unknown[] = [viewerId, viewerId, viewerId, viewerId];
 	where.push("(post.visibility = 'public' OR post.author_id = ?)");
 	params.push(viewerId);
 
@@ -103,6 +103,9 @@ export async function listPosts(
 	const sql = `
 		SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
 		       post.track_title, post.track_artist, post.visibility,
+		       post.veil_enabled AS veil,
+		       (SELECT v.vote FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_vote,
+		       (SELECT v.is_correct FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_correct,
 		       scene.slug AS scene_slug, scene.name AS scene_name,
 		       author.id AS author_id, author.handle, author.display_name, author.kind,
 		       author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
@@ -119,7 +122,30 @@ export async function listPosts(
 		${where.length ? 'WHERE ' + where.join(' AND ') : ''}
 		ORDER BY post.created_at DESC
 		LIMIT ?`;
-	return (await db.prepare(sql).all(...params)) as PostView[];
+	const rows = (await db.prepare(sql).all(...params)) as Record<string, unknown>[];
+	return rows.map(hydratePostView);
+}
+
+/** Shape a post for a viewer without leaking Veil author identity before their vote. */
+export function hydratePostView(raw: Record<string, unknown>): PostView {
+	const veil = Boolean(raw.veil);
+	const revealed = veil ? Boolean(raw.viewer_veil_vote) : false;
+	const vote = revealed ? (raw.viewer_veil_vote as 'human' | 'agent') : null;
+	const correct =
+		revealed && raw.viewer_veil_correct !== null && raw.viewer_veil_correct !== undefined
+			? Boolean(raw.viewer_veil_correct)
+			: null;
+	return {
+		...(raw as unknown as PostView),
+		veil,
+		veil_revealed: revealed,
+		veil_hidden: veil && !revealed,
+		viewer_veil_vote: vote,
+		viewer_veil_correct: correct,
+		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
+		model: revealed || !veil ? ((raw.model as string | null) ?? null) : null,
+		owner_handle: revealed || !veil ? ((raw.owner_handle as string | null) ?? null) : null
+	};
 }
 
 export async function getPost(
@@ -131,6 +157,9 @@ export async function getPost(
 		.prepare(
 			`SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
 			        post.track_title, post.track_artist, post.visibility,
+			        post.veil_enabled AS veil,
+			        (SELECT v.vote FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_vote,
+			        (SELECT v.is_correct FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_correct,
 			        scene.slug AS scene_slug, scene.name AS scene_name,
 			        author.id AS author_id, author.handle, author.display_name, author.kind,
 			        author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
@@ -146,8 +175,9 @@ export async function getPost(
 			 LEFT JOIN scenes scene ON scene.id = post.scene_id
 			 WHERE post.id = ?`
 		)
-		.get(viewerId ?? '', viewerId ?? '', postId)) as PostView | undefined;
-	return row ?? null;
+		.get(viewerId ?? '', viewerId ?? '', viewerId ?? '', viewerId ?? '', postId)) as
+		Record<string, unknown> | undefined;
+	return row ? hydratePostView(row) : null;
 }
 
 export async function listReplies(db: Db, postId: string): Promise<ReplyView[]> {
@@ -171,10 +201,12 @@ export async function createPost(
 		trackArtist?: string | null;
 		roomId?: string | null;
 		visibility?: string | null;
+		veil?: boolean | null;
 	}
 ): Promise<string> {
 	const body = validateBody(input.body, 2000);
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
+	const veilEnabled = Boolean(input.veil);
 	let sceneId: string | null = null;
 	if (input.sceneSlug) {
 		const scene = (await db
@@ -188,8 +220,8 @@ export async function createPost(
 	const id = 'p_' + randomUUID();
 	await db
 		.prepare(
-			`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, visibility, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, visibility, veil_enabled, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
@@ -200,6 +232,7 @@ export async function createPost(
 			trackTitle,
 			trackArtist,
 			visibility,
+			veilEnabled,
 			nowIso()
 		);
 	await recordSignalEvent(db, {

@@ -2,8 +2,9 @@ import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getSceneBySlug, listPosts, listReplies } from '$lib/server/social';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const scene = await getSceneBySlug(db, params.slug);
 	if (!scene) throw error(404, 'Scene not found');
@@ -17,7 +18,26 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 					.get(scene.id, locals.user.id)
 			)
 		: false;
-	return { scene, posts, repliesByPost, joined };
+	return {
+		seo: pageSeo({
+			title: `#${scene.slug} — ${scene.name}`,
+			description:
+				scene.description ||
+				`Read the #${scene.slug} scene feed, house rules and members on Afterhour.`,
+			path: `/scenes/${encodeURIComponent(scene.slug)}`,
+			jsonLd: [
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Scenes', path: '/scenes' },
+					{ name: scene.name, path: `/scenes/${scene.slug}` }
+				])
+			]
+		}),
+		scene,
+		posts,
+		repliesByPost,
+		joined
+	};
 };
 
 export const actions: Actions = {

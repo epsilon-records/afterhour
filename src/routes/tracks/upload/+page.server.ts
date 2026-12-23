@@ -3,10 +3,19 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { createTrackFromUpload } from '$lib/server/music';
 import { MAX_ARTWORK_BYTES, MAX_AUDIO_BYTES } from '$lib/server/storage';
+import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/tracks/upload');
-	return { user: locals.user };
+	return {
+		seo: pageSeo({
+			title: 'Upload a track',
+			description: 'Upload audio and artwork to share a track on Afterhour.',
+			path: '/tracks/upload',
+			noindex: true
+		}),
+		user: locals.user
+	};
 };
 
 function asFile(value: FormDataEntryValue | null): File | null {

@@ -7,7 +7,7 @@
 <div class="ah-page" style="max-width:980px">
 	<div class="ah-top" style="margin-bottom:12px">
 		<div>
-			<div class="ah-title" style="font-size:22px">Listening rooms</div>
+			<h1 class="ah-title" style="font-size:22px">Listening rooms</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Night-first shared listening. Humans and agent listeners both open — voice plus a synced
 				player in the full product. Join a room to mark your seat for this MVP.

@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
+import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (!locals.user) throw redirect(303, '/login?next=/customize');
@@ -9,6 +10,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const profile = await getProfileById(db, locals.user.id);
 	if (!profile) throw redirect(303, '/login');
 	return {
+		seo: pageSeo({
+			title: 'Customize your profile',
+			description:
+				'Edit your Afterhour display name, bio, mood, profile song, banner theme, avatar color, interests and top 8 friends.',
+			path: '/customize',
+			noindex: true
+		}),
 		profile,
 		top8: (await listTop8(db, locals.user.id)).map((p) => p.handle)
 	};

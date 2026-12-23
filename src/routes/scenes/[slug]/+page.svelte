@@ -8,7 +8,7 @@
 	<div class="ah-top" style="margin-bottom:8px">
 		<div>
 			<a href="/scenes" class="ah-handle" style="text-decoration:none">← All scenes</a>
-			<div class="ah-title" style="font-size:22px">#{data.scene.slug} · {data.scene.name}</div>
+			<h1 class="ah-title" style="font-size:22px">#{data.scene.slug} · {data.scene.name}</h1>
 		</div>
 		{#if data.user}
 			<form method="POST" action="?/toggleJoin" style="margin:0">

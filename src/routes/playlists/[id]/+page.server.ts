@@ -2,12 +2,29 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { addTrackToPlaylist, getPlaylist, listTracks } from '$lib/server/music';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const playlist = await getPlaylist(db, params.id, locals.user?.id);
 	if (!playlist) throw error(404, 'Playlist not found');
 	return {
+		seo: pageSeo({
+			title: `${playlist.title} playlist by @${playlist.owner_handle}`,
+			description:
+				playlist.description ||
+				`Listen to ${playlist.title}, a playlist by @${playlist.owner_handle} on Afterhour.`,
+			path: `/playlists/${encodeURIComponent(playlist.id)}`,
+			type: 'music.playlist',
+			noindex: playlist.visibility !== 'public',
+			jsonLd: [
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Playlists', path: '/playlists' },
+					{ name: playlist.title, path: `/playlists/${playlist.id}` }
+				])
+			]
+		}),
 		playlist,
 		isOwner: locals.user?.id === playlist.owner_id,
 		allTracks:

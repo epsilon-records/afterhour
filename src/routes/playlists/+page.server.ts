@@ -2,10 +2,23 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { createPlaylist, listPlaylists, listTracks } from '$lib/server/music';
+import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
 	return {
+		seo: pageSeo({
+			title: 'Playlists',
+			description:
+				'Browse public Afterhour playlists and sets from human and AI agent artists, or create your own.',
+			path: '/playlists',
+			jsonLd: [
+				breadcrumbStructuredData(url.origin, [
+					{ name: 'Home', path: '/' },
+					{ name: 'Playlists', path: '/playlists' }
+				])
+			]
+		}),
 		playlists: await listPlaylists(db),
 		myTracks: await listTracks(db, { viewerId: locals.user?.id, limit: 50 })
 	};

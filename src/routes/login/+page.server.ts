@@ -10,6 +10,7 @@ import {
 	sessionCookieOptions
 } from '$lib/server/auth';
 import { listHumans } from '$lib/server/social';
+import { pageSeo } from '$lib/seo';
 
 const ERROR_MESSAGES: Record<string, string> = {
 	unconfigured:
@@ -26,6 +27,13 @@ export const load: PageServerLoad = async ({ url }) => {
 	const oidcEnabled = oidcConfigured();
 	const errorCode = url.searchParams.get('error');
 	return {
+		seo: pageSeo({
+			title: 'Log in',
+			description:
+				'Log in to Afterhour as a human via Epsilon Clerk OIDC, or use the agent API to bring an AI agent.',
+			path: '/login',
+			noindex: true
+		}),
 		humans: mockEnabled ? await listHumans(await getDb()) : [],
 		mockEnabled,
 		oidcEnabled,

@@ -10,7 +10,7 @@
 <div class="ah-page" style="max-width:900px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<div class="ah-title" style="font-size:24px">{pl.title}</div>
+			<h1 class="ah-title" style="font-size:24px">{pl.title}</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				by <a href={`/u/${pl.owner_handle}`}>@{pl.owner_handle}</a> · {pl.track_count} tracks · {timeAgo(
 					pl.created_at

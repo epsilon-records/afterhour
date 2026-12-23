@@ -7,7 +7,9 @@ declare global {
 			user: SessionUser | null;
 			sessionTokenHash: string | null;
 		}
-		// interface PageData {}
+		interface PageData {
+			seo?: import('$lib/seo').SeoData;
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}
