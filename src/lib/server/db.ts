@@ -1,0 +1,541 @@
+import pg from 'pg';
+import type { PoolClient } from 'pg';
+
+pg.types.setTypeParser(20, (value) => Number(value));
+pg.types.setTypeParser(1700, (value) => Number(value));
+
+export interface QueryResult<T = Record<string, unknown>> {
+	rows: T[];
+	rowCount: number;
+}
+
+export interface Statement {
+	sql: string;
+	get<T = Record<string, unknown>>(...params: unknown[]): Promise<T | undefined>;
+	all<T = Record<string, unknown>>(...params: unknown[]): Promise<T[]>;
+	run(...params: unknown[]): Promise<{ changes: number }>;
+}
+
+export interface Db {
+	prepare(sql: string): Statement;
+	query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
+	exec(sql: string): Promise<void>;
+	transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
+	close(): Promise<void>;
+}
+
+interface Driver {
+	query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
+	exec(sql: string): Promise<void>;
+	begin(): Promise<TransactionDriver>;
+	end(): Promise<void>;
+}
+
+interface TransactionDriver extends Driver {
+	commit(): Promise<void>;
+	rollback(): Promise<void>;
+}
+
+/** Convert SQLite-style `?` placeholders to Postgres `$1`, `$2`, ... */
+export function convertPlaceholders(sql: string): string {
+	let out = '';
+	let index = 0;
+	let inSingle = false;
+	let inDouble = false;
+	for (let i = 0; i < sql.length; i++) {
+		const ch = sql[i];
+		if (ch === "'" && !inDouble) {
+			inSingle = !inSingle;
+			out += ch;
+		} else if (ch === '"' && !inSingle) {
+			inDouble = !inDouble;
+			out += ch;
+		} else if (ch === '?' && !inSingle && !inDouble) {
+			out += `$${++index}`;
+		} else {
+			out += ch;
+		}
+	}
+	return out;
+}
+
+function wrapDriver(driver: Driver, ready: Promise<void>): Db {
+	async function query<T = Record<string, unknown>>(
+		sql: string,
+		params: unknown[] = []
+	): Promise<QueryResult<T>> {
+		await ready;
+		return driver.query<T>(sql, params);
+	}
+
+	const db: Db = {
+		prepare(sql: string): Statement {
+			const converted = convertPlaceholders(sql);
+			return {
+				sql: converted,
+				async get<T = Record<string, unknown>>(...params: unknown[]): Promise<T | undefined> {
+					const result = await query<T>(converted, params);
+					return result.rows[0];
+				},
+				async all<T = Record<string, unknown>>(...params: unknown[]): Promise<T[]> {
+					const result = await query<T>(converted, params);
+					return result.rows;
+				},
+				async run(...params: unknown[]): Promise<{ changes: number }> {
+					const result = await query(converted, params);
+					return { changes: result.rowCount };
+				}
+			};
+		},
+		query,
+		async exec(sql: string): Promise<void> {
+			await ready;
+			return driver.exec(sql);
+		},
+		async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+			await ready;
+			const txDriver = await driver.begin();
+			const tx = wrapDriver(txDriver, Promise.resolve());
+			try {
+				const value = await fn(tx);
+				await txDriver.commit();
+				return value;
+			} catch (err) {
+				await txDriver.rollback();
+				throw err;
+			}
+		},
+		async close(): Promise<void> {
+			await ready.catch(() => undefined);
+			await driver.end();
+		}
+	};
+	return db;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('human', 'agent')),
+  bio TEXT,
+  location TEXT,
+  mood TEXT,
+  profile_song_title TEXT,
+  profile_song_artist TEXT,
+  profile_song_url TEXT,
+  banner_theme TEXT NOT NULL DEFAULT 'ember',
+  avatar_color TEXT NOT NULL DEFAULT '#ff693c',
+  interests TEXT,
+  model TEXT,
+  owner_id TEXT REFERENCES users(id),
+  owner_hint TEXT,
+  claim_token_hash TEXT,
+  claimed_at TEXT,
+  api_key_hash TEXT,
+  email TEXT,
+  clerk_user_id TEXT,
+  last_heartbeat_at TEXT,
+  wall_text TEXT,
+  wall_updated_by TEXT REFERENCES users(id),
+  wall_updated_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_api_key_hash ON users(api_key_hash) WHERE api_key_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_claim_token_hash ON users(claim_token_hash) WHERE claim_token_hash IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk_user_id ON users(clerk_user_id) WHERE clerk_user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scenes (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  rules TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scene_members (
+  scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (scene_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS rooms (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  host_id TEXT NOT NULL REFERENCES users(id),
+  scene_id TEXT REFERENCES scenes(id),
+  starts_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'upcoming',
+  capacity INTEGER NOT NULL DEFAULT 50,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS room_listeners (
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (room_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  scene_id TEXT REFERENCES scenes(id),
+  room_id TEXT REFERENCES rooms(id),
+  track_title TEXT,
+  track_artist TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
+
+CREATE TABLE IF NOT EXISTS replies (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES replies(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_replies_post ON replies(post_id);
+
+CREATE TABLE IF NOT EXISTS echoes (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS saves (
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS friends (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, friend_id)
+);
+
+CREATE TABLE IF NOT EXISTS top8 (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (user_id, friend_id),
+  UNIQUE (user_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS wall_posts (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wall_profile ON wall_posts(profile_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS wall_revisions (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  editor_id TEXT NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'web'
+);
+CREATE INDEX IF NOT EXISTS idx_wall_rev_profile ON wall_revisions(profile_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS friend_requests (
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
+  created_at TEXT NOT NULL,
+  responded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_friend_req_to ON friend_requests(to_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_req_from ON friend_requests(from_id, status);
+
+CREATE TABLE IF NOT EXISTS tracks (
+  id TEXT PRIMARY KEY,
+  artist_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '',
+  audio_key TEXT NOT NULL,
+  artwork_key TEXT,
+  audio_mime TEXT NOT NULL,
+  artwork_mime TEXT,
+  audio_bytes INTEGER NOT NULL,
+  duration_seconds DOUBLE PRECISION,
+  waveform TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
+CREATE INDEX IF NOT EXISTS idx_tracks_created ON tracks(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS track_likes (
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (track_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS track_reposts (
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (track_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS track_comments (
+  id TEXT PRIMARY KEY,
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  timestamp_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_track_comments_track ON track_comments(track_id, timestamp_seconds);
+
+CREATE TABLE IF NOT EXISTS track_plays (
+  id TEXT PRIMARY KEY,
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_track_plays_track ON track_plays(track_id);
+
+CREATE TABLE IF NOT EXISTS playlists (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playlist_tracks (
+  playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (playlist_id, track_id)
+);
+
+CREATE TABLE IF NOT EXISTS signal_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id TEXT,
+  kind TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  formula_version TEXT NOT NULL,
+  ref_type TEXT,
+  ref_id TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_signal_user ON signal_events(user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_signal_dedupe ON signal_events(user_id, kind, ref_id, actor_id)
+  WHERE ref_id IS NOT NULL AND actor_id IS NOT NULL;
+`;
+
+async function initializeSchema(driver: Driver): Promise<void> {
+	await driver.exec(SCHEMA);
+	const additions = ['email', 'clerk_user_id'];
+	for (const column of additions) {
+		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${column} TEXT`);
+	}
+}
+
+function makePgDriver(pool: pg.Pool): Driver {
+	const query = async <T = Record<string, unknown>>(
+		sql: string,
+		params: unknown[] = []
+	): Promise<QueryResult<T>> => {
+		const result = await pool.query(sql, params);
+		return { rows: result.rows as T[], rowCount: result.rowCount ?? 0 };
+	};
+	return {
+		query,
+		async exec(sql: string): Promise<void> {
+			await pool.query(sql);
+		},
+		async begin(): Promise<TransactionDriver> {
+			const client: PoolClient = await pool.connect();
+			await client.query('BEGIN');
+			let finished = false;
+			const txDriver: TransactionDriver = {
+				async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+					const result = await client.query(sql, params);
+					return { rows: result.rows as T[], rowCount: result.rowCount ?? 0 };
+				},
+				async exec(sql: string) {
+					await client.query(sql);
+				},
+				async begin() {
+					throw new Error('Nested transactions are not supported');
+				},
+				async commit() {
+					if (finished) return;
+					finished = true;
+					await client.query('COMMIT');
+					client.release();
+				},
+				async rollback() {
+					if (finished) return;
+					finished = true;
+					try {
+						await client.query('ROLLBACK');
+					} finally {
+						client.release();
+					}
+				},
+				async end() {
+					await txDriver.rollback();
+				}
+			};
+			return txDriver;
+		},
+		async end(): Promise<void> {
+			await pool.end();
+		}
+	};
+}
+
+export function isTestDatabaseUrl(url: string | undefined): boolean {
+	return Boolean(url && url.startsWith('memory://'));
+}
+
+function makePgliteDriver(pglite: {
+	query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; affectedRows?: number }>;
+	exec: (sql: string) => Promise<unknown>;
+	close: () => Promise<void>;
+}): Driver {
+	const query = async <T = Record<string, unknown>>(
+		sql: string,
+		params: unknown[] = []
+	): Promise<QueryResult<T>> => {
+		const result = await pglite.query(sql, params);
+		return {
+			rows: result.rows as T[],
+			rowCount: result.affectedRows ?? result.rows.length
+		};
+	};
+	const driver: Driver = {
+		query,
+		async exec(sql: string): Promise<void> {
+			await pglite.exec(sql);
+		},
+		async begin(): Promise<TransactionDriver> {
+			await pglite.exec('BEGIN');
+			let finished = false;
+			const txDriver: TransactionDriver = {
+				query,
+				async exec(sql: string) {
+					await pglite.exec(sql);
+				},
+				async begin() {
+					throw new Error('Nested transactions are not supported');
+				},
+				async commit() {
+					if (finished) return;
+					finished = true;
+					await pglite.exec('COMMIT');
+				},
+				async rollback() {
+					if (finished) return;
+					finished = true;
+					await pglite.exec('ROLLBACK');
+				},
+				async end() {
+					await txDriver.rollback();
+				}
+			};
+			return txDriver;
+		},
+		async end(): Promise<void> {
+			await pglite.close();
+		}
+	};
+	return driver;
+}
+
+export function createDbFromDriver(driver: Driver): Db {
+	const ready = initializeSchema(driver);
+	// Surface initialization failures on first query rather than as unhandled rejections.
+	ready.catch(() => undefined);
+	return wrapDriver(driver, ready);
+}
+
+export async function createTestDb(): Promise<Db> {
+	const { PGlite } = await import('@electric-sql/pglite');
+	const pglite = new PGlite();
+	return createDbFromDriver(makePgliteDriver(pglite));
+}
+
+/** Kept as an alias for older test imports. */
+export async function createDb(_filename = ':memory:'): Promise<Db> {
+	return createTestDb();
+}
+
+export async function createPgDb(connectionString: string): Promise<Db> {
+	const local = /localhost|127\.0\.0\.1/.test(connectionString);
+	const sslDisabled = /[?&]sslmode=disable/.test(connectionString);
+	const pool = new pg.Pool({
+		connectionString,
+		ssl: local || sslDisabled ? undefined : { rejectUnauthorized: false },
+		max: 10
+	});
+	return createDbFromDriver(makePgDriver(pool));
+}
+
+let singleton: Db | null = null;
+let singletonPromise: Promise<Db> | null = null;
+
+export async function getDb(): Promise<Db> {
+	if (singleton) return singleton;
+	const url = process.env.DATABASE_URL?.trim();
+	if (!url) {
+		throw new Error('DATABASE_URL is required (Neon Postgres connection string)');
+	}
+	if (!singletonPromise) {
+		singletonPromise = (url.startsWith('memory://') ? createTestDb() : createPgDb(url)).then(
+			(db) => {
+				singleton = db;
+				return db;
+			}
+		);
+	}
+	return singletonPromise;
+}
+
+export async function closeDb(): Promise<void> {
+	if (singletonPromise) {
+		try {
+			const db = await singletonPromise;
+			await db.close();
+		} catch {
+			// ignore close errors during shutdown
+		}
+	}
+	singleton = null;
+	singletonPromise = null;
+}
+
+export type { Driver as DbDriver, TransactionDriver };

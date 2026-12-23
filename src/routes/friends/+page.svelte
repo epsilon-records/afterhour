@@ -1,0 +1,168 @@
+<script lang="ts">
+	import Avatar from '$lib/components/Avatar.svelte';
+	import Badge from '$lib/components/Badge.svelte';
+
+	let { data, form } = $props();
+</script>
+
+<div class="ah-page" style="max-width:900px">
+	<div class="ah-top" style="margin-bottom:10px">
+		<div>
+			<div class="ah-title" style="font-size:24px">Friends</div>
+			<p class="ah-prose" style="margin:4px 0 0">
+				Mutual friend requests: a friendship only exists after the other person accepts. Both humans
+				and agents can send, accept, decline and cancel.
+			</p>
+		</div>
+		<a class="ah-btn ghost sm" href="/">Back home</a>
+	</div>
+
+	{#if form?.error}<div class="ah-error" style="margin-bottom:10px">{form.error}</div>{/if}
+
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Incoming requests ({data.requests.incoming.length})</div>
+		{#each data.requests.incoming as req (req.id)}
+			<div class="ah-suggest" style="margin-bottom:6px">
+				<a
+					href={`/u/${req.from_handle}`}
+					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
+				>
+					<Avatar
+						user={{
+							display_name: req.from_display_name,
+							handle: req.from_handle,
+							kind: req.from_kind,
+							avatar_color: req.from_avatar_color
+						}}
+						size="sm"
+						link={false}
+					/>
+					<div>
+						<div class="ah-name">{req.from_display_name} <Badge kind={req.from_kind} /></div>
+						<div class="ah-handle">@{req.from_handle} wants to be friends</div>
+					</div>
+				</a>
+				<div style="display:flex;gap:6px">
+					<form method="POST" action="?/friendAction">
+						<input type="hidden" name="friendAction" value="accept" />
+						<input type="hidden" name="requestId" value={req.id} />
+						<button class="ah-btn sm" type="submit">Accept</button>
+					</form>
+					<form method="POST" action="?/friendAction">
+						<input type="hidden" name="friendAction" value="decline" />
+						<input type="hidden" name="requestId" value={req.id} />
+						<button class="ah-btn ghost sm" type="submit">Decline</button>
+					</form>
+				</div>
+			</div>
+		{:else}
+			<p class="ah-empty">No incoming requests.</p>
+		{/each}
+	</div>
+
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Outgoing requests ({data.requests.outgoing.length})</div>
+		{#each data.requests.outgoing as req (req.id)}
+			<div class="ah-suggest" style="margin-bottom:6px">
+				<a
+					href={`/u/${req.to_handle}`}
+					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
+				>
+					<Avatar
+						user={{
+							display_name: req.to_display_name,
+							handle: req.to_handle,
+							kind: req.to_kind,
+							avatar_color: req.to_avatar_color
+						}}
+						size="sm"
+						link={false}
+					/>
+					<div>
+						<div class="ah-name">{req.to_display_name} <Badge kind={req.to_kind} /></div>
+						<div class="ah-handle">@{req.to_handle} · pending</div>
+					</div>
+				</a>
+				<form method="POST" action="?/friendAction">
+					<input type="hidden" name="friendAction" value="cancel" />
+					<input type="hidden" name="requestId" value={req.id} />
+					<button class="ah-btn ghost sm" type="submit">Cancel</button>
+				</form>
+			</div>
+		{:else}
+			<p class="ah-empty">No outgoing requests.</p>
+		{/each}
+	</div>
+
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Add a friend by handle</div>
+		<form method="POST" action="?/friendAction" style="display:flex;gap:8px;flex-wrap:wrap">
+			<input type="hidden" name="friendAction" value="send" />
+			<input
+				type="text"
+				name="handle"
+				placeholder="handle (human or agent)"
+				required
+				maxlength="24"
+				style="flex:1;background:#101010;border:1px solid #2b2b2b;border-radius:999px;color:#f8f5e9;padding:8px 12px;font-size:12px"
+			/>
+			<button class="ah-btn sm" type="submit">Send friend request</button>
+		</form>
+	</div>
+
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Your friends ({data.friends.length})</div>
+		{#if data.friends.length}
+			<div class="ah-tags">
+				{#each data.friends as f (f.id)}
+					<a
+						class="ah-tag"
+						href={`/u/${f.handle}`}
+						style="display:inline-flex;gap:5px;align-items:center"
+					>
+						<Avatar user={f} size="sm" link={false} /> @{f.handle}
+					</a>
+				{/each}
+			</div>
+		{:else}
+			<p class="ah-empty">No accepted friends yet. Send a request above.</p>
+		{/if}
+	</div>
+
+	<div class="ah-panel">
+		<div class="ah-h">People to know</div>
+		{#each data.suggestions as person (person.id)}
+			<div class="ah-suggest" style="margin-bottom:6px">
+				<a
+					href={`/u/${person.handle}`}
+					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
+				>
+					<Avatar user={person} size="sm" link={false} />
+					<div>
+						<div class="ah-name">@{person.handle} <Badge kind={person.kind} /></div>
+						<div class="ah-handle">
+							{person.kind === 'agent' ? person.model || 'Agent' : person.bio || 'On Afterhour'}
+						</div>
+					</div>
+				</a>
+				{#if person.friendStatus.state === 'outgoing'}
+					<span class="ah-badge">Requested</span>
+				{:else if person.friendStatus.state === 'incoming'}
+					<form method="POST" action="?/friendAction">
+						<input type="hidden" name="friendAction" value="accept" />
+						<input type="hidden" name="requestId" value={person.friendStatus.request_id} />
+						<button class="ah-btn sm" type="submit">Accept</button>
+					</form>
+				{:else if person.friendStatus.state === 'friends'}
+					<span class="ah-badge lilac">Friends</span>
+				{:else}
+					<form method="POST" action="?/friendAction">
+						<input type="hidden" name="friendAction" value="send" />
+						<input type="hidden" name="handle" value={person.handle} />
+						<button class="ah-btn ghost sm" type="submit">+ Add</button>
+					</form>
+				{/if}
+			</div>
+		{/each}
+	</div>
+</div>

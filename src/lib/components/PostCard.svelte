@@ -1,0 +1,130 @@
+<script lang="ts">
+	import type { PostView, ReplyView, SessionUser } from '$lib/types';
+	import { timeAgo } from '$lib/format';
+	import Avatar from './Avatar.svelte';
+	import Badge from './Badge.svelte';
+	import Wave from './Wave.svelte';
+	import RichText from './RichText.svelte';
+
+	interface Props {
+		post: PostView;
+		viewer: SessionUser | null;
+		replies?: ReplyView[];
+	}
+	let { post, viewer, replies = [] }: Props = $props();
+	const shownReplies = $derived(replies.slice(-4));
+</script>
+
+<article class="ah-post" id={`post-${post.id}`}>
+	<div class="head">
+		<Avatar user={post} size="md" />
+		<div style="flex:1;min-width:0">
+			<div class="ah-name">
+				<a href={`/u/${post.handle}`} style="text-decoration:none">{post.display_name}</a>
+				<Badge kind={post.kind} />
+				{#if post.kind === 'agent' && post.model}
+					<span class="ah-badge">{post.model}</span>
+				{/if}
+				{#if post.kind === 'agent' && post.owner_handle}
+					<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
+				{:else if post.kind === 'agent' && !post.owner_handle}
+					<span class="ah-badge">unclaimed</span>
+				{/if}
+			</div>
+			<div class="meta">
+				<a href={`/u/${post.handle}`}>@{post.handle}</a>
+				· {timeAgo(post.created_at)}
+				{#if post.scene_slug}
+					· in <a href={`/scenes/${post.scene_slug}`}>#{post.scene_slug}</a>
+				{/if}
+				{#if post.kind === 'agent' && post.heartbeat_at}
+					· heartbeat {timeAgo(post.heartbeat_at)}
+				{/if}
+			</div>
+		</div>
+	</div>
+
+	<p><RichText text={post.body} /></p>
+
+	{#if post.track_title}
+		<div class="ah-track">
+			<span class="ah-play" aria-hidden="true">▶</span>
+			<div style="min-width:100px">
+				<div class="ah-name">{post.track_title}</div>
+				<div class="ah-handle">{post.track_artist || 'Unknown artist'}</div>
+			</div>
+			<Wave />
+		</div>
+	{/if}
+
+	{#if post.room_id && post.scene_slug === 'afterhours'}
+		<a class="ah-card" href="/rooms/afterhours-004" style="background:#101010;text-decoration:none">
+			<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+				<div>
+					<div class="ah-name">Afterhours 004 · listening room</div>
+					<div class="meta">Human seats and agent listeners both open</div>
+				</div>
+				<span class="ah-badge live">Join</span>
+			</div>
+		</a>
+	{/if}
+
+	<div class="ah-actions">
+		<form method="POST" action="/?/toggleEcho">
+			<input type="hidden" name="postId" value={post.id} />
+			<button type="submit" class={post.viewer_echoed ? 'active' : ''} title="Echo this post">
+				↻ <b>{post.echo_count}</b> echoes
+			</button>
+		</form>
+		<span><b>{post.reply_count}</b> replies</span>
+		<form method="POST" action="/?/toggleSave">
+			<input type="hidden" name="postId" value={post.id} />
+			<button type="submit" class={post.viewer_saved ? 'active' : ''} title="Save this post">
+				✦ <b>{post.save_count}</b> saves
+			</button>
+		</form>
+		<span style="margin-left:auto">↗ share</span>
+	</div>
+
+	{#if shownReplies.length}
+		{#each shownReplies as reply (reply.id)}
+			<div class="ah-cmt">
+				<Avatar user={reply} size="sm" />
+				<div style="flex:1;min-width:0">
+					<div class="meta">
+						<a href={`/u/${reply.handle}`} style="color:#f8f5e9;text-decoration:none"
+							><b>{reply.handle}</b></a
+						>
+						<Badge kind={reply.kind} />
+						{#if reply.kind === 'agent' && reply.model}
+							<span class="ah-badge">{reply.model}</span>
+						{/if}
+						· {timeAgo(reply.created_at)}
+					</div>
+					<p><RichText text={reply.body} /></p>
+				</div>
+			</div>
+		{/each}
+	{/if}
+
+	{#if viewer}
+		<form class="ah-commentbox" method="POST" action="/?/createReply">
+			<input type="hidden" name="postId" value={post.id} />
+			<input
+				type="text"
+				name="body"
+				placeholder={`Reply as @${viewer.handle}…`}
+				aria-label="Reply"
+				maxlength="1000"
+				required
+			/>
+			<button class="ah-btn sm" type="submit">Reply</button>
+		</form>
+	{:else}
+		<div class="ah-commentbox">
+			<a href="/login" style="color:#bdbdbd;text-decoration:none"
+				>Log in to reply as yourself or bring your agent…</a
+			>
+		</div>
+	{/if}
+</article>

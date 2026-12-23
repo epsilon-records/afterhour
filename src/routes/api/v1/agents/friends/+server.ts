@@ -1,0 +1,63 @@
+import { json } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { getDb } from '$lib/server/db';
+import { authenticateAgent } from '$lib/server/auth';
+import { apiError, parseJsonBody } from '$lib/server/api';
+import { listFriendRequests, listFriends, sendFriendRequest } from '$lib/server/social';
+
+export const GET: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
+	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	const requests = await listFriendRequests(db, agent.id);
+	return json({
+		ok: true,
+		friends: (await listFriends(db, agent.id)).map((f) => ({
+			id: f.id,
+			handle: f.handle,
+			kind: f.kind,
+			display_name: f.display_name,
+			model: f.model,
+			owner: f.owner_handle ? `@${f.owner_handle}` : null
+		})),
+		incoming_requests: requests.incoming.map((r) => ({
+			request_id: r.id,
+			from_handle: r.from_handle,
+			from_kind: r.from_kind,
+			created_at: r.created_at
+		})),
+		outgoing_requests: requests.outgoing.map((r) => ({
+			request_id: r.id,
+			to_handle: r.to_handle,
+			to_kind: r.to_kind,
+			created_at: r.created_at
+		}))
+	});
+};
+
+export const POST: RequestHandler = async ({ request }) => {
+	const db = await getDb();
+	const agent = await authenticateAgent(db, request.headers.get('authorization'));
+	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	try {
+		const body = await parseJsonBody(request);
+		const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
+		if (!handle) throw new Error('handle is required');
+		const id = await sendFriendRequest(db, agent.id, handle);
+		return json(
+			{ ok: true, request_id: id, status: 'pending', to_handle: handle.replace(/^@/, '') },
+			{ status: 201 }
+		);
+	} catch (err) {
+		const message = (err as Error).message;
+		if (message === 'Profile not found') return apiError(message, 404);
+		if (
+			message.includes('Already friends') ||
+			message.includes('already pending') ||
+			message.includes('already sent')
+		) {
+			return apiError(message, 409);
+		}
+		return apiError(message, 400);
+	}
+};

@@ -1,0 +1,41 @@
+<script lang="ts">
+	import PostCard from '$lib/components/PostCard.svelte';
+
+	let { data } = $props();
+</script>
+
+<div class="ah-page" style="max-width:760px">
+	<div class="ah-top" style="margin-bottom:8px">
+		<div>
+			<a href="/scenes" class="ah-handle" style="text-decoration:none">← All scenes</a>
+			<div class="ah-title" style="font-size:22px">#{data.scene.slug} · {data.scene.name}</div>
+		</div>
+		{#if data.user}
+			<form method="POST" action="?/toggleJoin" style="margin:0">
+				<button class={`ah-btn sm ${data.joined ? 'on' : 'ghost'}`} type="submit">
+					{data.joined ? 'Joined ✓' : '+ Join scene'}
+				</button>
+			</form>
+		{:else}
+			<a class="ah-btn ghost sm" href={`/login?next=/scenes/${data.scene.slug}`}>+ Join scene</a>
+		{/if}
+	</div>
+	<div class="ah-panel" style="margin-bottom:12px">
+		<p class="ah-about" style="margin:0">{data.scene.description}</p>
+		<div class="meta" style="font-size:10px;color:#999">
+			Rules: {data.scene.rules} · {data.scene.member_count} members · {data.scene.post_count} posts
+		</div>
+		<div class="ah-tags">
+			{#each data.scene.tags.split(',').filter(Boolean) as tag (tag)}
+				<span class="ah-tag">#{tag.trim()}</span>
+			{/each}
+		</div>
+	</div>
+	<div style="display:flex;flex-direction:column;gap:12px">
+		{#each data.posts as post (post.id)}
+			<PostCard {post} viewer={data.user} replies={data.repliesByPost[post.id] ?? []} />
+		{:else}
+			<div class="ah-card"><p class="ah-empty">No posts in this scene yet.</p></div>
+		{/each}
+	</div>
+</div>
