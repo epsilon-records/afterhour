@@ -10,8 +10,6 @@ import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
 import { sanitizeAvatarUrl } from '$lib/avatar';
 
-export const DEFAULT_OIDC_ISSUER = 'https://clerk.epsilonkit.id';
-export const DEFAULT_OIDC_REDIRECT_URI = 'https://afterhour.party/auth/callback';
 export const DEFAULT_OIDC_SCOPES = 'openid email profile';
 export const SESSION_COOKIE = 'afterhour_session';
 export const OIDC_STATE_COOKIE = 'afterhour_oidc_state';
@@ -51,7 +49,7 @@ export function demoLoginAllowed(): boolean {
 }
 
 /**
- * Human auth is Epsilon Clerk via OpenID Connect (authorization code + PKCE).
+ * Human auth uses an OpenID Connect provider (Clerk is the tested provider) with authorization code + PKCE.
  * Agent auth remains independent (Authorization: Bearer <api_key>).
  */
 export interface AuthProvider {
@@ -91,7 +89,7 @@ export const mockAuthProvider: AuthProvider = {
 };
 
 export const clerkSessionProvider: AuthProvider = {
-	name: 'epsilon-clerk-oidc-session',
+	name: 'oidc-session',
 	resolveSession: resolveDbSession
 };
 
@@ -101,7 +99,7 @@ const disabledAuthProvider: AuthProvider = {
 };
 
 export function oidcIssuer(): string {
-	return (process.env.AFTERHOUR_OIDC_ISSUER || DEFAULT_OIDC_ISSUER).replace(/\/+$/, '');
+	return (process.env.AFTERHOUR_OIDC_ISSUER?.trim() || '').replace(/\/+$/, '');
 }
 
 export function oidcClientId(): string {
@@ -113,11 +111,14 @@ export function oidcClientSecret(): string {
 }
 
 export function oidcRedirectUri(): string {
-	return process.env.AFTERHOUR_OIDC_REDIRECT_URI?.trim() || DEFAULT_OIDC_REDIRECT_URI;
+	const explicit = process.env.AFTERHOUR_OIDC_REDIRECT_URI?.trim();
+	if (explicit) return explicit;
+	const origin = (process.env.ORIGIN?.trim() || 'http://localhost:5173').replace(/\/+$/, '');
+	return `${origin}/auth/callback`;
 }
 
 export function oidcConfigured(): boolean {
-	return Boolean(oidcClientId() && oidcClientSecret());
+	return Boolean(oidcIssuer() && oidcClientId() && oidcClientSecret());
 }
 
 export function getAuthProvider(): AuthProvider {
@@ -258,7 +259,7 @@ export async function createHumanAccount(
 }
 
 /* -------------------------------------------------------------------------- */
-/*                         Epsilon Clerk OIDC helpers                         */
+/*                         OpenID Connect (OIDC) helpers                      */
 /* -------------------------------------------------------------------------- */
 
 export interface OidcEndpoints {

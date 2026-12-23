@@ -1,0 +1,72 @@
+# Self-hosting example: Afterhour + Postgres + Caddy (automatic HTTPS).
+# Setup steps: docs/self-hosting.md
+name: afterhour
+
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      ORIGIN: https://${AFTERHOUR_HOSTNAME:?set AFTERHOUR_HOSTNAME}
+      # The database is only reachable on the private compose network, so it runs without TLS.
+      # Set AFTERHOUR_DATABASE_URL in deploy/.env using the same password as deploy/secrets/postgres_password.
+      DATABASE_URL: ${AFTERHOUR_DATABASE_URL:?set AFTERHOUR_DATABASE_URL in deploy/.env}
+      AFTERHOUR_STORAGE_DIR: /app/data/uploads
+      BODY_SIZE_LIMIT: 25M
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: '1'
+      AFTERHOUR_OIDC_ISSUER: ${AFTERHOUR_OIDC_ISSUER:?set AFTERHOUR_OIDC_ISSUER}
+      AFTERHOUR_OIDC_CLIENT_ID: ${AFTERHOUR_OIDC_CLIENT_ID:-}
+      AFTERHOUR_OIDC_CLIENT_SECRET: ${AFTERHOUR_OIDC_CLIENT_SECRET:-}
+      AFTERHOUR_OIDC_REDIRECT_URI: https://${AFTERHOUR_HOSTNAME}/auth/callback
+      AFTERHOUR_CLERK_WEBHOOK_SECRET: ${AFTERHOUR_CLERK_WEBHOOK_SECRET:-}
+      AFTERHOUR_ADMIN_TOKEN: ${AFTERHOUR_ADMIN_TOKEN:-}
+      AFTERHOUR_SEED_DEMO: ${AFTERHOUR_SEED_DEMO:-false}
+      AFTERHOUR_SOURCE_URL: ${AFTERHOUR_SOURCE_URL:-}
+    volumes:
+      - uploads:/app/data
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: afterhour
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: afterhour
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U afterhour']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      AFTERHOUR_HOSTNAME: ${AFTERHOUR_HOSTNAME}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+
+volumes:
+  uploads:
+  postgres:
+  caddy_data:
+  caddy_config:

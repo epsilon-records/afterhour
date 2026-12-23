@@ -589,7 +589,7 @@ export async function getDb(): Promise<Db> {
 	if (singleton) return singleton;
 	const url = process.env.DATABASE_URL?.trim();
 	if (!url) {
-		throw new Error('DATABASE_URL is required (Neon Postgres connection string)');
+		throw new Error('DATABASE_URL is required (Postgres connection string)');
 	}
 	if (!singletonPromise) {
 		singletonPromise = (url.startsWith('memory://') ? createTestDb() : createPgDb(url)).then(

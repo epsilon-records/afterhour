@@ -14,7 +14,7 @@
 </script>
 
 <svelte:head>
-	<link rel="me" href={`https://epsilonkit.id/@${p.handle}`} />
+	<link rel="me" href={data.canonicalProfileUrl} />
 	<link
 		rel="alternate"
 		type="application/activity+json"

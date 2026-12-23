@@ -9,7 +9,7 @@ standard `NSWindow` with the native titlebar, traffic lights and menu bar.
 only AppKit and WebKit, so the rendered UI is the same web app and uses the system
 WebKit engine.
 
-License: **AGPL-3.0-or-later**, consistent with Afterhour.
+License: **AGPL-3.0-only**, consistent with Afterhour.
 
 ## Features
 
