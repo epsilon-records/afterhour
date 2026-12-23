@@ -1,10 +1,12 @@
 import type { Db } from './db';
 import { getDb } from './db';
+import { federationConfig } from './federation';
 
 /**
- * Afterhour handles and epsilonkit.id usernames are registered separately, so an equal name says
- * nothing about who owns it. A link exists only while the identity service has recently confirmed
- * that the same sign-in account owns both. Anything else, including an error, means "not linked".
+ * Handles here and usernames on the canonical federation service are registered separately, so an
+ * equal name says nothing about who owns it. A link exists only while the identity service has
+ * recently confirmed that the same sign-in account owns both. Anything else, including an error,
+ * means "not linked".
  */
 export const DEFAULT_IDENTITY_CHECK_URL = 'https://epsilonkit.id/api/internal/profile-owner';
 export const IDENTITY_CHECK_TIMEOUT_MS = 3000;
@@ -18,8 +20,12 @@ const REFRESH_BATCH_SIZE = 50;
 
 export type OwnerCheck = keyof typeof RECHECK_AFTER_MS;
 
+/** The shared secret, or '' when links are off: no secret, or no separate canonical service. */
 function checkToken(): string {
-	return process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN?.trim() ?? '';
+	const { domain, canonicalDomain } = federationConfig();
+	return domain === canonicalDomain
+		? ''
+		: (process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN?.trim() ?? '');
 }
 
 /** Ask the identity service whether `ownerId` owns `username`. Never throws. */
@@ -109,7 +115,7 @@ export async function refreshDueIdentityLinks(db: Db, now = Date.now()): Promise
 	return checked;
 }
 
-/** Which of these handles have a current, verified epsilonkit.id link. Reads stored results only. */
+/** Which of these handles have a current, verified link. Reads stored results only. */
 export async function linkedHandles(
 	db: Db,
 	handles: string[],
@@ -132,7 +138,7 @@ export async function linkedHandles(
 
 let refreshTimer: NodeJS.Timeout | null = null;
 
-/** Start the periodic background recheck. Does nothing without a token, or when already started. */
+/** Start the periodic background recheck. Does nothing when links are off or when already started. */
 export function startIdentityLinkRefresh(): void {
 	if (refreshTimer || !checkToken()) return;
 	let running = false;
@@ -142,7 +148,7 @@ export function startIdentityLinkRefresh(): void {
 		try {
 			await refreshDueIdentityLinks(await getDb());
 		} catch {
-			console.error('Could not refresh epsilonkit.id links');
+			console.error('Could not refresh identity links');
 		} finally {
 			running = false;
 		}

@@ -89,9 +89,13 @@ beforeEach(() => {
 	const { port } = server.address() as AddressInfo;
 	process.env.AFTERHOUR_IDENTITY_CHECK_URL = `http://127.0.0.1:${port}/check`;
 	process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN = TOKEN;
+	process.env.AFTERHOUR_FEDERATION_BASE_URL = 'https://epsilonkit.id';
+	process.env.ORIGIN = ORIGIN;
 });
 afterAll(async () => {
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_URL;
+	delete process.env.AFTERHOUR_FEDERATION_BASE_URL;
+	delete process.env.ORIGIN;
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
 	server.closeAllConnections();
 	server.close();
@@ -249,6 +253,16 @@ describe('identity checks fail closed', () => {
 		delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
 		expect(await checkProfileOwner(user.handle, 'x')).toBe('unavailable');
 		expect((await linkedHandles(db, [user.handle])).size).toBe(0);
+		expect(requests).toHaveLength(1);
+	});
+
+	it('when this instance has no separate identity service', async () => {
+		const user = await person();
+		await refreshIdentityLink(db, user.id);
+		delete process.env.AFTERHOUR_FEDERATION_BASE_URL;
+		expect((await linkedHandles(db, [user.handle])).size).toBe(0);
+		expect(await refreshIdentityLink(db, user.id)).toBeNull();
+		expect(await surfaces(user.handle)).not.toContain('epsilonkit.id');
 		expect(requests).toHaveLength(1);
 	});
 

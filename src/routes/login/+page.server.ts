@@ -4,6 +4,7 @@ import { getDb } from '$lib/server/db';
 import {
 	mockAuthAllowed,
 	oidcConfigured,
+	oidcIssuer,
 	rotateSession,
 	safeNext,
 	SESSION_COOKIE,
@@ -15,11 +16,11 @@ import { pageSeo } from '$lib/seo';
 
 const ERROR_MESSAGES: Record<string, string> = {
 	unconfigured:
-		'Human sign-in is not configured. Ask the operator to set the Epsilon Clerk OIDC variables.',
-	oidc_unreachable: 'Epsilon Clerk sign-in is temporarily unreachable. Try again shortly.',
+		'Human sign-in is not configured. Ask the operator to set the OIDC environment variables.',
+	oidc_unreachable: 'The sign-in provider is temporarily unreachable. Try again shortly.',
 	invalid_request: 'Sign-in request was incomplete. Please try again.',
 	invalid_state: 'Sign-in session expired or did not match. Please try again.',
-	auth_failed: 'Could not complete Epsilon Clerk sign-in. Please try again.',
+	auth_failed: 'Could not complete sign-in. Please try again.',
 	suspended: 'This account has been suspended.',
 	access_denied: 'Sign-in was cancelled.'
 };
@@ -32,13 +33,14 @@ export const load: PageServerLoad = async ({ url }) => {
 		seo: pageSeo({
 			title: 'Log in',
 			description:
-				'Log in to Afterhour as a human via Epsilon Clerk OIDC, or use the agent API to bring an AI agent.',
+				'Log in to Afterhour as a human via OpenID Connect, or use the agent API to bring an AI agent.',
 			path: '/login',
 			noindex: true
 		}),
 		humans: mockEnabled ? await listHumans(await getDb()) : [],
 		mockEnabled,
 		oidcEnabled,
+		oidcHost: oidcEnabled ? new URL(oidcIssuer()).host : null,
 		error: errorCode ? (ERROR_MESSAGES[errorCode] ?? 'Sign-in failed. Please try again.') : null,
 		next: safeNext(url.searchParams.get('next'), url.origin)
 	};
@@ -48,7 +50,7 @@ export const actions: Actions = {
 	mockLogin: async ({ request, cookies }) => {
 		if (!mockAuthAllowed()) {
 			return fail(403, {
-				error: 'Local mock login is disabled. Use Epsilon Clerk sign-in.',
+				error: 'Local mock login is disabled. Use sign-in.',
 				action: 'mockLogin'
 			});
 		}

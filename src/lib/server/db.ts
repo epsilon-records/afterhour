@@ -409,7 +409,8 @@ CREATE TABLE IF NOT EXISTS blocks (
 );
 CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
 
--- Last ownership check of an epsilonkit.id username. verified_at is NULL unless it matched.
+-- Last check that a person also owns the same name on the canonical federation service.
+-- verified_at is NULL unless it matched.
 CREATE TABLE IF NOT EXISTS identity_links (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   username TEXT NOT NULL,
@@ -609,7 +610,7 @@ export async function getDb(): Promise<Db> {
 	if (singleton) return singleton;
 	const url = process.env.DATABASE_URL?.trim();
 	if (!url) {
-		throw new Error('DATABASE_URL is required (Neon Postgres connection string)');
+		throw new Error('DATABASE_URL is required (Postgres connection string)');
 	}
 	if (!singletonPromise) {
 		singletonPromise = (url.startsWith('memory://') ? createTestDb() : createPgDb(url)).then(

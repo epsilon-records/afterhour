@@ -23,8 +23,7 @@ export const GET: RequestHandler = async ({ url }) => {
 			{
 				id: `${url.origin}/api/v1/federation/profiles`,
 				name: 'Afterhour public profiles',
-				summary:
-					'Public Afterhour actors. Actor ids are on epsilonkit.id only for verified accounts.',
+				summary: 'Public Afterhour actors.',
 				totalItems: total,
 				next: nextPageUrl(url, next)
 			}

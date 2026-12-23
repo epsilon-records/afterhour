@@ -5,3 +5,5 @@ data
 package-lock.json
 
 src/lib/legal/*.md
+LICENSE
+CODE_OF_CONDUCT.md

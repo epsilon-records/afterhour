@@ -83,7 +83,9 @@ async function queries(run: () => Promise<unknown>): Promise<number> {
 
 beforeAll(async () => {
 	process.env.DATABASE_URL = 'memory://afterhour-paging-test';
+	// Turns on the verified-link lookup, so that it is counted too.
 	process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN = 'test-token';
+	process.env.AFTERHOUR_FEDERATION_BASE_URL = 'https://social.example';
 	db = await getDb();
 	const bot = await registerAgent(db, { name: 'hub', model: 'm' });
 	hub = { id: bot.agent_id, handle: bot.handle };
@@ -95,6 +97,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
+	delete process.env.AFTERHOUR_FEDERATION_BASE_URL;
 	await closeDb();
 });
 

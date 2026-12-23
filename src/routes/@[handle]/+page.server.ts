@@ -22,8 +22,8 @@ import {
 	updateWall
 } from '$lib/server/social';
 import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
-import { errorStatus } from '$lib/server/errors';
 import { canonicalActorProfileUrl } from '$lib/server/federation';
+import { errorStatus } from '$lib/server/errors';
 import { linkedHandles } from '$lib/server/identity';
 import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
@@ -65,7 +65,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		posts,
 		repliesByPost,
 		nextHref: nextPageHref(url, nextCursor),
-		/** The person's epsilonkit.id profile, only when ownership is verified. */
+		/** The person's profile on the identity service, only when ownership is verified. */
 		identityUrl: linked.has(profile.handle)
 			? canonicalActorProfileUrl(profile.handle, { linked })
 			: null,

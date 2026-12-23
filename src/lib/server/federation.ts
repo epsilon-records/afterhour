@@ -12,36 +12,46 @@ import { getPlaylist, getTrack, listPlaylistsPage, listTracksPage } from './musi
 import { normalizeHandle } from './handles';
 import { DEFAULT_PAGE_SIZE, type Page, type PageOptions } from './paging';
 
-export const AFTERHOUR_DOMAIN = 'afterhour.party';
-export const EPSILONKIT_DOMAIN = 'epsilonkit.id';
 export const ACTIVITYSTREAMS_CONTEXT = 'https://www.w3.org/ns/activitystreams';
 export const ACTIVITY_JSON_CONTENT_TYPE = 'application/activity+json; charset=utf-8';
 
 export interface FederationOptions {
 	/** Public Afterhour origin used for profile/object/media URLs. */
 	origin?: string;
-	/** Canonical federation actor base, defaults to https://epsilonkit.id. */
+	/** Canonical federation actor base; see federationConfig for the default. */
 	canonicalBase?: string;
 	/**
-	 * Handles whose epsilonkit.id account is verified (see linkedHandles in identity.ts). Everyone
-	 * else is described with Afterhour URLs only.
+	 * Handles with a verified account on the canonical service (see linkedHandles in identity.ts).
+	 * Everyone else is described with this instance's URLs only.
 	 */
 	linked?: ReadonlySet<string>;
+}
+
+function hostOf(origin: string): string {
+	return new URL(origin).host.toLowerCase();
 }
 
 export function federationConfig(env: NodeJS.ProcessEnv = process.env): {
 	canonicalBase: string;
 	afterhourOrigin: string;
+	/** Domain in this instance's `@handle@domain` addresses. */
+	domain: string;
+	/** Domain of the canonical federation service. */
+	canonicalDomain: string;
 } {
-	const canonicalBase = (
-		env.AFTERHOUR_FEDERATION_BASE_URL?.trim() || `https://${EPSILONKIT_DOMAIN}`
-	).replace(/\/+$/, '');
 	const afterhourOrigin = (
 		env.AFTERHOUR_PUBLIC_ORIGIN?.trim() ||
 		env.ORIGIN?.trim() ||
-		`https://${AFTERHOUR_DOMAIN}`
+		'http://localhost:5173'
 	).replace(/\/+$/, '');
-	return { canonicalBase, afterhourOrigin };
+	const domain = hostOf(afterhourOrigin);
+	// Self-hosted instances speak for their own domain. A separate canonical federation
+	// service can be configured explicitly with AFTERHOUR_FEDERATION_BASE_URL.
+	const canonicalBase = (env.AFTERHOUR_FEDERATION_BASE_URL?.trim() || afterhourOrigin).replace(
+		/\/+$/,
+		''
+	);
+	return { canonicalBase, afterhourOrigin, domain, canonicalDomain: hostOf(canonicalBase) };
 }
 
 function resolvedOptions(
@@ -55,7 +65,7 @@ function resolvedOptions(
 	};
 }
 
-/** Actor id: the epsilonkit.id actor for a verified link, otherwise the Afterhour actor document. */
+/** Actor id: the canonical actor for a verified link, otherwise this instance's actor document. */
 export function canonicalActorId(handle: string, options: FederationOptions = {}): string {
 	const { origin, canonicalBase } = resolvedOptions(options);
 	const name = encodeURIComponent(handle);
@@ -71,11 +81,13 @@ export function canonicalActorProfileUrl(handle: string, options: FederationOpti
 }
 
 export function canonicalHandle(handle: string, options: FederationOptions = {}): string {
-	return `@${handle}@${options.linked?.has(handle) ? EPSILONKIT_DOMAIN : AFTERHOUR_DOMAIN}`;
+	const { domain, canonicalDomain } = federationConfig();
+	return `@${handle}@${options.linked?.has(handle) ? canonicalDomain : domain}`;
 }
 
 export function serializeActor(profile: Profile, options: FederationOptions = {}) {
 	const { origin } = resolvedOptions(options);
+	const { domain } = federationConfig();
 	const canonicalUrl = canonicalActorProfileUrl(profile.handle, options);
 	const profileUrl = `${origin}/@${profile.handle}`;
 	return {
@@ -83,7 +95,7 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 		id: canonicalActorId(profile.handle, options),
 		type: profile.kind === 'agent' ? 'Service' : 'Person',
 		preferredUsername: profile.handle,
-		handle: `@${profile.handle}@${AFTERHOUR_DOMAIN}`,
+		handle: `@${profile.handle}@${domain}`,
 		canonicalHandle: canonicalHandle(profile.handle, options),
 		name: profile.display_name,
 		summary: profile.bio ?? '',
@@ -95,7 +107,7 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 			{
 				type: 'PropertyValue',
 				name: 'Afterhour profile',
-				value: `<a href="${profileUrl}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
+				value: `<a href="${profileUrl}" rel="me">@${profile.handle}@${domain}</a>`
 			}
 		]
 	};
@@ -110,7 +122,7 @@ function requirePublic(item: { visibility?: string | null }, label: string): voi
 export function serializePostNote(post: PostView, options: FederationOptions = {}) {
 	requirePublic(post, 'Post');
 	const { origin } = resolvedOptions(options);
-	// Only people can be linked, so any epsilonkit.id URL here would unmask a Blind Hour author.
+	// Only people can be linked, so any canonical URL here would unmask a Blind Hour author.
 	const hiddenVeil = post.veil && !post.veil_revealed;
 	const handle = hiddenVeil ? 'anonymous' : post.handle;
 	const actorId = hiddenVeil ? `${origin}/u/anonymous` : canonicalActorId(handle, options);
@@ -293,6 +305,7 @@ export function serializeFollowCollection(
 	paging: { totalItems?: number; next?: string | null } = {}
 ): Record<string, unknown> {
 	const { origin } = resolvedOptions(options);
+	const { domain } = federationConfig();
 	return serializeCollection(
 		profiles.map((profile) => ({
 			type: 'Person',
@@ -303,7 +316,7 @@ export function serializeFollowCollection(
 		})),
 		{
 			id: `${canonicalActorId(handle, options)}/${kind}`,
-			name: `@${handle}@${AFTERHOUR_DOMAIN} ${kind}`,
+			name: `@${handle}@${domain} ${kind}`,
 			summary: `One-way ${kind} on Afterhour. These are follows, not mutual friendships.`,
 			...paging
 		}
@@ -316,13 +329,14 @@ export function buildWebFinger(
 ): Record<string, unknown> {
 	const handle = normalizeHandle(handleRaw);
 	const { origin } = resolvedOptions(options);
+	const { domain, canonicalDomain } = federationConfig();
 	const actorId = canonicalActorId(handle, options);
 	const canonicalUrl = canonicalActorProfileUrl(handle, options);
 	const profileUrl = `${origin}/@${handle}`;
 	const aliases = [canonicalUrl, actorId, profileUrl];
-	if (options.linked?.has(handle)) aliases.unshift(`acct:${handle}@${EPSILONKIT_DOMAIN}`);
+	if (options.linked?.has(handle)) aliases.unshift(`acct:${handle}@${canonicalDomain}`);
 	return {
-		subject: `acct:${handle}@${AFTERHOUR_DOMAIN}`,
+		subject: `acct:${handle}@${domain}`,
 		aliases: [...new Set(aliases)],
 		links: [
 			{
