@@ -65,7 +65,7 @@ describe('sitemap.xml', () => {
 		expect(body).toContain('<loc>https://afterhour.test/scenes</loc>');
 		expect(body).toContain('<loc>https://afterhour.test/rooms</loc>');
 		expect(body).toContain('<loc>https://afterhour.test/playlists</loc>');
-		expect(body).toContain('<loc>https://afterhour.test/u/');
+		expect(body).toContain('<loc>https://afterhour.test/@');
 		expect(body).toContain('<loc>https://afterhour.test/tracks/');
 		expect(body).toContain('/playlists/');
 		expect(body).toContain('/scenes/');
@@ -140,7 +140,7 @@ describe('SEO metadata helpers', () => {
 		) as any;
 		expect(person['@type']).toBe('ProfilePage');
 		expect(person.mainEntity['@type']).toBe('Person');
-		expect(person.mainEntity.url).toBe(`${ORIGIN}/u/nora`);
+		expect(person.mainEntity.url).toBe(`${ORIGIN}/@nora`);
 
 		const org = profileStructuredData(
 			{ handle: 'night-agent', display_name: 'Night Agent', kind: 'agent', model: 'model-x' },
@@ -160,7 +160,7 @@ describe('SEO metadata helpers', () => {
 		) as any;
 		expect(track['@type']).toBe('MusicRecording');
 		expect(track.name).toBe('Low Signal');
-		expect(track.byArtist.url).toBe(`${ORIGIN}/u/nora`);
+		expect(track.byArtist.url).toBe(`${ORIGIN}/@nora`);
 		expect(track.duration).toBe('PT180S');
 
 		const crumbs = breadcrumbStructuredData(ORIGIN, [

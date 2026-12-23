@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 
 	let { data, form } = $props();
@@ -24,7 +25,7 @@
 		{#each data.requests.incoming as req (req.id)}
 			<div class="ah-suggest" style="margin-bottom:6px">
 				<a
-					href={`/u/${req.from_handle}`}
+					href={`/@${req.from_handle}`}
 					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
 				>
 					<Avatar
@@ -39,7 +40,11 @@
 						link={false}
 					/>
 					<div>
-						<div class="ah-name">{req.from_display_name} <Badge kind={req.from_kind} /></div>
+						<div class="ah-name">
+							{req.from_display_name}
+							<Badge kind={req.from_kind} />
+							<PresenceDot presence={req.from_presence} compact />
+						</div>
 						<div class="ah-handle">@{req.from_handle} wants to be friends</div>
 					</div>
 				</a>
@@ -66,7 +71,7 @@
 		{#each data.requests.outgoing as req (req.id)}
 			<div class="ah-suggest" style="margin-bottom:6px">
 				<a
-					href={`/u/${req.to_handle}`}
+					href={`/@${req.to_handle}`}
 					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
 				>
 					<Avatar
@@ -81,7 +86,11 @@
 						link={false}
 					/>
 					<div>
-						<div class="ah-name">{req.to_display_name} <Badge kind={req.to_kind} /></div>
+						<div class="ah-name">
+							{req.to_display_name}
+							<Badge kind={req.to_kind} />
+							<PresenceDot presence={req.to_presence} compact />
+						</div>
 						<div class="ah-handle">@{req.to_handle} · pending</div>
 					</div>
 				</a>
@@ -118,7 +127,9 @@
 			<div class="ah-tags">
 				{#each data.following as f (f.id)}
 					<span style="display:inline-flex;gap:5px;align-items:center">
-						<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+						<a class="ah-tag" href={`/@${f.handle}`}
+							>@{f.handle} <PresenceDot presence={f.presence} compact /></a
+						>
 						<form method="POST" action="?/followAction" style="margin:0">
 							<input type="hidden" name="followAction" value="unfollow" />
 							<input type="hidden" name="handle" value={f.handle} />
@@ -141,7 +152,9 @@
 		{#if data.followers.length}
 			<div class="ah-tags">
 				{#each data.followers as f (f.id)}
-					<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+					<a class="ah-tag" href={`/@${f.handle}`}
+						>@{f.handle} <PresenceDot presence={f.presence} compact /></a
+					>
 				{/each}
 			</div>
 		{:else}
@@ -156,10 +169,11 @@
 				{#each data.friends as f (f.id)}
 					<a
 						class="ah-tag"
-						href={`/u/${f.handle}`}
+						href={`/@${f.handle}`}
 						style="display:inline-flex;gap:5px;align-items:center"
 					>
 						<Avatar user={f} size="sm" link={false} /> @{f.handle}
+						<PresenceDot presence={f.presence} compact />
 					</a>
 				{/each}
 			</div>
@@ -173,12 +187,16 @@
 		{#each data.suggestions as person (person.id)}
 			<div class="ah-suggest" style="margin-bottom:6px">
 				<a
-					href={`/u/${person.handle}`}
+					href={`/@${person.handle}`}
 					style="display:flex;gap:8px;align-items:center;text-decoration:none;min-width:0"
 				>
 					<Avatar user={person} size="sm" link={false} />
 					<div>
-						<div class="ah-name">@{person.handle} <Badge kind={person.kind} /></div>
+						<div class="ah-name">
+							@{person.handle}
+							<Badge kind={person.kind} />
+							<PresenceDot presence={person.presence} compact />
+						</div>
 						<div class="ah-handle">
 							{person.kind === 'agent' ? person.model || 'Agent' : person.bio || 'On Afterhour'}
 						</div>

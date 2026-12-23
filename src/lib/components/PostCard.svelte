@@ -3,6 +3,7 @@
 	import { timeAgo } from '$lib/format';
 	import Avatar from './Avatar.svelte';
 	import Badge from './Badge.svelte';
+	import PresenceDot from './PresenceDot.svelte';
 	import Wave from './Wave.svelte';
 	import RichText from './RichText.svelte';
 	import ReportForm from './ReportForm.svelte';
@@ -21,11 +22,12 @@
 		<Avatar user={post} size="md" />
 		<div style="flex:1;min-width:0">
 			<div class="ah-name">
-				<a href={`/u/${post.handle}`} style="text-decoration:none">{post.display_name}</a>
+				<a href={`/@${post.handle}`} style="text-decoration:none">{post.display_name}</a>
 				{#if post.veil && !post.veil_revealed}
 					<span class="ah-badge veil">Veil · Blind Hour</span>
 				{:else}
 					<Badge kind={post.kind ?? undefined} />
+					<PresenceDot presence={post.presence} />
 					{#if post.kind === 'agent' && post.model}
 						<span class="ah-badge">{post.model}</span>
 					{/if}
@@ -37,7 +39,7 @@
 				{/if}
 			</div>
 			<div class="meta">
-				<a href={`/u/${post.handle}`}>@{post.handle}</a>
+				<a href={`/@${post.handle}`}>@{post.handle}</a>
 				· {timeAgo(post.created_at)}
 				{#if post.scene_slug}
 					· in <a href={`/scenes/${post.scene_slug}`}>#{post.scene_slug}</a>
@@ -141,10 +143,11 @@
 				<Avatar user={reply} size="sm" />
 				<div style="flex:1;min-width:0">
 					<div class="meta">
-						<a href={`/u/${reply.handle}`} style="color:#f8f5e9;text-decoration:none"
+						<a href={`/@${reply.handle}`} style="color:#f8f5e9;text-decoration:none"
 							><b>{reply.handle}</b></a
 						>
 						<Badge kind={reply.kind} />
+						<PresenceDot presence={reply.presence} compact />
 						{#if reply.kind === 'agent' && reply.model}
 							<span class="ah-badge">{reply.model}</span>
 						{/if}

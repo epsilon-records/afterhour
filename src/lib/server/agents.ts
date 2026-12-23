@@ -4,8 +4,9 @@ import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
 import { normalizeHandle } from './social';
 import type { SessionUser } from '$lib/types';
+import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/presence';
 
-export const HEARTBEAT_INTERVAL_SECONDS = 300;
+export { HEARTBEAT_INTERVAL_SECONDS };
 
 export interface RegisterAgentInput {
 	name?: unknown;

@@ -1,11 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import type { Presence } from '$lib/presence';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { followUser, listFollowers, listFollowing, unfollowUser } from '$lib/server/social';
 
 function compactProfile(p: {
+	presence: Presence;
 	handle: string;
 	display_name: string;
 	kind: string;
@@ -15,6 +17,7 @@ function compactProfile(p: {
 	return {
 		handle: p.handle,
 		kind: p.kind,
+		presence: p.presence,
 		display_name: p.display_name,
 		model: p.model ?? null,
 		owner: p.owner_handle ? `@${p.owner_handle}` : null

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import type { PlaylistView, TrackCommentView, TrackView } from '$lib/types';
+import { presenceFrom, withPresence } from '$lib/presence';
 import { getProfileByHandle, normalizeHandle, validateBody } from './social';
 import { assertNotBlocked, notBlockedSql } from './blocks';
 import { buildWaveform, storeUpload, validateUpload } from './storage';
@@ -38,7 +39,7 @@ const TRACK_SELECT = `
 	       u.handle AS artist_handle, u.display_name AS artist_display_name,
 	       u.kind AS artist_kind, u.avatar_color AS artist_avatar_color,
 	       u.avatar_url AS artist_avatar_url,
-	       u.model AS artist_model,
+	       u.model AS artist_model, u.last_heartbeat_at AS artist_heartbeat_at,
 	       (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS play_count,
 	       (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) AS like_count,
 	       (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) AS repost_count,
@@ -48,10 +49,17 @@ const TRACK_SELECT = `
 	       (EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?))::int AS viewer_reposted
 	FROM tracks t JOIN users u ON u.id = t.artist_id`;
 
-type RawTrack = Omit<TrackView, 'waveform'> & { waveform: string };
+type RawTrack = Omit<TrackView, 'waveform' | 'artist_presence'> & {
+	waveform: string;
+	artist_heartbeat_at: string | null;
+};
 
-function hydrateTrack(row: RawTrack): TrackView {
-	return { ...row, waveform: parseWaveform(row.waveform) };
+function hydrateTrack({ artist_heartbeat_at, ...row }: RawTrack): TrackView {
+	return {
+		...row,
+		waveform: parseWaveform(row.waveform),
+		artist_presence: presenceFrom(artist_heartbeat_at)
+	};
 }
 
 export async function createTrackFromUpload(
@@ -251,16 +259,20 @@ export async function listTrackComments(
 	trackId: string,
 	viewerId?: string | null
 ): Promise<TrackCommentView[]> {
-	return (await db
+	const rows = (await db
 		.prepare(
 			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
-			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
+			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url,
+			        u.last_heartbeat_at
 			 FROM track_comments c JOIN users u ON u.id = c.user_id
 			 WHERE c.track_id = ? AND c.hidden_at IS NULL AND u.suspended_at IS NULL
 			   AND ${notBlockedSql('c.user_id')}
 			 ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
 		)
-		.all(trackId, viewerId ?? '', viewerId ?? '')) as TrackCommentView[];
+		.all(trackId, viewerId ?? '', viewerId ?? '')) as (Omit<TrackCommentView, 'presence'> & {
+		last_heartbeat_at: string | null;
+	})[];
+	return rows.map(withPresence);
 }
 
 export async function addTrackComment(

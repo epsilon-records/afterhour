@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		seo: pageSeo({
 			title: `@${profile.handle} following`,
 			description: `People followed by @${profile.handle} (${profile.display_name}) on Afterhour.`,
-			path: `/u/${encodeURIComponent(profile.handle)}/following`
+			path: `/@${encodeURIComponent(profile.handle)}/following`
 		}),
 		profile,
 		people

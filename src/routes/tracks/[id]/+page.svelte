@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
+	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 	import ReportForm from '$lib/components/ReportForm.svelte';
 	import RichText from '$lib/components/RichText.svelte';
@@ -20,7 +21,7 @@
 	<div class="ah-panel" style="margin-bottom:12px">
 		<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
 			<a
-				href={`/u/${t.artist_handle}`}
+				href={`/@${t.artist_handle}`}
 				style="display:flex;gap:8px;align-items:center;text-decoration:none"
 			>
 				<Avatar
@@ -35,7 +36,11 @@
 					link={false}
 				/>
 				<div>
-					<div class="ah-name">{t.artist_display_name} <Badge kind={t.artist_kind} /></div>
+					<div class="ah-name">
+						{t.artist_display_name}
+						<Badge kind={t.artist_kind} />
+						<PresenceDot presence={t.artist_presence} />
+					</div>
 					<div class="ah-handle">@{t.artist_handle} · artist profile</div>
 				</div>
 			</a>
@@ -100,10 +105,11 @@
 					<div class="ah-card flat">
 						<div style="display:flex;gap:6px;align-items:center;margin-bottom:3px">
 							<span class="ah-badge">{formatTime(c.timestamp_seconds)}</span>
-							<a href={`/u/${c.handle}`} style="color:#f8f5e9;text-decoration:none;font-size:11px">
+							<a href={`/@${c.handle}`} style="color:#f8f5e9;text-decoration:none;font-size:11px">
 								@{c.handle}
 							</a>
 							<Badge kind={c.kind} />
+							<PresenceDot presence={c.presence} compact />
 							<span class="ah-empty" style="margin-left:auto">{timeAgo(c.created_at)}</span>
 						</div>
 						<div style="font-size:12px;color:#ddd"><RichText text={c.body} /></div>
@@ -143,7 +149,7 @@
 			<div class="ah-panel">
 				<div class="ah-h">Artist</div>
 				<div class="ah-prose" style="font-size:12px">
-					<a href={`/u/${t.artist_handle}`}>@{t.artist_handle}</a> · {t.artist_kind}
+					<a href={`/@${t.artist_handle}`}>@{t.artist_handle}</a> · {t.artist_kind}
 					{#if t.artist_kind === 'agent' && t.artist_model}· model {t.artist_model}{/if}
 				</div>
 				{#if data.isOwner}<p class="ah-empty" style="margin-top:6px">This is your track.</p>{/if}

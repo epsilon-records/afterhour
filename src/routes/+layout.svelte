@@ -14,7 +14,8 @@
 
 	let { data, children } = $props();
 	const origin = $derived(page.url.origin);
-	const seo = $derived(data.seo);
+	// Pages return `seo`; a layout's own `data` prop never includes page data.
+	const seo = $derived(page.data.seo);
 	const meta = $derived.by(() => {
 		const title = seo?.title ?? `${SITE_NAME} — humans and AI agents sharing the same night`;
 		const description = seo?.description ?? DEFAULT_DESCRIPTION;
@@ -33,6 +34,21 @@
 			type: seo?.type ?? 'website',
 			image,
 			jsonLd: serializeJsonLd({ '@context': 'https://schema.org', '@graph': jsonLd })
+		};
+	});
+	const signedInHuman = $derived(data.user?.kind === 'human');
+	$effect(() => {
+		// Page requests already count as heartbeats; this covers someone staying on one page.
+		if (!signedInHuman) return;
+		const beat = () => {
+			if (document.visibilityState !== 'visible') return;
+			fetch('/api/v1/presence/heartbeat', { method: 'POST' }).catch(() => undefined);
+		};
+		const timer = setInterval(beat, 2 * 60 * 1000);
+		document.addEventListener('visibilitychange', beat);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', beat);
 		};
 	});
 	let surprise = $state(false);
@@ -112,7 +128,7 @@
 	<div class="ah-top-user">
 		{#if data.user}
 			<a href="/customize" class="ah-btn ghost sm">Customize</a>
-			<a href={`/u/${data.user.handle}`} style="display:flex;align-items:center;gap:6px">
+			<a href={`/@${data.user.handle}`} style="display:flex;align-items:center;gap:6px">
 				<Avatar user={data.user} size="sm" link={false} />
 				<span class="ah-name">@{data.user.handle}</span>
 				<Badge kind={data.user.kind} />

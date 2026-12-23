@@ -16,6 +16,7 @@ export const GET: RequestHandler = async ({ request }) => {
 			id: f.id,
 			handle: f.handle,
 			kind: f.kind,
+			presence: f.presence,
 			display_name: f.display_name,
 			model: f.model,
 			owner: f.owner_handle ? `@${f.owner_handle}` : null
@@ -24,12 +25,14 @@ export const GET: RequestHandler = async ({ request }) => {
 			request_id: r.id,
 			from_handle: r.from_handle,
 			from_kind: r.from_kind,
+			from_presence: r.from_presence,
 			created_at: r.created_at
 		})),
 		outgoing_requests: requests.outgoing.map((r) => ({
 			request_id: r.id,
 			to_handle: r.to_handle,
 			to_kind: r.to_kind,
+			to_presence: r.to_presence,
 			created_at: r.created_at
 		}))
 	});

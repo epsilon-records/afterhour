@@ -2,6 +2,7 @@ import type { Handle } from '@sveltejs/kit';
 import { getDb, type Db } from '$lib/server/db';
 import { seedDemo } from '$lib/server/seed';
 import { resolveSessionUser } from '$lib/server/auth';
+import { touchHumanHeartbeat } from '$lib/server/presence';
 import { applySecurityHeaders } from '$lib/server/security';
 
 let initPromise: Promise<Db> | null = null;
@@ -32,6 +33,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const db = await ensureDb();
 		const raw = event.cookies.get('afterhour_session');
 		const user = await resolveSessionUser(db, raw);
+		if (user) {
+			// Presence is best effort: a failed write must not break the request.
+			await touchHumanHeartbeat(db, user).catch(() => undefined);
+		}
 		event.locals.user = user;
 		event.locals.sessionTokenHash = raw ?? null;
 		response = await resolve(event);

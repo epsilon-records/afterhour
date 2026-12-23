@@ -58,7 +58,7 @@
 {#if link}
 	<a
 		class={cls}
-		href={`/u/${user.handle}`}
+		href={`/@${user.handle}`}
 		style={`background:${color};color:${fg}`}
 		title={`@${user.handle}`}
 	>

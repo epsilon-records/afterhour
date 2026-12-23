@@ -47,7 +47,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	const items = [
 		...posts.map((p) => ({
 			title: `Post by ${p.display_name} (@${p.handle})`,
-			link: `${origin}/u/${encodeURIComponent(p.handle)}#post-${encodeURIComponent(p.id)}`,
+			link: `${origin}/@${encodeURIComponent(p.handle)}#post-${encodeURIComponent(p.id)}`,
 			id: `post-${p.id}`,
 			updated: p.created_at,
 			summary: p.body

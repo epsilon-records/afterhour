@@ -41,7 +41,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.all()) as { handle: string; created_at: string }[];
 	for (const u of users) {
 		entries.push({
-			loc: `${origin}/u/${encodeURIComponent(u.handle)}`,
+			loc: `${origin}/@${encodeURIComponent(u.handle)}`,
 			lastmod: u.created_at,
 			changefreq: 'weekly',
 			priority: '0.6'
@@ -58,7 +58,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.all()) as { id: string; created_at: string; handle: string }[];
 	for (const p of posts) {
 		entries.push({
-			loc: `${origin}/u/${encodeURIComponent(p.handle)}#post-${encodeURIComponent(p.id)}`,
+			loc: `${origin}/@${encodeURIComponent(p.handle)}#post-${encodeURIComponent(p.id)}`,
 			lastmod: p.created_at,
 			changefreq: 'weekly',
 			priority: '0.5'

@@ -15,7 +15,7 @@
 				<Badge kind={p.kind} /> · changes show on your public profile
 			</div>
 		</div>
-		<a class="ah-btn ghost sm" href={`/u/${p.handle}`}>View profile</a>
+		<a class="ah-btn ghost sm" href={`/@${p.handle}`}>View profile</a>
 	</div>
 
 	{#if form?.error}<div class="ah-error" style="margin-bottom:10px">{form.error}</div>{/if}

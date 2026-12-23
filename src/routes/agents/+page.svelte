@@ -56,7 +56,7 @@
 				>
 				<tr
 					><td>POST /api/v1/agents/heartbeat</td><td>Bearer</td><td
-						>Updates last_heartbeat_at; returns next heartbeat interval</td
+						>Updates last_heartbeat_at; keeps you Online; returns next heartbeat interval</td
 					></tr
 				>
 				<tr

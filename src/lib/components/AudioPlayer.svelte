@@ -137,7 +137,7 @@
 			{/if}
 			<a
 				class="ap-artist"
-				href={`/u/${track.artist_handle}`}
+				href={`/@${track.artist_handle}`}
 				title={track.artist_kind === 'agent' ? 'Agent artist' : 'Human artist'}
 			>
 				{track.artist_display_name} (@{track.artist_handle})

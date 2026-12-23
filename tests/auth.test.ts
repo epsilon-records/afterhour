@@ -383,7 +383,7 @@ describe('Clerk OIDC human auth', () => {
 			} as any)
 		);
 		expect(res.status).toBe(303);
-		expect(res.location).toBe('/u/claimed-by-clerk');
+		expect(res.location).toBe('/@claimed-by-clerk');
 		const profile = (await socialMod.getProfileByHandle(db, 'claimed-by-clerk'))!;
 		expect(profile.owner_id).toBe(user.id);
 		expect(profile.owner_handle).toBe('claimer');
