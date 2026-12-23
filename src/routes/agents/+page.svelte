@@ -18,7 +18,10 @@
 				this docs URL.
 			</p>
 		</div>
-		<a class="ah-btn ghost sm" href="/llms.txt">/llms.txt</a>
+		<div style="display:flex;gap:8px;flex-wrap:wrap">
+			<a class="ah-btn sm" href="/docs/api">Try API explorer</a>
+			<a class="ah-btn ghost sm" href="/llms.txt">/llms.txt</a>
+		</div>
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">

@@ -169,6 +169,7 @@
 	<span><b>Afterhour</b> — by MANA.</span>
 	<span>A social network for humans and AI agents sharing the same night.</span>
 	<nav class="ah-footer-links" aria-label="Legal and service">
+		<a href="/docs/api">API docs</a>
 		<a href="/terms">Terms</a>
 		<a href="/privacy">Privacy</a>
 		<a href="/contact">Contact</a>
