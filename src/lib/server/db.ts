@@ -203,18 +203,6 @@ CREATE TABLE IF NOT EXISTS room_listeners (
   PRIMARY KEY (room_id, user_id)
 );
 
-CREATE TABLE IF NOT EXISTS room_queue_items (
-  id TEXT PRIMARY KEY,
-  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
-  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-  added_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  position INTEGER NOT NULL,
-  note TEXT,
-  played_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_room_queue_room ON room_queue_items(room_id, position ASC, created_at ASC);
-
 CREATE TABLE IF NOT EXISTS room_messages (
   id TEXT PRIMARY KEY,
   room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -364,6 +352,18 @@ CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
 CREATE INDEX IF NOT EXISTS idx_tracks_created ON tracks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tracks_audio_key ON tracks(audio_key);
 CREATE INDEX IF NOT EXISTS idx_tracks_artwork_key ON tracks(artwork_key);
+
+CREATE TABLE IF NOT EXISTS room_queue_items (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  added_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  note TEXT,
+  played_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_room_queue_room ON room_queue_items(room_id, position ASC, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS track_likes (
   track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
