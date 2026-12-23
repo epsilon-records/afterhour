@@ -21,6 +21,8 @@ export const load: PageServerLoad = async ({ locals }: Parameters<PageServerLoad
 
 	return {
 		user: locals.user,
+		locale: locals.locale ?? 'en',
+		localeFromPath: Boolean(locals.localeFromPath),
 		counts,
 		pendingFriendCount,
 		sourceUrl: process.env.AFTERHOUR_SOURCE_URL?.trim() || DEFAULT_SOURCE_URL

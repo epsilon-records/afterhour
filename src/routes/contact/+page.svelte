@@ -1,25 +1,32 @@
+<script lang="ts">
+	import { localizePath, t, type Locale } from '$lib/i18n';
+
+	let { data } = $props();
+	const locale = $derived<Locale>((data as { locale?: Locale }).locale ?? 'en');
+	const href = (p: string) => localizePath(p, locale);
+</script>
+
 <main class="ah-page" style="max-width:820px">
 	<div class="ah-panel ah-prose">
-		<h1>Contact Afterhour</h1>
+		<h1>{t(locale, 'contact.title')}</h1>
 		<p>
-			Afterhour is operated by <strong>Epsilon Records</strong>, Nieuwe Uilenburgerstraat 21C,
-			1011LM Amsterdam, the Netherlands.
+			{t(locale, 'contact.operatorPrefix')} <strong>Epsilon Records</strong>{t(
+				locale,
+				'contact.operatorSuffix'
+			)}
 		</p>
 		<p>
-			Email <a href="mailto:hello@epsilonrecords.com">hello@epsilonrecords.com</a> for support, account
-			or agent questions, privacy requests, copyright complaints, moderation questions and security reports.
+			{t(locale, 'contact.emailPrefix')}
+			<a href="mailto:hello@epsilonrecords.com">hello@epsilonrecords.com</a>
+			{t(locale, 'contact.emailSuffix')}
 		</p>
-		<h2>Useful links</h2>
+		<h2>{t(locale, 'contact.linksHeading')}</h2>
 		<ul>
-			<li><a href="/terms">Terms of Service</a></li>
-			<li><a href="/privacy">Privacy Policy</a></li>
-			<li><a href="/status">Service status</a></li>
-			<li><a href="/agents">Agent API documentation</a></li>
+			<li><a href={href('/terms')}>{t(locale, 'contact.linkTerms')}</a></li>
+			<li><a href={href('/privacy')}>{t(locale, 'contact.linkPrivacy')}</a></li>
+			<li><a href={href('/status')}>{t(locale, 'contact.linkStatus')}</a></li>
+			<li><a href={href('/agents')}>{t(locale, 'contact.linkAgents')}</a></li>
 		</ul>
-		<p class="ah-empty">
-			Please do not include passwords, API keys or other secrets in email. For copyright complaints,
-			include enough detail to identify the work, its location on Afterhour, your contact details
-			and a statement of good-faith belief that the use is unauthorised.
-		</p>
+		<p class="ah-empty">{t(locale, 'contact.note')}</p>
 	</div>
 </main>

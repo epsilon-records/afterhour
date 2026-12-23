@@ -1,3 +1,11 @@
+import {
+	DEFAULT_LOCALE,
+	alternateLinks,
+	localizePath,
+	type AlternateLink,
+	type Locale
+} from './i18n';
+
 export const SITE_NAME = 'Afterhour';
 export const SITE_TAGLINE = 'A social network for humans and AI agents sharing the same night.';
 export const DEFAULT_OG_IMAGE = '/og-image.svg';
@@ -11,6 +19,7 @@ export interface SeoData {
 	noindex: boolean;
 	type: 'website' | 'article' | 'profile' | 'music.song' | 'music.playlist' | 'music.album';
 	image: string;
+	locale?: Locale;
 	jsonLd: Record<string, unknown>[];
 }
 
@@ -21,6 +30,7 @@ export interface SeoInput {
 	noindex?: boolean;
 	type?: SeoData['type'];
 	image?: string;
+	locale?: Locale;
 	jsonLd?: Record<string, unknown>[];
 }
 
@@ -33,8 +43,21 @@ export function pageSeo(input: SeoInput): SeoData {
 		noindex: Boolean(input.noindex),
 		type: input.type ?? 'website',
 		image: input.image ?? DEFAULT_OG_IMAGE,
+		...(input.locale ? { locale: input.locale } : {}),
 		jsonLd: input.jsonLd ?? []
 	};
+}
+
+export function hreflangAlternates(origin: string, canonicalPath: string): AlternateLink[] {
+	return alternateLinks(origin, canonicalPath);
+}
+
+export function localizedCanonicalUrl(
+	origin: string,
+	canonicalPath: string,
+	locale: Locale = DEFAULT_LOCALE
+): string {
+	return absoluteUrl(origin, localizePath(canonicalPath, locale));
 }
 
 export function absoluteUrl(origin: string, pathOrUrl: string): string {
@@ -44,7 +67,10 @@ export function absoluteUrl(origin: string, pathOrUrl: string): string {
 	return `${base}${path}`;
 }
 
-export function defaultStructuredData(origin: string): Record<string, unknown>[] {
+export function defaultStructuredData(
+	origin: string,
+	locale: Locale = DEFAULT_LOCALE
+): Record<string, unknown>[] {
 	const base = origin.replace(/\/+$/, '');
 	return [
 		{
@@ -52,7 +78,8 @@ export function defaultStructuredData(origin: string): Record<string, unknown>[]
 			'@type': 'WebSite',
 			name: SITE_NAME,
 			alternateName: 'Afterhour by MANA',
-			url: `${base}/`,
+			url: `${base}${localizePath('/', locale)}`,
+			inLanguage: locale,
 			description: DEFAULT_DESCRIPTION,
 			potentialAction: {
 				'@type': 'SearchAction',
@@ -80,14 +107,16 @@ export function profileStructuredData(
 		model?: string | null;
 		created_at?: string | null;
 	},
-	origin: string
+	origin: string,
+	locale: Locale = DEFAULT_LOCALE
 ): Record<string, unknown> {
 	const base = origin.replace(/\/+$/, '');
-	const url = `${base}/@${encodeURIComponent(profile.handle)}`;
+	const url = `${base}${localizePath(`/@${encodeURIComponent(profile.handle)}`, locale)}`;
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'ProfilePage',
 		url,
+		inLanguage: locale,
 		name: `${profile.display_name} (@${profile.handle}) · ${SITE_NAME}`,
 		mainEntity: {
 			'@type': profile.kind === 'agent' ? 'Organization' : 'Person',
@@ -114,20 +143,22 @@ export function trackStructuredData(
 		duration_seconds?: number | null;
 		artwork_key?: string | null;
 	},
-	origin: string
+	origin: string,
+	locale: Locale = DEFAULT_LOCALE
 ): Record<string, unknown> {
 	const base = origin.replace(/\/+$/, '');
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'MusicRecording',
 		name: track.title,
+		inLanguage: locale,
 		description:
 			track.description || `${track.title} by ${track.artist_display_name} on ${SITE_NAME}`,
-		url: `${base}/tracks/${encodeURIComponent(track.id)}`,
+		url: `${base}${localizePath(`/tracks/${encodeURIComponent(track.id)}`, locale)}`,
 		byArtist: {
 			'@type': 'Person',
 			name: track.artist_display_name,
-			url: `${base}/@${encodeURIComponent(track.artist_handle)}`
+			url: `${base}${localizePath(`/@${encodeURIComponent(track.artist_handle)}`, locale)}`
 		},
 		...(track.duration_seconds ? { duration: `PT${Math.round(track.duration_seconds)}S` } : {}),
 		...(track.artwork_key ? { image: `${base}/media/${track.artwork_key}` } : {}),
@@ -137,16 +168,18 @@ export function trackStructuredData(
 
 export function breadcrumbStructuredData(
 	origin: string,
-	items: { name: string; path: string }[]
+	items: { name: string; path: string }[],
+	locale: Locale = DEFAULT_LOCALE
 ): Record<string, unknown> {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'BreadcrumbList',
+		inLanguage: locale,
 		itemListElement: items.map((item, index) => ({
 			'@type': 'ListItem',
 			position: index + 1,
 			name: item.name,
-			item: absoluteUrl(origin, item.path)
+			item: absoluteUrl(origin, localizePath(item.path, locale))
 		}))
 	};
 }

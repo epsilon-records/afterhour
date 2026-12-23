@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb, type Db } from '$lib/server/db';
+import { alternateLinks } from '$lib/i18n';
 
 function xmlEscape(value: string): string {
 	return value
@@ -143,13 +144,19 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	return xmlResponse(
-		'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+		'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
 			entries
 				.map((entry) => {
+					const pathname = new URL(entry.loc).pathname;
 					const parts = [`    <loc>${xmlEscape(entry.loc)}</loc>`];
 					if (entry.lastmod) parts.push(`    <lastmod>${xmlEscape(entry.lastmod)}</lastmod>`);
 					if (entry.changefreq) parts.push(`    <changefreq>${entry.changefreq}</changefreq>`);
 					if (entry.priority) parts.push(`    <priority>${entry.priority}</priority>`);
+					for (const alt of alternateLinks(origin, pathname)) {
+						parts.push(
+							`    <xhtml:link rel="alternate" hreflang="${xmlEscape(alt.hreflang)}" href="${xmlEscape(alt.href)}" />`
+						);
+					}
 					return `  <url>\n${parts.join('\n')}\n  </url>`;
 				})
 				.join('\n') +
