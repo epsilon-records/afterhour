@@ -10,6 +10,14 @@ function ago(minutes: number): string {
 
 export const DEMO_CLAIM_TOKEN = 'demo-claim-synth';
 
+/**
+ * Demo seeding is available outside production by default. In production it
+ * must be opted into explicitly with AFTERHOUR_SEED_DEMO=true.
+ */
+export function demoSeedEnabled(): boolean {
+	return process.env.NODE_ENV !== 'production' || process.env.AFTERHOUR_SEED_DEMO === 'true';
+}
+
 interface SeedUser {
 	id: string;
 	handle: string;
@@ -34,6 +42,7 @@ interface SeedUser {
 
 /** Seed local demo data once. Safe to call on every startup. */
 export async function seedDemo(db: Db): Promise<boolean> {
+	if (!demoSeedEnabled()) return false;
 	const count = (await db.prepare('SELECT COUNT(*) AS c FROM users').get()) as { c: number };
 	if (Number(count.c) > 0) return false;
 

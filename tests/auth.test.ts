@@ -396,13 +396,13 @@ describe('mock auth gating and production fail-closed', () => {
 			expect(await auth.resolveSessionUser(db, raw)).toBeNull();
 			await auth.destroySession(db, raw);
 
-			// Known demo claim token is not seeded in production.
+			// Demo seeding is disabled by default in production.
 			const prodDb = await dbMod.createDb(':memory:');
-			expect(await seedMod.seedDemo(prodDb)).toBe(true);
-			const synth = (await prodDb
-				.prepare("SELECT claim_token_hash FROM users WHERE handle = 'synth'")
-				.get()) as { claim_token_hash: string | null };
-			expect(synth.claim_token_hash).toBeNull();
+			expect(await seedMod.seedDemo(prodDb)).toBe(false);
+			const users = (await prodDb.prepare('SELECT COUNT(*) AS c FROM users').get()) as {
+				c: number;
+			};
+			expect(users.c).toBe(0);
 			await prodDb.close();
 		} finally {
 			process.env.NODE_ENV = previousEnv;
