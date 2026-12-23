@@ -5,7 +5,7 @@
 	let { data, form } = $props();
 </script>
 
-<div class="ah-page" style="max-width:900px">
+<main class="ah-page" style="max-width:900px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">Playlists &amp; sets</h1>
@@ -75,4 +75,4 @@
 	{:else}
 		<div class="ah-card"><a href="/login?next=/playlists">Log in</a> to create playlists.</div>
 	{/if}
-</div>
+</main>

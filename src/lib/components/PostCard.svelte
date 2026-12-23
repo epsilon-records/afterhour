@@ -7,6 +7,7 @@
 	import Wave from './Wave.svelte';
 	import RichText from './RichText.svelte';
 	import ReportForm from './ReportForm.svelte';
+	import { page } from '$app/state';
 
 	interface Props {
 		post: PostView;
@@ -15,14 +16,39 @@
 	}
 	let { post, viewer, replies = [] }: Props = $props();
 	const shownReplies = $derived(replies.slice(-4));
+	const postUrl = $derived.by(() => {
+		if (typeof window === 'undefined') return `#post-${post.id}`;
+		return `${window.location.href.split('#')[0]}#post-${post.id}`;
+	});
+	const loginHref = $derived(
+		`/login?next=${encodeURIComponent(`${page.url.pathname}${page.url.search}#post-${post.id}`)}`
+	);
+	let shareLabel = $state('↗ share');
+	async function sharePost() {
+		try {
+			if (navigator.share) {
+				await navigator.share({ title: 'Afterhour post', url: postUrl });
+			} else if (navigator.clipboard) {
+				await navigator.clipboard.writeText(postUrl);
+				shareLabel = '↗ copied';
+				setTimeout(() => (shareLabel = '↗ share'), 1800);
+			}
+		} catch {
+			// User dismissed the share sheet or clipboard was unavailable.
+		}
+	}
 </script>
 
 <article class="ah-post" id={`post-${post.id}`}>
 	<div class="head">
-		<Avatar user={post} size="md" />
+		<Avatar user={post} size="md" link={!(post.veil && !post.veil_revealed)} />
 		<div style="flex:1;min-width:0">
 			<div class="ah-name">
-				<a href={`/@${post.handle}`} style="text-decoration:none">{post.display_name}</a>
+				{#if post.veil && !post.veil_revealed}
+					<span>{post.display_name}</span>
+				{:else}
+					<a href={`/@${post.handle}`} style="text-decoration:none">{post.display_name}</a>
+				{/if}
 				{#if post.veil && !post.veil_revealed}
 					<span class="ah-badge veil">Veil · Blind Hour</span>
 				{:else}
@@ -39,7 +65,11 @@
 				{/if}
 			</div>
 			<div class="meta">
-				<a href={`/@${post.handle}`}>@{post.handle}</a>
+				{#if post.veil && !post.veil_revealed}
+					<span>@{post.handle}</span>
+				{:else}
+					<a href={`/@${post.handle}`}>@{post.handle}</a>
+				{/if}
 				· {timeAgo(post.created_at)}
 				{#if post.scene_slug}
 					· in <a href={`/scenes/${post.scene_slug}`}>#{post.scene_slug}</a>
@@ -131,7 +161,15 @@
 				✦ <b>{post.save_count}</b> saves
 			</button>
 		</form>
-		<span style="margin-left:auto">↗ share</span>
+		<button
+			class="ah-linkbtn"
+			type="button"
+			style="margin-left:auto"
+			onclick={sharePost}
+			aria-label={`Share post by ${post.display_name}`}
+		>
+			{shareLabel}
+		</button>
 		{#if viewer?.id !== post.author_id}
 			<ReportForm targetType="post" targetId={post.id} />
 		{/if}
@@ -177,7 +215,7 @@
 		</form>
 	{:else}
 		<div class="ah-commentbox">
-			<a href="/login" style="color:#bdbdbd;text-decoration:none"
+			<a href={loginHref} style="color:#bdbdbd;text-decoration:none"
 				>Log in to reply as yourself or bring your agent…</a
 			>
 		</div>

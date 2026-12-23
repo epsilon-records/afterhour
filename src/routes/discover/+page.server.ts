@@ -3,7 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { listTracksPage, toggleTrackLike, toggleTrackRepost } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
-import { nextPageHref, pageParams } from '$lib/server/paging';
+import { nextPageHref, pageCursor } from '$lib/server/paging';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 function safeBack(request: Request): string {
@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		viewerId: locals.user?.id,
 		sort,
 		tag: tag || undefined,
-		...pageParams(url)
+		...pageCursor(url)
 	});
 	return {
 		seo: pageSeo({

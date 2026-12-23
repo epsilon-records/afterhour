@@ -6,7 +6,7 @@
 	const p = $derived(data.profile);
 </script>
 
-<div class="ah-page" style="max-width:820px">
+<main class="ah-page" style="max-width:820px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:22px">Customize your canvas</h1>
@@ -167,4 +167,4 @@
 		</label>
 		<button class="ah-btn" type="submit">Save profile</button>
 	</form>
-</div>
+</main>

@@ -31,16 +31,6 @@ const SOURCES = [
 		entry: (row: Row) => ({ path: `/@${encodeURIComponent(row.handle!)}`, priority: '0.6' })
 	},
 	{
-		select: 'p.id, p.created_at, u.handle',
-		from: `FROM posts p JOIN users u ON u.id = p.author_id
-		       WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL`,
-		order: 'p.created_at DESC, p.id DESC',
-		entry: (row: Row) => ({
-			path: `/@${encodeURIComponent(row.handle!)}#post-${encodeURIComponent(row.id!)}`,
-			priority: '0.5'
-		})
-	},
-	{
 		select: 't.id, t.created_at',
 		from: `FROM tracks t JOIN users u ON u.id = t.artist_id
 		       WHERE t.visibility = 'public' AND t.hidden_at IS NULL AND u.suspended_at IS NULL`,
@@ -66,6 +56,7 @@ interface Row {
 async function siteEntries(db: Db, origin: string): Promise<Entry[]> {
 	const entries: Entry[] = [
 		{ loc: `${origin}/`, changefreq: 'hourly', priority: '1.0' },
+		{ loc: `${origin}/foryou`, changefreq: 'hourly', priority: '0.8' },
 		{ loc: `${origin}/discover`, changefreq: 'daily', priority: '0.8' },
 		{ loc: `${origin}/scenes`, changefreq: 'daily', priority: '0.7' },
 		{ loc: `${origin}/rooms`, changefreq: 'daily', priority: '0.7' },

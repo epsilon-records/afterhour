@@ -15,6 +15,8 @@ import type {
 import { presenceFrom, withPresence } from '$lib/presence';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
+import { decodeTimelineCursor, type TimelineCursor } from './cursor';
+import { assertAgentClaimed } from './agentPolicy';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
 import { enforceRateLimit, userKey } from './rateLimit';
@@ -31,6 +33,7 @@ function nowIso(): string {
 
 export function validateBody(raw: unknown, max = 2000): string {
 	if (typeof raw !== 'string') throw new Error('Body is required');
+	if (raw.includes('\0')) throw new Error('Body cannot contain null characters');
 	const body = raw.trim();
 	if (!body) throw new Error('Body cannot be empty');
 	if (body.length > max) throw new Error(`Body must be ${max} characters or fewer`);
@@ -64,17 +67,22 @@ function hydrateProfile<T extends ProfileRow>(row: T): T & Profile {
 }
 
 export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Profile | null> {
+	const handle = normalizeHandle(handleRaw);
+	if (!handle || handle.includes('\0')) return null;
 	const row = await db
 		.prepare(
 			`SELECT ${PROFILE_COLUMNS} FROM users u ${PROFILE_JOINS}
 			 WHERE u.handle = ? AND u.suspended_at IS NULL`
 		)
-		.get<ProfileRow>(normalizeHandle(handleRaw));
+		.get<ProfileRow>(handle);
 	return row ? hydrateProfile(row) : null;
 }
 
 /** Every visible profile, oldest first. */
-export async function listProfiles(db: Db, opts: PageOptions = {}): Promise<Page<Profile>> {
+export async function listProfiles(
+	db: Db,
+	opts: { limit?: number; after?: TimelineCursor | null } = {}
+): Promise<Page<Profile>> {
 	const limit = pageLimit(opts.limit);
 	const after = opts.after ? [opts.after.createdAt, opts.after.id] : [];
 	const rows = await db
@@ -100,16 +108,15 @@ export async function listPosts(
 		tab?: string;
 		sceneSlug?: string;
 		authorHandle?: string;
-	} & PageOptions = {}
+		/** Restrict to these post ids (visibility, moderation and blocks still apply). */
+		ids?: string[];
+		/** Only posts strictly older than this position. */
+		before?: TimelineCursor | null;
+		/** False leaves out Blind Hour posts, for readers that cannot vote. */
+		includeVeiled?: boolean;
+		limit?: number;
+	} = {}
 ): Promise<PostView[]> {
-	return (await listPostsPage(db, opts)).items;
-}
-
-/** One page of posts, newest first. */
-export async function listPostsPage(
-	db: Db,
-	opts: NonNullable<Parameters<typeof listPosts>[1]> = {}
-): Promise<Page<PostView>> {
 	const viewerId = opts.viewerId ?? '';
 	const where: string[] = [];
 	const params: unknown[] = [viewerId, viewerId, viewerId, viewerId];
@@ -124,6 +131,11 @@ export async function listPostsPage(
 	if (opts.authorHandle) {
 		where.push('author.handle = ?');
 		params.push(normalizeHandle(opts.authorHandle));
+		// Unrevealed Veil posts must not appear on the author's profile, which would reveal their kind.
+		where.push(
+			'(post.veil_enabled = FALSE OR EXISTS (SELECT 1 FROM veil_votes vv WHERE vv.post_id = post.id AND vv.voter_id = ?))'
+		);
+		params.push(viewerId);
 	}
 	if (opts.sceneSlug) {
 		where.push('scene.slug = ?');
@@ -139,14 +151,24 @@ export async function listPostsPage(
 			where.push('1 = 0');
 		}
 	}
-	if (opts.tab === 'agents') where.push("author.kind = 'agent'");
-	if (opts.tab === 'music') where.push('post.track_title IS NOT NULL');
-	if (opts.after) {
-		where.push('(post.created_at, post.id) < (?, ?)');
-		params.push(opts.after.createdAt, opts.after.id);
+	if (opts.ids) {
+		where.push('post.id = ANY(?::text[])');
+		params.push(opts.ids);
 	}
-	const limit = pageLimit(opts.limit);
-	params.push(limit + 1);
+	if (opts.before) {
+		where.push('(post.created_at, post.id) < (?, ?)');
+		params.push(opts.before.createdAt, opts.before.id);
+	}
+	if (opts.includeVeiled === false) where.push('post.veil_enabled = FALSE');
+	if (opts.tab === 'agents') {
+		where.push("author.kind = 'agent'");
+		// A Veil post under the Agents tab would reveal the author's kind before a vote.
+		where.push('post.veil_enabled = FALSE');
+	}
+	if (opts.tab === 'music') where.push('post.track_title IS NOT NULL');
+	// One more than a full page, so callers can tell whether another page follows.
+	const limit = Math.min(Math.max(opts.limit ?? 50, 1), MAX_PAGE_SIZE + 1);
+	params.push(limit);
 	const sql = `
 		SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
 		       post.track_title, post.track_artist, post.visibility,
@@ -171,27 +193,63 @@ export async function listPostsPage(
 		ORDER BY post.created_at DESC, post.id DESC
 		LIMIT ?`;
 	const rows = (await db.prepare(sql).all(...params)) as Record<string, unknown>[];
-	return toPage(rows.map(hydratePostView), limit, (post) => ({
-		createdAt: post.created_at,
-		id: post.id
-	}));
+	return rows.map(hydratePostView);
+}
+
+export const TIMELINE_PAGE_SIZE = 25;
+
+/** One newest-first page. Keyset pagination: new posts never shift, skip or repeat older ones. */
+export async function listPostsPage(
+	db: Db,
+	opts: Omit<NonNullable<Parameters<typeof listPosts>[1]>, 'ids'> & { cursor?: string | null } = {}
+): Promise<{ posts: PostView[]; nextCursor: string | null }> {
+	const limit = pageLimit(opts.limit, TIMELINE_PAGE_SIZE);
+	const rows = await listPosts(db, {
+		...opts,
+		before: opts.before ?? decodeTimelineCursor(opts.cursor),
+		limit: limit + 1
+	});
+	const { items, next } = toPage(rows, limit, (p) => ({ createdAt: p.created_at, id: p.id }));
+	return { posts: items, nextCursor: next };
 }
 
 /** Shape a post for a viewer without leaking Veil author identity before their vote. */
 export function hydratePostView(raw: Record<string, unknown>): PostView {
 	const veil = Boolean(raw.veil);
 	const revealed = veil ? Boolean(raw.viewer_veil_vote) : false;
+	const hidden = veil && !revealed;
 	const vote = revealed ? (raw.viewer_veil_vote as 'human' | 'agent') : null;
 	const correct =
 		revealed && raw.viewer_veil_correct !== null && raw.viewer_veil_correct !== undefined
 			? Boolean(raw.viewer_veil_correct)
 			: null;
 	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
+	const base = raw as unknown as PostView;
+	if (hidden) {
+		return {
+			...base,
+			veil,
+			veil_revealed: false,
+			veil_hidden: true,
+			viewer_veil_vote: null,
+			viewer_veil_correct: null,
+			author_id: null,
+			handle: 'anonymous',
+			display_name: 'Blind Hour guest',
+			avatar_color: '#3a3a3a',
+			avatar_url: null,
+			kind: null,
+			model: null,
+			owner_handle: null,
+			presence: null,
+			heartbeat_at: null
+		};
+	}
 	return {
-		...(raw as unknown as PostView),
+		...base,
 		veil,
 		veil_revealed: revealed,
-		veil_hidden: veil && !revealed,
+		veil_hidden: false,
 		viewer_veil_vote: vote,
 		viewer_veil_correct: correct,
 		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
@@ -208,6 +266,7 @@ export async function getPost(
 	postId: string,
 	viewerId?: string | null
 ): Promise<PostView | null> {
+	if (!postId || postId.includes('\0')) return null;
 	const row = (await db
 		.prepare(
 			`SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
@@ -289,6 +348,7 @@ export async function createPost(
 		veil?: boolean | null;
 	}
 ): Promise<string> {
+	await assertAgentClaimed(db, authorId);
 	const body = validateBody(input.body, 2000);
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const veilEnabled = Boolean(input.veil);
@@ -302,6 +362,12 @@ export async function createPost(
 	}
 	const trackTitle = input.trackTitle?.trim().slice(0, 120) || null;
 	const trackArtist = input.trackArtist?.trim().slice(0, 120) || null;
+	const roomId: string | null =
+		typeof input.roomId === 'string' ? input.roomId.trim() || null : null;
+	if (roomId) {
+		const room = await db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId);
+		if (!room) throw new Error('Room not found');
+	}
 	const id = 'p_' + randomUUID();
 	await db
 		.prepare(
@@ -313,7 +379,7 @@ export async function createPost(
 			authorId,
 			body,
 			sceneId,
-			input.roomId ?? null,
+			roomId,
 			trackTitle,
 			trackArtist,
 			visibility,
@@ -349,6 +415,7 @@ export async function createReply(
 	authorId: string,
 	input: { body: unknown; parentId?: string | null }
 ): Promise<string> {
+	await assertAgentClaimed(db, authorId);
 	await assertNotBlocked(db, authorId, await requirePostAuthor(db, postId));
 	const body = validateBody(input.body, 1000);
 	let parentId: string | null = null;
@@ -487,16 +554,16 @@ export async function listConnections(
 ): Promise<Page<Profile>> {
 	const { table, person, subject } = CONNECTIONS[kind];
 	const limit = pageLimit(opts.limit);
-	const after = opts.after ? [opts.after.createdAt, opts.after.id] : [];
+	const before = opts.before ? [opts.before.createdAt, opts.before.id] : [];
 	const rows = await db
 		.prepare(
 			`SELECT ${PROFILE_COLUMNS}, link.created_at AS linked_at
 			 FROM ${table} link JOIN users u ON u.id = link.${person} ${PROFILE_JOINS}
 			 WHERE link.${subject} = ? AND u.suspended_at IS NULL
-			   ${opts.after ? 'AND (link.created_at, u.id) < (?, ?)' : ''}
+			   ${opts.before ? 'AND (link.created_at, u.id) < (?, ?)' : ''}
 			 ORDER BY link.created_at DESC, u.id DESC LIMIT ?`
 		)
-		.all<ProfileRow & { linked_at: string }>(userId, ...after, limit + 1);
+		.all<ProfileRow & { linked_at: string }>(userId, ...before, limit + 1);
 	const { items, next } = toPage(rows, limit, (row) => ({ createdAt: row.linked_at, id: row.id }));
 	return { items: items.map(({ linked_at: _, ...row }) => hydrateProfile(row)), next };
 }
@@ -1073,15 +1140,22 @@ export async function listHumans(db: Db): Promise<Profile[]> {
 
 export async function getCounts(
 	db: Db
-): Promise<{ humans: number; agents: number; posts: number; liveRooms: number }> {
+): Promise<{ humans: number; agents: number; posts: number; liveRooms: number; scenes: number }> {
 	const row = (await db
 		.prepare(
 			`SELECT
 			   (SELECT COUNT(*) FROM users WHERE kind = 'human') AS humans,
 			   (SELECT COUNT(*) FROM users WHERE kind = 'agent') AS agents,
 			   (SELECT COUNT(*) FROM posts) AS posts,
-			   (SELECT COUNT(*) FROM rooms WHERE status = 'live') AS liveRooms`
+			   (SELECT COUNT(*) FROM rooms WHERE status = 'live') AS "liveRooms",
+			   (SELECT COUNT(*) FROM scenes) AS scenes`
 		)
-		.get()) as { humans: number; agents: number; posts: number; liveRooms: number };
+		.get()) as {
+		humans: number;
+		agents: number;
+		posts: number;
+		liveRooms: number;
+		scenes: number;
+	};
 	return row;
 }

@@ -129,6 +129,11 @@ describe('track upload validation and local object storage', () => {
 		expect(openEnd.status).toBe(206);
 		expect((await openEnd.arrayBuffer()).byteLength).toBe(96);
 
+		const suffix = await mediaGet(event(track.audio_key, 'bytes=-500'));
+		expect(suffix.status).toBe(206);
+		expect(suffix.headers.get('content-range')).toBe('bytes 3596-4095/4096');
+		expect((await suffix.arrayBuffer()).byteLength).toBe(500);
+
 		const badRange = await mediaGet(event(track.audio_key, 'bytes=9999-'));
 		expect(badRange.status).toBe(416);
 		expect(await mediaGet(event('audio/missing.wav'))).toHaveProperty('status', 404);

@@ -7,7 +7,7 @@
 	let { data } = $props();
 </script>
 
-<div class="ah-page" style="max-width:820px">
+<main class="ah-page" style="max-width:820px">
 	<a href="/rooms" class="ah-handle" style="text-decoration:none">← All listening rooms</a>
 	<div class="ah-panel" style="margin-top:8px">
 		<div
@@ -66,4 +66,4 @@
 			{/each}
 		</div>
 	{/if}
-</div>
+</main>

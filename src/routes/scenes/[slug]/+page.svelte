@@ -4,7 +4,7 @@
 	let { data } = $props();
 </script>
 
-<div class="ah-page" style="max-width:760px">
+<main class="ah-page" style="max-width:760px">
 	<div class="ah-top" style="margin-bottom:8px">
 		<div>
 			<a href="/scenes" class="ah-handle" style="text-decoration:none">← All scenes</a>
@@ -39,4 +39,4 @@
 		{/each}
 		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older posts</a>{/if}
 	</div>
-</div>
+</main>

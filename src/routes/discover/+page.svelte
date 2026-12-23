@@ -7,7 +7,7 @@
 	let { data, form } = $props();
 </script>
 
-<div class="ah-page" style="max-width:980px">
+<main class="ah-page" style="max-width:980px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">Discover music</h1>
@@ -103,4 +103,4 @@
 		{/each}
 		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older tracks</a>{/if}
 	</div>
-</div>
+</main>

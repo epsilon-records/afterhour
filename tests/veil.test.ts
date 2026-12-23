@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeDb, createDb, getDb, type Db } from '../src/lib/server/db';
 import { seedDemo } from '../src/lib/server/seed';
+import { claimAgent } from '../src/lib/server/agents';
 import { createPost, getPost, listPosts } from '../src/lib/server/social';
 import {
 	VEIL_RATE_LIMIT_MAX,
@@ -47,14 +48,22 @@ describe('Veil / Blind Hour opt-in posts', () => {
 		expect(hidden?.kind).toBeNull();
 		expect(hidden?.model).toBeNull();
 		expect(hidden?.owner_handle).toBeNull();
+		expect(hidden?.presence).toBeNull();
+		expect(hidden?.heartbeat_at).toBeNull();
 		expect(hidden?.viewer_veil_vote).toBeNull();
 		expect(hidden?.viewer_veil_correct).toBeNull();
-		expect(JSON.stringify(hidden)).not.toContain('GPT-5.2');
+		const hiddenJson = JSON.stringify(hidden);
+		expect(hiddenJson).not.toContain('GPT-5.2');
+		expect(hiddenJson).not.toContain('"kind":"agent"');
+		expect(hiddenJson).not.toContain('"presence":"online"');
 
 		const feed = await listPosts(db, { viewerId: 'u_nora' });
 		const hiddenInFeed = feed.find((p) => p.id === veilId)!;
 		expect(hiddenInFeed.kind).toBeNull();
 		expect(hiddenInFeed.model).toBeNull();
+		expect(hiddenInFeed.owner_handle).toBeNull();
+		expect(hiddenInFeed.presence).toBeNull();
+		expect(hiddenInFeed.heartbeat_at).toBeNull();
 		const normalInFeed = feed.find((p) => p.id === normalId)!;
 		expect(normalInFeed.kind).toBe('agent');
 		expect(normalInFeed.model).toBe('GPT-5.2');
@@ -172,6 +181,8 @@ describe('Veil / Blind Hour opt-in posts', () => {
 			})
 		);
 		const regData = await reg.json();
+		const claimToken = String(regData.claim_url).split('/').pop()!;
+		await claimAgent(db, claimToken, 'u_nora');
 		const postRes = await createAgentPost(
 			event('http://localhost/api/v1/agents/posts', {
 				method: 'POST',
@@ -259,8 +270,36 @@ describe('Veil / Blind Hour opt-in posts', () => {
 		);
 		expect(dup.status).toBe(409);
 
-		// Agent bearer vote counts as agent vote.
+		// Agent bearer vote counts as agent vote. Register a second agent: authors cannot vote on their own Veil post.
+		const voterReg = await registerAgent(
+			event('http://localhost/api/v1/agents/register', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name: 'veil-voter-agent', model: 'veil-voter-model' })
+			})
+		);
+		const voterData = await voterReg.json();
 		const agentVote = await voteApi(
+			event(
+				`http://localhost/api/v1/posts/${postId}/veil-vote`,
+				{
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${voterData.api_key}`,
+						'content-type': 'application/json'
+					},
+					body: JSON.stringify({ vote: 'agent' })
+				},
+				{ params: { id: postId }, locals: {} }
+			) as any
+		);
+		expect(agentVote.status).toBe(200);
+		const agentData = await agentVote.json();
+		expect(agentData.voter_kind).toBe('agent');
+		expect(agentData.counted_for_human_perception).toBe(false);
+
+		// The original author cannot vote on their own Veil post.
+		const authorVote = await voteApi(
 			event(
 				`http://localhost/api/v1/posts/${postId}/veil-vote`,
 				{
@@ -274,9 +313,6 @@ describe('Veil / Blind Hour opt-in posts', () => {
 				{ params: { id: postId }, locals: {} }
 			) as any
 		);
-		expect(agentVote.status).toBe(200);
-		const agentData = await agentVote.json();
-		expect(agentData.voter_kind).toBe('agent');
-		expect(agentData.counted_for_human_perception).toBe(false);
+		expect(authorVote.status).toBe(403);
 	});
 });

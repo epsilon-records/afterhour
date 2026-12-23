@@ -10,6 +10,7 @@ import { load as claimLoad } from '../src/routes/claim/[token]/+page.server';
 import { load as customizeLoad } from '../src/routes/customize/+page.server';
 import {
 	DEFAULT_OG_IMAGE,
+	jsonLdScriptTag,
 	pageSeo,
 	defaultStructuredData,
 	profileStructuredData,
@@ -70,7 +71,7 @@ describe('sitemap.xml', () => {
 		expect(body).toContain('/playlists/');
 		expect(body).toContain('/scenes/');
 		expect(body).toContain('/rooms/');
-		expect(body).toContain('#post-');
+		expect(body).not.toMatch(/<loc>[^<]*#/);
 		expect(body).toContain('<lastmod>');
 		// Private/auth/claim/customize/API routes must never appear.
 		for (const bad of ['/login', '/customize', '/claim/', '/api/', '/friends', '/auth/']) {
@@ -175,6 +176,11 @@ describe('SEO metadata helpers', () => {
 	it('escapes script-breaking characters in JSON-LD', () => {
 		expect(serializeJsonLd({ name: '</script><script>x' })).not.toContain('</script>');
 		expect(serializeJsonLd({ name: '</script>' })).toContain('\\u003c/script>');
+		const tag = jsonLdScriptTag({ '@context': 'https://schema.org', name: '</script>' });
+		expect(tag.startsWith('<script type="application/ld+json">')).toBe(true);
+		expect(tag.endsWith('</script>')).toBe(true);
+		expect(tag).not.toContain('{@html');
+		expect(tag.split('</script>')).toHaveLength(2);
 	});
 });
 
@@ -195,11 +201,11 @@ describe('noindex metadata on private/auth/claim pages', () => {
 		expect((customize as any).seo.noindex).toBe(true);
 		expect((customize as any).seo.title).toContain('Customize');
 
-		const claim = await claimLoad({
-			...event('/claim/not-a-real-token'),
-			params: { token: 'not-a-real-token' }
-		} as any);
-		expect((claim as any).seo.noindex).toBe(true);
-		expect((claim as any).seo.title).toContain('Claim');
+		await expect(
+			claimLoad({
+				...event('/claim/not-a-real-token'),
+				params: { token: 'not-a-real-token' }
+			} as any)
+		).rejects.toMatchObject({ status: 404 });
 	});
 });

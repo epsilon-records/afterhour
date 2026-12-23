@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { nextPageHref, pageParams } from '$lib/server/paging';
+import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
 import { getSceneBySlug, listPostsPage, listRepliesByPost } from '$lib/server/social';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
@@ -9,10 +9,11 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const scene = await getSceneBySlug(db, params.slug);
 	if (!scene) throw error(404, 'Scene not found');
-	const { items: posts, next } = await listPostsPage(db, {
+	const { posts, nextCursor } = await listPostsPage(db, {
 		viewerId: locals.user?.id,
 		sceneSlug: scene.slug,
-		...pageParams(url)
+		cursor: url.searchParams.get('cursor'),
+		limit: DEFAULT_PAGE_SIZE
 	});
 	const repliesByPost = await listRepliesByPost(
 		db,
@@ -43,7 +44,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		}),
 		scene,
 		posts,
-		nextHref: nextPageHref(url, next),
+		nextHref: nextPageHref(url, nextCursor),
 		repliesByPost,
 		joined
 	};

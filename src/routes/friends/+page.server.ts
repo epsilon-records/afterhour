@@ -16,7 +16,7 @@ import {
 	type ConnectionKind
 } from '$lib/server/social';
 import { errorStatus } from '$lib/server/errors';
-import { MAX_PAGE_SIZE, nextPageHref, pageParams } from '$lib/server/paging';
+import { MAX_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
 	const userId = locals.user.id;
 	const connections = (kind: ConnectionKind) =>
-		listConnections(db, kind, userId, pageParams(url, kind, MAX_PAGE_SIZE));
+		listConnections(db, kind, userId, { limit: MAX_PAGE_SIZE, ...pageCursor(url, kind) });
 	const friends = await connections('friends');
 	const following = await connections('following');
 	const followers = await connections('followers');

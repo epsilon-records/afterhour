@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import type { PlaylistView, TrackCommentView, TrackView } from '$lib/types';
 import { presenceFrom, withPresence } from '$lib/presence';
@@ -183,6 +183,7 @@ export async function getTrack(
 	trackId: string,
 	viewerId?: string | null
 ): Promise<TrackView | null> {
+	if (!trackId || trackId.includes('\0')) return null;
 	const row = (await db
 		.prepare(`${TRACK_SELECT} WHERE t.id = ? AND t.hidden_at IS NULL AND u.suspended_at IS NULL`)
 		.get(viewerId ?? '', viewerId ?? '', trackId)) as RawTrack | undefined;
@@ -196,6 +197,8 @@ export async function listTracks(
 		artistHandle?: string;
 		tag?: string;
 		sort?: 'latest' | 'charts';
+		/** Restrict to these track ids (visibility, moderation and blocks still apply). */
+		ids?: string[];
 	} & PageOptions = {}
 ): Promise<TrackView[]> {
 	return (await listTracksPage(db, opts)).items;
@@ -218,6 +221,10 @@ export async function listTracksPage(
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.artistHandle));
 	}
+	if (opts.ids) {
+		where.push('t.id = ANY(?::text[])');
+		params.push(opts.ids);
+	}
 	if (opts.tag) {
 		const tag = normalizeTags(opts.tag);
 		if (tag) {
@@ -225,9 +232,9 @@ export async function listTracksPage(
 			params.push(`%,${tag},%`);
 		}
 	}
-	if (opts.after && opts.sort !== 'charts') {
+	if (opts.before && opts.sort !== 'charts') {
 		where.push('(t.created_at, t.id) < (?, ?)');
-		params.push(opts.after.createdAt, opts.after.id);
+		params.push(opts.before.createdAt, opts.before.id);
 	}
 	const limit = pageLimit(opts.limit);
 	params.push(limit + 1);
@@ -270,28 +277,26 @@ export async function isMediaModerated(db: Db, key: string): Promise<boolean> {
 
 export const PLAY_DEDUPE_WINDOW_SECONDS = 6 * 60 * 60;
 
-/** Per-process salt: a listener's address is never stored and cannot be recovered. */
-const LISTENER_SALT = randomBytes(32);
-
 /**
- * Count a play, at most once per listener and track in each time window. Signed-out listeners are
- * told apart by `anonymousKey`, their address. Returns whether this play was counted.
+ * Record a play once per signed-in listener per track within the dedupe window.
+ * Signed-out/anonymous plays are never counted, so they cannot inflate charts.
  */
 export async function recordPlay(
 	db: Db,
 	trackId: string,
 	userId?: string | null,
-	anonymousKey = 'ip:unknown',
 	now = Date.now()
 ): Promise<boolean> {
-	const listener = userId ? userKey(userId) : anonymousKey;
-	enforceRateLimit('play', listener);
+	if (userId) enforceRateLimit('play', userKey(userId));
 	await requireTrack(db, trackId);
-	const window = Math.floor(now / (PLAY_DEDUPE_WINDOW_SECONDS * 1000));
-	const listenerHash = userId
-		? listener
-		: createHmac('sha256', LISTENER_SALT).update(listener).digest('hex');
-	const result = await db
+	if (!userId) return false;
+	const windowMs = PLAY_DEDUPE_WINDOW_SECONDS * 1000;
+	const recent = await db
+		.prepare('SELECT 1 FROM track_plays WHERE track_id = ? AND user_id = ? AND created_at > ?')
+		.get(trackId, userId, new Date(now - windowMs).toISOString());
+	if (recent) return false;
+	// The unique key stops simultaneous requests that all passed the check above.
+	const { changes } = await db
 		.prepare(
 			`INSERT INTO track_plays (id, track_id, user_id, created_at, dedupe_key)
 			 VALUES (?, ?, ?, ?, ?) ON CONFLICT (track_id, dedupe_key) DO NOTHING`
@@ -299,11 +304,11 @@ export async function recordPlay(
 		.run(
 			'play_' + randomUUID(),
 			trackId,
-			userId ?? null,
+			userId,
 			new Date(now).toISOString(),
-			`${window}:${listenerHash}`
+			`${Math.floor(now / windowMs)}:${userId}`
 		);
-	return result.changes > 0;
+	return changes > 0;
 }
 
 export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {
@@ -504,9 +509,9 @@ export async function listPlaylistsPage(
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.ownerHandle));
 	}
-	if (opts.after) {
+	if (opts.before) {
 		where.push('(p.created_at, p.id) < (?, ?)');
-		params.push(opts.after.createdAt, opts.after.id);
+		params.push(opts.before.createdAt, opts.before.id);
 	}
 	const limit = pageLimit(opts.limit);
 	const rows = await db

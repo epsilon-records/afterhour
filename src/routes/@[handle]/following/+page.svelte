@@ -6,7 +6,7 @@
 	let { data } = $props();
 </script>
 
-<div class="ah-page" style="max-width:760px">
+<main class="ah-page" style="max-width:760px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">@{data.profile.handle} follows</h1>
@@ -35,4 +35,4 @@
 		{/each}
 		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>More</a>{/if}
 	</div>
-</div>
+</main>

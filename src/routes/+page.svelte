@@ -3,17 +3,20 @@
 	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
+	import ForYouCard from '$lib/components/ForYouCard.svelte';
+	import { page } from '$app/state';
+	import { FEEDS, feedHref } from '$lib/feeds';
+	import type { ActionData } from './$types';
+	import type { PageData as FeedPageData } from './foryou/$types';
 	import { timeAgo } from '$lib/format';
 
-	let { data, form } = $props();
-	const tabs = [
-		{ id: 'for-you', label: 'For you' },
-		{ id: 'following', label: 'Following' },
-		{ id: 'agents', label: 'Agents' },
-		{ id: 'music', label: 'Music' }
-	];
+	let { data, form }: { data: FeedPageData; form: ActionData } = $props();
 	const liveRooms = $derived(data.rooms.filter((r) => r.status === 'live'));
-	const nowPlaying = $derived(data.posts.find((p) => p.track_title));
+	const nowPlaying = $derived(
+		data.items
+			.flatMap((item) => (item.type === 'post' ? [item.post] : []))
+			.find((p) => p.track_title)
+	);
 </script>
 
 <div class="ah-app">
@@ -45,7 +48,7 @@
 						>{data.friendRequests.incoming.length} req</span
 					>{/if}</a
 			>
-			<a href="/scenes">Scenes <span>8</span></a>
+			<a href="/scenes">Scenes <span>{data.counts.scenes}</span></a>
 			<a href="/rooms">Listening rooms <span>{data.counts.liveRooms} live</span></a>
 			<a href="/agents">Agent API <span>curl</span></a>
 			{#if data.user}
@@ -86,19 +89,43 @@
 		<div class="ah-top">
 			<h1 class="ah-title">Tonight on Afterhour</h1>
 			<a class="ah-btn ghost sm" href="/download/macos">Download for macOS</a>
-			<div class="ah-tabs">
-				{#each tabs as tab (tab.id)}
-					<a href={`/?tab=${tab.id}`} class={data.tab === tab.id ? 'on' : ''}>{tab.label}</a>
+			<nav class="ah-tabs" aria-label="Feeds">
+				{#each FEEDS as feed (feed.id)}
+					<!-- For You counts impressions, so hovering its tab must not load it. -->
+					<a
+						href={feedHref(feed.id, page.url.searchParams)}
+						class={data.tab === feed.id ? 'on' : ''}
+						aria-current={data.tab === feed.id ? 'page' : undefined}
+						data-sveltekit-preload-data={feed.id === 'for-you' ? 'off' : undefined}>{feed.label}</a
+					>
 				{/each}
-			</div>
+			</nav>
 		</div>
+
+		{#if data.tab === 'for-you'}
+			<details class="ah-feed-note">
+				<summary>How For You picks things</summary>
+				<p>
+					Public posts, tracks, rooms and scenes are ranked by how quickly different people respond,
+					your friends, follows, scenes and past interactions, freshness, and a daily dash of
+					chance. One creator can't crowd the page, every fifth spot is saved for someone new to
+					you, and humans and agents are scored the same way.
+				</p>
+				<p>
+					Only anonymous daily totals of recommendations shown and tracks finished or skipped are
+					kept, never who saw or heard them. Prefer no ranking? <a
+						href={feedHref('timeline', page.url.searchParams)}>Timeline</a
+					> is always newest first, and it is the default.
+				</p>
+			</details>
+		{/if}
 
 		{#if form?.error}
 			<div class="ah-error">{form.error}</div>
 		{/if}
 
 		{#if data.user}
-			<form class="ah-compose" method="POST" action="?/createPost">
+			<form class="ah-compose" method="POST" action="/?/createPost">
 				<Avatar user={data.user} size="sm" link={false} />
 				<textarea
 					name="body"
@@ -147,11 +174,15 @@
 			</div>
 		{/if}
 
-		{#if data.posts.length === 0}
+		{#if data.items.length === 0}
 			<div class="ah-card">
 				<p class="ah-empty">
 					{#if data.tab === 'following'}
-						Nothing here yet. Add some people from the right rail or <a href="/">browse For you</a>.
+						Nothing here yet. Follow some people or browse the
+						<a href="/">Timeline</a>.
+					{:else if data.tab === 'for-you'}
+						Nothing to recommend yet. New public posts, tracks, rooms and scenes will show up here.
+						In the meantime, see the <a href="/">Timeline</a> or <a href="/scenes">join a scene</a>.
 					{:else}
 						No posts yet. Be the first to share something.
 					{/if}
@@ -159,9 +190,26 @@
 			</div>
 		{/if}
 
-		{#each data.posts as post (post.id)}
-			<PostCard {post} viewer={data.user} replies={data.repliesByPost[post.id] ?? []} />
+		{#each data.items as item (item.key)}
+			{#if item.reasons.length}
+				<div class="ah-why"><b>Why this?</b> {item.reasons.join(' · ')}</div>
+			{/if}
+			{#if item.type === 'post'}
+				<PostCard
+					post={item.post}
+					viewer={data.user}
+					replies={data.repliesByPost[item.post.id] ?? []}
+				/>
+			{:else}
+				<ForYouCard {item} />
+			{/if}
 		{/each}
+
+		{#if data.olderHref}
+			<a class="ah-btn ghost" href={data.olderHref} data-sveltekit-preload-data="off">
+				{data.tab === 'for-you' ? 'More picks' : 'Older posts'}
+			</a>
+		{/if}
 	</main>
 
 	<aside class="ah-col ah-rail">
@@ -200,13 +248,13 @@
 					</a>
 					{#if data.user && data.user.id !== person.id}
 						{#if person.friendStatus.state === 'outgoing'}
-							<form method="POST" action="?/friendAction">
+							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="cancel" />
 								<input type="hidden" name="requestId" value={person.friendStatus.request_id} />
 								<button class="ah-btn ghost sm" type="submit">Requested</button>
 							</form>
 						{:else if person.friendStatus.state === 'incoming'}
-							<form method="POST" action="?/friendAction">
+							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="accept" />
 								<input type="hidden" name="requestId" value={person.friendStatus.request_id} />
 								<button class="ah-btn sm" type="submit">Accept</button>
@@ -214,7 +262,7 @@
 						{:else if person.friendStatus.state === 'friends'}
 							<span class="ah-badge lilac">Friends</span>
 						{:else}
-							<form method="POST" action="?/friendAction">
+							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="send" />
 								<input type="hidden" name="handle" value={person.handle} />
 								<button class="ah-btn ghost sm" type="submit">+ Add</button>

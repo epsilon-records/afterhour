@@ -12,7 +12,8 @@ import {
 	refreshDueIdentityLinks,
 	refreshIdentityLink
 } from '../src/lib/server/identity';
-import { createPost, followUser, getProfileByHandle } from '../src/lib/server/social';
+import { serializePostNote } from '../src/lib/server/federation';
+import { createPost, followUser, getPost, getProfileByHandle } from '../src/lib/server/social';
 import { createPlaylist } from '../src/lib/server/music';
 import { load as profileLoad } from '../src/routes/@[handle]/+page.server';
 import { GET as webfinger } from '../src/routes/.well-known/webfinger/+server';
@@ -173,9 +174,11 @@ describe('epsilonkit.id links require verified ownership', () => {
 	it('does not reveal a Blind Hour author through the actor id', async () => {
 		const user = await person();
 		await refreshIdentityLink(db, user.id);
-		await createPost(db, user.id, { body: 'guess', veil: true });
-		const [note] = (await (await posts(event(`/p?author=${user.handle}`))).json()).orderedItems;
-		expect(JSON.stringify(note)).not.toContain('epsilonkit.id');
+		const postId = await createPost(db, user.id, { body: 'guess', veil: true });
+		const hidden = (await getPost(db, postId))!;
+		const linked = new Set([user.handle, hidden.handle]);
+		expect(JSON.stringify(serializePostNote(hidden, { linked }))).not.toContain('epsilonkit.id');
+		expect(await (await posts(event('/p?limit=100'))).text()).not.toContain(postId);
 	});
 
 	it('uses the verified link for people inside follower lists', async () => {

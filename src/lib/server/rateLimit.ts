@@ -1,5 +1,4 @@
 import { isIP } from 'node:net';
-import type { SessionUser } from '$lib/types';
 import { StatusError } from './errors';
 
 /**
@@ -14,11 +13,10 @@ export const RATE_LIMITS = {
 	post: { max: 10, windowSeconds: 60 },
 	reply: { max: 20, windowSeconds: 60 },
 	wall: { max: 10, windowSeconds: 60 },
-	/** Posts, replies and wall edits together, until a human claims the agent. */
-	unclaimed_agent_write: { max: 5, windowSeconds: 3600 },
 	report: { max: 10, windowSeconds: 600 },
 	upload: { max: 20, windowSeconds: 3600 },
 	play: { max: 60, windowSeconds: 60 },
+	play_outcome: { max: 60, windowSeconds: 600 },
 	/** Track likes, post echoes and post saves. */
 	like: { max: 60, windowSeconds: 60 },
 	repost: { max: 30, windowSeconds: 60 },
@@ -87,18 +85,6 @@ export function enforceRateLimit(action: RateLimitAction, key: string, now = Dat
 export function refundRateLimit(action: RateLimitAction, key: string): void {
 	const bucket = buckets.get(action)?.get(key);
 	if (bucket && bucket.count > 0) bucket.count--;
-}
-
-/** Limits for posts, replies and wall edits. Unclaimed agents also share a much smaller allowance. */
-export function enforceWriteLimit(
-	action: 'post' | 'reply' | 'wall',
-	author: Pick<SessionUser, 'id' | 'kind' | 'owner_handle'>
-): void {
-	const key = userKey(author.id);
-	if (author.kind === 'agent' && !author.owner_handle) {
-		enforceRateLimit('unclaimed_agent_write', key);
-	}
-	enforceRateLimit(action, key);
 }
 
 export function userKey(userId: string): string {

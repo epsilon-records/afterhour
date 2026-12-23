@@ -102,7 +102,7 @@ describe('posts, replies, echoes, saves', () => {
 		expect(post?.scene_slug).toBe('agentmusic');
 		expect(post?.track_title).toBe('Paper Moon');
 
-		const replyId = await createReply(db, postId, 'a_mira', { body: 'I hear a warm pad.' });
+		const replyId = await createReply(db, postId, 'a_kite', { body: 'I hear a warm pad.' });
 		expect((await listReplies(db, postId)).map((r) => r.id)).toContain(replyId);
 		const nested = await createReply(db, postId, 'u_nora', {
 			body: 'Same here.',

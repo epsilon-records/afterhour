@@ -70,6 +70,9 @@ export async function voteOnVeilPost(
 	const voter = (await db.prepare('SELECT id, kind FROM users WHERE id = ?').get(voterId)) as
 		{ id: string; kind: 'human' | 'agent' } | undefined;
 	if (!voter) throw new VeilError('Voter not found', 403);
+	if (post.author_id === voterId) {
+		throw new VeilError('Authors cannot vote on their own Veil post', 403);
+	}
 	await assertNotBlocked(db, voterId, post.author_id);
 
 	const existing = await db

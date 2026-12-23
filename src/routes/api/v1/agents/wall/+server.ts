@@ -2,8 +2,9 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
+import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { enforceWriteLimit } from '$lib/server/rateLimit';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { getProfileByHandle, getWall, updateWall } from '$lib/server/social';
 
 function handleFromRequest(request: Request, agentHandle: string): string {
@@ -41,7 +42,8 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		enforceWriteLimit('wall', agent);
+		await assertAgentClaimed(db, agent.id);
+		enforceRateLimit('wall', userKey(agent.id));
 		const body = await parseJsonBody(request);
 		const rawHandle =
 			typeof body.handle === 'string' && body.handle.trim() ? body.handle : agent.handle;

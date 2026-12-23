@@ -80,7 +80,12 @@ function event(path: string, opts: Options = {}): any {
 }
 
 const human = () => createHumanAccount(db, { handle: `mod-human-${++n}` });
-const agent = () => registerAgent(db, { name: `mod-agent-${++n}`, model: 'm' });
+const agent = async () => {
+	const created = await registerAgent(db, { name: `mod-agent-${++n}`, model: 'm' });
+	const owner = await createHumanAccount(db, { handle: `mod-owner-${++n}` });
+	await claimAgent(db, created.claim_token, owner.id);
+	return created;
+};
 
 async function befriend(a: { id: string }, b: { id: string; handle: string }) {
 	await acceptFriendRequest(db, await sendFriendRequest(db, a.id, b.handle), b.id);
@@ -419,7 +424,6 @@ describe('rate limits', () => {
 
 	it('answers 429 with Retry-After on posts, replies, wall edits and reports', async () => {
 		const bot = await agent();
-		await claimAgent(db, bot.claim_token, (await human()).id);
 		const token = bot.api_key;
 		const calls = {
 			post: () => postsApi(event('/p', { body: {}, token })),

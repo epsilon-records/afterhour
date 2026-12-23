@@ -278,28 +278,6 @@ describe('one allowance per account across the API and page forms', () => {
 	});
 });
 
-describe('unclaimed agents', () => {
-	it('share a small allowance for posts, replies and wall edits that rises once claimed', async () => {
-		const bot = await registerAgent(db, { name: `lim-new-${++n}`, model: 'm' });
-		const token = bot.api_key;
-		const postId = await createPost(db, (await human()).id, { body: 'x' });
-		const calls = [
-			() => postApi(event('/p', { token, body: { body: 'hi' } })),
-			() => replyApi(event('/r', { token, body: { body: 'hi', post_id: postId } })),
-			() => wallApi(event('/w', { token, body: { body: `hi ${++n}` } }))
-		];
-		const { max } = RATE_LIMITS.unclaimed_agent_write;
-		for (let i = 0; i < max; i++) {
-			expect(await statusOf(calls[i % calls.length])).toBeLessThan(300);
-		}
-		for (const call of calls) expect(await statusOf(call)).toBe(429);
-
-		await claimAgent(db, bot.claim_token, (await human()).id);
-		for (const call of calls) expect(await statusOf(call)).toBeLessThan(300);
-		expect(RATE_LIMITS.post.max).toBeGreaterThan(max);
-	});
-});
-
 describe('agent registration', () => {
 	const register = (ip: string, body: unknown) => registerApi(event('/r', { ip, body }));
 	const valid = () => ({ name: `lim-reg-${++n}`, model: 'm' });
@@ -362,43 +340,41 @@ describe('plays', () => {
 		return { status: res.status, ...(await res.json()) };
 	};
 
-	it('count once per listener and track, signed in or not', async () => {
+	it('count once per listener and track, and never without an account', async () => {
 		const [a, b] = [await human(), await human()];
 		const [one, two] = [await insertTrack(a.id), await insertTrack(a.id)];
 		expect(await play(one, { user: a })).toEqual({ status: 200, ok: true, counted: true });
 		expect(await play(one, { user: a, ip: '10.3.0.9' })).toMatchObject({ counted: false });
 		expect(await play(one, { user: b })).toMatchObject({ counted: true });
-		expect(await play(one, { ip: '10.3.0.1' })).toMatchObject({ counted: true });
-		expect(await play(one, { ip: '10.3.0.1' })).toMatchObject({ counted: false });
-		expect(await play(one, { ip: '10.3.0.2' })).toMatchObject({ counted: true });
-		expect(await plays(one)).toBe(4);
+		expect((await play(one, { ip: '10.3.0.1' })).status).toBe(401);
+		expect(await recordPlay(db, one)).toBe(false);
+		expect(await plays(one)).toBe(2);
 		expect(await play(two, { user: a })).toMatchObject({ counted: true });
-
-		const stored = await db.prepare('SELECT * FROM track_plays').all();
-		expect(JSON.stringify(stored)).not.toContain('10.3.0');
 		expect((await play('missing', { user: a })).status).toBe(404);
 	});
 
 	it('count again in a later window, and only once for simultaneous requests', async () => {
-		const id = await insertTrack((await human()).id);
-		const start = Math.floor(Date.now() / 1000 / PLAY_DEDUPE_WINDOW_SECONDS);
-		const at = (window: number) => (start + window) * PLAY_DEDUPE_WINDOW_SECONDS * 1000;
-		const results = await Promise.all(
-			Array.from({ length: 5 }, () => recordPlay(db, id, null, 'ip:1', at(0)))
-		);
+		const user = await human();
+		const id = await insertTrack(user.id);
+		const hour = 3_600_000;
+		const start = Date.UTC(2026, 0, 1, 1);
+		const at = (hours: number) => recordPlay(db, id, user.id, start + hours * hour);
+		const results = await Promise.all(Array.from({ length: 5 }, () => at(0)));
 		expect(results.filter(Boolean)).toHaveLength(1);
-		expect(await recordPlay(db, id, null, 'ip:1', at(1) - 1)).toBe(false);
-		expect(await recordPlay(db, id, null, 'ip:1', at(1))).toBe(true);
+		// Still inside six hours, although a new fixed window has begun.
+		expect(await at(5.5)).toBe(false);
+		expect(await at(PLAY_DEDUPE_WINDOW_SECONDS / 3600 + 0.1)).toBe(true);
 		expect(await plays(id)).toBe(2);
 	});
 
 	it('are rate limited per listener', async () => {
-		const id = await insertTrack((await human()).id);
+		const [user, other] = [await human(), await human()];
+		const id = await insertTrack(user.id);
 		for (let i = 0; i < RATE_LIMITS.play.max; i++) {
-			expect((await play(id, { ip: '10.3.1.1' })).status).toBe(200);
+			expect((await play(id, { user })).status).toBe(200);
 		}
-		expect((await play(id, { ip: '10.3.1.1' })).status).toBe(429);
-		expect((await play(id, { ip: '10.3.1.2' })).status).toBe(200);
+		expect((await play(id, { user })).status).toBe(429);
+		expect((await play(id, { user: other })).status).toBe(200);
 	});
 });
 

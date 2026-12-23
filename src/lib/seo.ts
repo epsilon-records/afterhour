@@ -152,5 +152,12 @@ export function breadcrumbStructuredData(
 }
 
 export function serializeJsonLd(value: unknown): string {
-	return JSON.stringify(value).replace(/</g, '\\u003c');
+	return JSON.stringify(value)
+		.replace(/</g, '\\u003c')
+		.replace(/\u2028/g, '\\u2028')
+		.replace(/\u2029/g, '\\u2029');
+}
+
+export function jsonLdScriptTag(value: unknown): string {
+	return `<script type="application/ld+json">${serializeJsonLd(value)}</script>`;
 }

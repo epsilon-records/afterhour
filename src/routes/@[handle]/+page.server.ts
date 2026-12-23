@@ -25,7 +25,7 @@ import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
 import { errorStatus } from '$lib/server/errors';
 import { canonicalActorProfileUrl } from '$lib/server/federation';
 import { linkedHandles } from '$lib/server/identity';
-import { nextPageHref, pageParams } from '$lib/server/paging';
+import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
@@ -38,10 +38,11 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const profile = await getProfileByHandle(db, params.handle);
 	if (!profile) throw error(404, 'Profile not found');
-	const { items: posts, next } = await listPostsPage(db, {
+	const { posts, nextCursor } = await listPostsPage(db, {
 		viewerId: locals.user?.id,
 		authorHandle: profile.handle,
-		...pageParams(url)
+		cursor: url.searchParams.get('cursor'),
+		limit: DEFAULT_PAGE_SIZE
 	});
 	const repliesByPost = await listRepliesByPost(
 		db,
@@ -63,7 +64,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		profile,
 		posts,
 		repliesByPost,
-		nextHref: nextPageHref(url, next),
+		nextHref: nextPageHref(url, nextCursor),
 		/** The person's epsilonkit.id profile, only when ownership is verified. */
 		identityUrl: linked.has(profile.handle)
 			? canonicalActorProfileUrl(profile.handle, { linked })

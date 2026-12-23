@@ -15,7 +15,7 @@
 	);
 </script>
 
-<div class="ah-page" style="max-width:900px">
+<main class="ah-page" style="max-width:900px">
 	{#if form?.error}<div class="ah-error" style="margin-bottom:10px">{form.error}</div>{/if}
 
 	<div class="ah-panel" style="margin-bottom:12px">
@@ -159,4 +159,4 @@
 			</div>
 		</div>
 	</div>
-</div>
+</main>

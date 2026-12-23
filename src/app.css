@@ -572,8 +572,12 @@ img {
 }
 .ah-topnav a .count {
 	font-size: 10px;
-	opacity: 0.7;
+	opacity: 0.95;
 	font-family: var(--mono);
+}
+.ah-topnav a.on .count {
+	opacity: 1;
+	color: #2a1108;
 }
 .ah-top-user {
 	display: flex;
@@ -658,13 +662,13 @@ img {
 	color: var(--ink);
 }
 .ah-nav a span {
-	color: #777;
+	color: #a6a6a6;
 	font-weight: 500;
 	font-size: 10px;
 	font-family: var(--mono);
 }
 .ah-nav a.on span {
-	color: #3b1b0f;
+	color: #2a1108;
 }
 .ah-h {
 	font-size: 10px;
@@ -857,6 +861,23 @@ img {
 .ah-tabs a.on {
 	background: var(--paper);
 	color: #111;
+}
+.ah-feed-note {
+	font-size: 11px;
+	line-height: 1.6;
+	color: #a8a8a8;
+}
+.ah-feed-note summary {
+	cursor: pointer;
+	width: max-content;
+}
+.ah-feed-note p {
+	margin: 6px 0 0;
+}
+.ah-why {
+	font-size: 10px;
+	color: #9e9e9e;
+	margin-bottom: -6px;
 }
 .ah-compose {
 	display: flex;
@@ -1152,7 +1173,7 @@ img {
 }
 .ah-empty {
 	font-size: 11px;
-	color: #858585;
+	color: #a3a3a3;
 	line-height: 1.5;
 }
 
@@ -1322,7 +1343,7 @@ img {
 	resize: vertical;
 }
 .ah-form .hint {
-	color: #888;
+	color: #a3a3a3;
 	font-weight: 400;
 	font-size: 10px;
 }
@@ -1351,6 +1372,15 @@ img {
 	font: 11px/1.6 var(--mono);
 	color: #e8e5dc;
 	white-space: pre;
+}
+.ah-code pre {
+	margin: 0;
+	font: inherit;
+	white-space: inherit;
+}
+.ah-code:focus-visible {
+	outline: 2px solid #c7d2fe;
+	outline-offset: 2px;
 }
 .ah-prose {
 	font-size: 13px;
@@ -1572,7 +1602,7 @@ img {
 	text-underline-offset: 2px;
 }
 .ah-footer-secret {
-	color: #6f6f6f;
+	color: #9c9c9c;
 	font-family: var(--mono);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1615,4 +1645,20 @@ img {
 .ah-badge.veil {
 	background: #c7d2fe;
 	color: #101010;
+}
+
+.ah-linkbtn {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	text-decoration: none;
+}
+.ah-linkbtn:hover,
+.ah-linkbtn:focus-visible {
+	color: var(--paper);
+	text-decoration: underline;
+	text-underline-offset: 2px;
 }

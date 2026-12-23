@@ -10,7 +10,7 @@ import {
 } from './social';
 import { getPlaylist, getTrack, listPlaylistsPage, listTracksPage } from './music';
 import { normalizeHandle } from './handles';
-import type { Page, PageOptions } from './paging';
+import { DEFAULT_PAGE_SIZE, type Page, type PageOptions } from './paging';
 
 export const AFTERHOUR_DOMAIN = 'afterhour.party';
 export const EPSILONKIT_DOMAIN = 'epsilonkit.id';
@@ -110,18 +110,17 @@ function requirePublic(item: { visibility?: string | null }, label: string): voi
 export function serializePostNote(post: PostView, options: FederationOptions = {}) {
 	requirePublic(post, 'Post');
 	const { origin } = resolvedOptions(options);
-	// Only humans can be linked, so an epsilonkit.id actor would unmask a Blind Hour author.
-	const actorId = canonicalActorId(
-		post.handle,
-		post.veil_hidden ? { ...options, linked: undefined } : options
-	);
+	// Only people can be linked, so any epsilonkit.id URL here would unmask a Blind Hour author.
+	const hiddenVeil = post.veil && !post.veil_revealed;
+	const handle = hiddenVeil ? 'anonymous' : post.handle;
+	const actorId = hiddenVeil ? `${origin}/u/anonymous` : canonicalActorId(handle, options);
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
 		id: `${origin}/api/v1/federation/posts/${post.id}`,
 		type: 'Note',
 		attributedTo: actorId,
 		actor: actorId,
-		url: `${origin}/@${post.handle}#${post.id}`,
+		url: `${origin}/@${encodeURIComponent(handle)}#post-${encodeURIComponent(post.id)}`,
 		content: post.body,
 		mediaType: 'text/plain',
 		published: post.created_at,
@@ -367,6 +366,7 @@ async function countPublic(
 		`FROM ${table} item JOIN users u ON u.id = item.${owner}
 		 WHERE item.visibility = 'public' AND u.suspended_at IS NULL
 		   ${table === 'playlists' ? '' : 'AND item.hidden_at IS NULL'}
+		   ${table === 'posts' ? 'AND item.veil_enabled = FALSE' : ''}
 		   ${ownerHandle ? 'AND u.handle = ?' : ''}`,
 		...(ownerHandle ? [normalizeHandle(ownerHandle)] : [])
 	);
@@ -377,7 +377,7 @@ export async function listPublicProfiles(
 	opts: PageOptions = {}
 ): Promise<CollectionPage<Profile>> {
 	return {
-		...(await listProfiles(db, opts)),
+		...(await listProfiles(db, { limit: opts.limit, after: opts.before })),
 		total: await count(db, 'FROM users WHERE suspended_at IS NULL')
 	};
 }
@@ -386,8 +386,16 @@ export async function listPublicPosts(
 	db: Db,
 	opts: { authorHandle?: string } & PageOptions = {}
 ): Promise<CollectionPage<PostView>> {
+	// Federation has no viewer/vote context, so unrevealed Veil posts are never exported.
+	const { posts, nextCursor } = await listPostsPage(db, {
+		limit: DEFAULT_PAGE_SIZE,
+		...opts,
+		viewerId: null,
+		includeVeiled: false
+	});
 	return {
-		...(await listPostsPage(db, { ...opts, viewerId: null })),
+		items: posts,
+		next: nextCursor,
 		total: await countPublic(db, 'posts', opts.authorHandle)
 	};
 }
@@ -395,6 +403,7 @@ export async function listPublicPosts(
 export async function getPublicPost(db: Db, id: string): Promise<PostView | null> {
 	const post = await getPost(db, id, null);
 	if (!post || post.visibility !== 'public') return null;
+	if (post.veil && !post.veil_revealed) return null;
 	return post;
 }
 

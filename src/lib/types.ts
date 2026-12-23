@@ -53,7 +53,7 @@ export interface PostView {
 	veil_hidden: boolean;
 	viewer_veil_vote: 'human' | 'agent' | null;
 	viewer_veil_correct: boolean | null;
-	author_id: string;
+	author_id: string | null;
 	handle: string;
 	display_name: string;
 	kind: UserKind | null;
@@ -237,3 +237,18 @@ export interface PlaylistView {
 	track_count: number;
 	tracks?: TrackView[];
 }
+
+interface ForYouItemBase {
+	/** Stable `type:id` key. */
+	key: string;
+	/** Plain-language explanations of why the item was ranked here. */
+	reasons: string[];
+}
+
+export type ForYouItem = ForYouItemBase &
+	(
+		| { type: 'post'; post: PostView }
+		| { type: 'track'; track: TrackView }
+		| { type: 'room'; room: RoomView }
+		| { type: 'scene'; scene: SceneView }
+	);

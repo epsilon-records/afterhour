@@ -9,7 +9,7 @@
 		SITE_NAME,
 		absoluteUrl,
 		defaultStructuredData,
-		serializeJsonLd
+		jsonLdScriptTag
 	} from '$lib/seo';
 
 	let { data, children } = $props();
@@ -33,7 +33,7 @@
 			noindex: Boolean(seo?.noindex),
 			type: seo?.type ?? 'website',
 			image,
-			jsonLd: serializeJsonLd({ '@context': 'https://schema.org', '@graph': jsonLd })
+			jsonLd: jsonLdScriptTag({ '@context': 'https://schema.org', '@graph': jsonLd })
 		};
 	});
 	const signedInHuman = $derived(data.user?.kind === 'human');
@@ -54,7 +54,7 @@
 	let surprise = $state(false);
 	const path = $derived(page.url.pathname);
 	const navItems = $derived([
-		{ href: '/', label: 'Home', match: (p: string) => p === '/' },
+		{ href: '/', label: 'Home', match: (p: string) => p === '/' || p === '/foryou' },
 		{
 			href: '/discover',
 			label: 'Music',
@@ -95,9 +95,9 @@
 	<meta name="twitter:title" content={meta.title} />
 	<meta name="twitter:description" content={meta.description} />
 	<meta name="twitter:image" content={meta.image} />
-	<script type="application/ld+json">
-{@html meta.jsonLd}
-	</script>
+	<!-- JSON-LD is serialized via serializeJsonLd(), escaping script-breaking characters. -->
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html meta.jsonLd}
 </svelte:head>
 
 <header class="ah-topbar">
@@ -118,7 +118,7 @@
 				{:else if item.href === '/rooms'}
 					<span class="count">{data.counts.liveRooms} live</span>
 				{:else if item.href === '/scenes'}
-					<span class="count">8</span>
+					<span class="count">{data.counts.scenes}</span>
 				{:else if item.href === '/friends' && data.pendingFriendCount}
 					<span class="count">{data.pendingFriendCount}</span>
 				{/if}

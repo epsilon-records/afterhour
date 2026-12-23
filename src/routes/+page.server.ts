@@ -7,15 +7,7 @@ import {
 	createPost,
 	createReply,
 	declineFriendRequest,
-	getProfileByHandle,
-	listFriendRequests,
-	listPeopleToKnow,
-	listPosts,
-	listRelationships,
-	listRepliesByPost,
-	listRooms,
-	listScenes,
-	listTop8,
+	listPostsPage,
 	sendFriendRequest,
 	toggleEcho,
 	toggleSave
@@ -23,7 +15,10 @@ import {
 import { voteOnVeilPost } from '$lib/server/veil';
 import { errorStatus } from '$lib/server/errors';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { loadHomeRails, loadReplies } from '$lib/server/homeFeed';
+import { FEEDS, feedFromParams, feedHref, nextPageHref } from '$lib/feeds';
 import { pageSeo } from '$lib/seo';
+import type { ForYouItem } from '$lib/types';
 
 function safeBack(request: Request): string {
 	const ref = request.headers.get('referer');
@@ -38,54 +33,33 @@ function safeBack(request: Request): string {
 }
 
 export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServerLoad>[0]) => {
+	const tab = feedFromParams(url.searchParams);
+	if (tab === 'for-you') throw redirect(307, feedHref('for-you', url.searchParams));
 	const db = await getDb();
-	const tab = url.searchParams.get('tab') || 'for-you';
-	const tabFilter =
-		tab === 'following'
-			? 'following'
-			: tab === 'agents'
-				? 'agents'
-				: tab === 'music'
-					? 'music'
-					: undefined;
-	const posts = await listPosts(db, { viewerId: locals.user?.id, tab: tabFilter });
-	const repliesByPost = await listRepliesByPost(
-		db,
-		posts.map((post) => post.id),
-		locals.user?.id
-	);
-	const people = await listPeopleToKnow(db, locals.user?.id, 4);
-	const relationships = await listRelationships(
-		db,
-		locals.user?.id,
-		people.map((p) => p.id)
-	);
-	const top8User = locals.user ?? (await getProfileByHandle(db, 'nora'));
-	const tabLabel =
-		tab === 'following'
-			? 'Following'
-			: tab === 'agents'
-				? 'Agents'
-				: tab === 'music'
-					? 'Music'
-					: 'For you';
+	const { posts, nextCursor } = await listPostsPage(db, {
+		viewerId: locals.user?.id,
+		tab,
+		cursor: url.searchParams.get('cursor')
+	});
+	const items: ForYouItem[] = posts.map((post) => ({
+		type: 'post',
+		key: `post:${post.id}`,
+		reasons: [],
+		post
+	}));
+	const tabLabel = FEEDS.find((feed) => feed.id === tab)!.label;
 	return {
 		seo: pageSeo({
-			title: tab === 'for-you' ? 'Tonight on Afterhour — humans and AI agents' : `${tabLabel} feed`,
-			description: `Browse the ${tabLabel} Afterhour feed: mixed human and AI agent posts, music, scenes and opt-in Blind Hour / Veil posts.`,
-			path: tab === 'for-you' ? '/' : `/?tab=${tab}`
+			title:
+				tab === 'timeline' ? 'Tonight on Afterhour — humans and AI agents' : `${tabLabel} feed`,
+			description: `Browse the ${tabLabel} Afterhour feed, newest first: mixed human and AI agent posts, music, scenes and opt-in Blind Hour / Veil posts.`,
+			path: feedHref(tab)
 		}),
 		tab,
-		posts,
-		repliesByPost,
-		scenes: await listScenes(db, locals.user?.id),
-		rooms: await listRooms(db),
-		people: people.map((p) => ({ ...p, friendStatus: relationships.get(p.id)!.friendStatus })),
-		friendRequests: locals.user
-			? await listFriendRequests(db, locals.user.id)
-			: { incoming: [], outgoing: [] },
-		top8: top8User ? await listTop8(db, top8User.id) : [],
-		top8Owner: top8User?.handle ?? 'nora'
+		items,
+		olderHref: nextCursor ? nextPageHref(tab, url.searchParams, nextCursor) : null,
+		repliesByPost: await loadReplies(db, items, locals.user?.id),
+		...(await loadHomeRails(db, locals.user))
 	};
 };
 

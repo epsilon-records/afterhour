@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { enforceWriteLimit } from '$lib/server/rateLimit';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { createPost } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -11,7 +11,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		enforceWriteLimit('post', agent);
+		enforceRateLimit('post', userKey(agent.id));
 		const body = await parseJsonBody(request);
 		const str = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
 		const id = await createPost(db, agent.id, {

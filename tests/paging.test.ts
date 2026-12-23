@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDb, getDb, type Db } from '../src/lib/server/db';
 import { createHumanAccount } from '../src/lib/server/auth';
 import { registerAgent } from '../src/lib/server/agents';
-import { decodeCursor, encodeCursor } from '../src/lib/server/paging';
+import { encodeTimelineCursor } from '../src/lib/server/cursor';
 import {
 	createPlaylist,
 	getPlaylist,
@@ -203,16 +203,11 @@ describe('paging', () => {
 
 	it('rejects malformed cursors', async () => {
 		const at = '2025-01-01T00:00:00.000Z';
-		expect(decodeCursor(encodeCursor({ createdAt: at, id: 'u_1' }))).toEqual({
-			createdAt: at,
-			id: 'u_1'
-		});
 		for (const bad of [
 			'x',
 			'%%%',
-			encodeCursor({ createdAt: 'now', id: 'u_1' }),
-			encodeCursor({ createdAt: at, id: "u_1' OR 1=1" }),
-			encodeCursor({ createdAt: at, id: 'u\u0000' })
+			encodeTimelineCursor({ createdAt: 'now', id: 'u_1' }),
+			encodeTimelineCursor({ createdAt: at, id: 'u\u0000' })
 		]) {
 			const path = `/f?cursor=${encodeURIComponent(bad)}`;
 			await expect((async () => fedProfiles(event(path)))()).rejects.toMatchObject({ status: 400 });
@@ -225,7 +220,7 @@ describe('paging', () => {
 		expect(page.friends.length).toBeLessThan(rows);
 		expect(page.posts).toHaveLength(50);
 		const seen = new Set<string>();
-		let href: string | null = '?limit=60';
+		let href: string | null = '?';
 		while (href) {
 			const list = (await followersLoad(
 				event(`/@hub/followers${href}`, { params: { handle: hub.handle } })
@@ -283,14 +278,13 @@ describe('paging', () => {
 		await grow(1001 - rows);
 		const index = await read();
 		expect(index).toContain('<sitemapindex');
-		// Posts are the largest kind: two for every person.
-		expect(index.match(/<loc>/g)).toHaveLength(3);
-		const pages = [await read('?page=1'), await read('?page=2'), await read('?page=3')];
+		expect(index.match(/<loc>/g)).toHaveLength(2);
+		const pages = [await read('?page=1'), await read('?page=2')];
 		const profiles = pages.join('').match(/\/@fan-\d+</g)!;
 		expect(profiles).toHaveLength(rows);
 		expect(new Set(profiles).size).toBe(rows);
 		expect(pages[0].match(/<url>/g)!.length).toBeLessThan(5000);
-		for (const bad of ['?page=0', '?page=4', '?page=x', '?page=1.5']) {
+		for (const bad of ['?page=0', '?page=3', '?page=x', '?page=1.5']) {
 			await expect(read(bad)).rejects.toMatchObject({ status: 404 });
 		}
 	});

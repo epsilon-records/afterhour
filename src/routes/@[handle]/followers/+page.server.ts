@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { nextPageHref, pageParams } from '$lib/server/paging';
+import { nextPageHref, pageCursor } from '$lib/server/paging';
 import { getProfileByHandle, listConnections } from '$lib/server/social';
 import { pageSeo } from '$lib/seo';
 
@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		db,
 		'followers',
 		profile.id,
-		pageParams(url)
+		pageCursor(url)
 	);
 	return {
 		seo: pageSeo({
