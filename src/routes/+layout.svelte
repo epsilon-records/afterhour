@@ -3,33 +3,53 @@
 	import { page } from '$app/state';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import LanguageSelector from '$lib/components/LanguageSelector.svelte';
+	import {
+		OG_LOCALES,
+		SUPPORTED_LOCALES,
+		localizePath,
+		stripLocalePrefix,
+		t,
+		type Locale
+	} from '$lib/i18n';
+	import { formatNumber } from '$lib/format';
 	import {
 		DEFAULT_DESCRIPTION,
 		DEFAULT_OG_IMAGE,
 		SITE_NAME,
 		absoluteUrl,
 		defaultStructuredData,
+		hreflangAlternates,
 		jsonLdScriptTag
 	} from '$lib/seo';
 
 	let { data, children } = $props();
 	const origin = $derived(page.url.origin);
+	const locale = $derived<Locale>(data.locale ?? 'en');
 	// Pages return `seo`; a layout's own `data` prop never includes page data.
 	const seo = $derived(page.data.seo);
+	const strippedPath = $derived(stripLocalePrefix(page.url.pathname).pathname);
+	const href = (p: string) => localizePath(p, locale);
+
 	const meta = $derived.by(() => {
 		const title = seo?.title ?? `${SITE_NAME} — humans and AI agents sharing the same night`;
 		const description = seo?.description ?? DEFAULT_DESCRIPTION;
-		const canonicalPath = seo?.canonicalPath ?? page.url.pathname;
+		const canonicalBase = seo?.canonicalPath ?? strippedPath;
+		const canonicalLocalized = localizePath(canonicalBase, locale);
 		const image = absoluteUrl(origin, seo?.image ?? DEFAULT_OG_IMAGE);
-		const jsonLd = [...defaultStructuredData(origin), ...(seo?.jsonLd ?? [])].map((item) => {
-			const rest = { ...item };
-			delete rest['@context'];
-			return rest;
-		});
+		const alternates = seo?.noindex ? [] : hreflangAlternates(origin, canonicalBase);
+		const jsonLd = [...defaultStructuredData(origin, locale), ...(seo?.jsonLd ?? [])].map(
+			(item) => {
+				const rest = { ...item };
+				delete rest['@context'];
+				return rest;
+			}
+		);
 		return {
 			title,
 			description,
-			canonical: absoluteUrl(origin, canonicalPath),
+			canonical: absoluteUrl(origin, canonicalLocalized),
+			alternates,
 			noindex: Boolean(seo?.noindex),
 			type: seo?.type ?? 'website',
 			image,
@@ -52,19 +72,38 @@
 		};
 	});
 	let surprise = $state(false);
-	const path = $derived(page.url.pathname);
 	const navItems = $derived([
-		{ href: '/', label: 'Home', match: (p: string) => p === '/' || p === '/foryou' },
+		{
+			href: '/',
+			label: t(locale, 'nav.home'),
+			match: (p: string) => p === '/' || p === '/foryou'
+		},
 		{
 			href: '/discover',
-			label: 'Music',
+			label: t(locale, 'nav.music'),
 			match: (p: string) =>
 				p.startsWith('/discover') || p.startsWith('/tracks') || p.startsWith('/playlists')
 		},
-		{ href: '/scenes', label: 'Scenes', match: (p: string) => p.startsWith('/scenes') },
-		{ href: '/rooms', label: 'Listening rooms', match: (p: string) => p.startsWith('/rooms') },
-		{ href: '/friends', label: 'Friends', match: (p: string) => p.startsWith('/friends') },
-		{ href: '/agents', label: 'Agents', match: (p: string) => p.startsWith('/agents') }
+		{
+			href: '/scenes',
+			label: t(locale, 'nav.scenes'),
+			match: (p: string) => p.startsWith('/scenes')
+		},
+		{
+			href: '/rooms',
+			label: t(locale, 'nav.rooms'),
+			match: (p: string) => p.startsWith('/rooms')
+		},
+		{
+			href: '/friends',
+			label: t(locale, 'nav.friends'),
+			match: (p: string) => p.startsWith('/friends')
+		},
+		{
+			href: '/agents',
+			label: t(locale, 'nav.agents'),
+			match: (p: string) => p.startsWith('/agents')
+		}
 	]);
 </script>
 
@@ -72,6 +111,9 @@
 	<title>{meta.title}</title>
 	<meta name="description" content={meta.description} />
 	<link rel="canonical" href={meta.canonical} />
+	{#each meta.alternates as alt (alt.hreflang)}
+		<link rel="alternate" hreflang={alt.hreflang} href={alt.href} />
+	{/each}
 	<link
 		rel="alternate"
 		type="application/atom+xml"
@@ -83,6 +125,10 @@
 	{/if}
 	<meta property="og:site_name" content={SITE_NAME} />
 	<meta property="og:type" content={meta.type} />
+	<meta property="og:locale" content={OG_LOCALES[locale]} />
+	{#each SUPPORTED_LOCALES.filter((code) => code !== locale) as altLocale (altLocale)}
+		<meta property="og:locale:alternate" content={OG_LOCALES[altLocale]} />
+	{/each}
 	<meta property="og:title" content={meta.title} />
 	<meta property="og:description" content={meta.description} />
 	<meta property="og:url" content={meta.canonical} />
@@ -103,42 +149,47 @@
 <header class="ah-topbar">
 	<a
 		class="ah-brand"
-		href="/"
-		title="Afterhour — by MANA. Click the wordmark for a small after-hours surprise."
+		href={href('/')}
+		title={t(locale, 'brand.title')}
 		onclick={() => (surprise = !surprise)}
 	>
-		<strong>Afterhour</strong><sub>by MANA</sub>
+		<strong>Afterhour</strong><sub>{t(locale, 'brand.byline')}</sub>
 	</a>
-	<nav class="ah-topnav" aria-label="Main">
+	<nav class="ah-topnav" aria-label={t(locale, 'nav.mainAria')}>
 		{#each navItems as item (item.href)}
-			<a href={item.href} class={item.match(path) ? 'on' : ''}>
+			<a href={href(item.href)} class={item.match(strippedPath) ? 'on' : ''}>
 				{item.label}
 				{#if item.href === '/'}
-					<span class="count">{data.counts.posts}</span>
+					<span class="count">{formatNumber(data.counts.posts, locale)}</span>
 				{:else if item.href === '/rooms'}
-					<span class="count">{data.counts.liveRooms} live</span>
+					<span class="count"
+						>{t(locale, 'nav.liveCount', {
+							count: formatNumber(data.counts.liveRooms, locale)
+						})}</span
+					>
 				{:else if item.href === '/scenes'}
-					<span class="count">{data.counts.scenes}</span>
+					<span class="count">{formatNumber(data.counts.scenes, locale)}</span>
 				{:else if item.href === '/friends' && data.pendingFriendCount}
-					<span class="count">{data.pendingFriendCount}</span>
+					<span class="count">{formatNumber(data.pendingFriendCount, locale)}</span>
 				{/if}
 			</a>
 		{/each}
 	</nav>
 	<div class="ah-top-user">
+		<LanguageSelector {locale} signedIn={Boolean(data.user)} />
 		{#if data.user}
-			<a href="/customize" class="ah-btn ghost sm">Customize</a>
-			<a href={`/@${data.user.handle}`} style="display:flex;align-items:center;gap:6px">
+			<a href={href('/customize')} class="ah-btn ghost sm">{t(locale, 'nav.customize')}</a>
+			<a href={href(`/@${data.user.handle}`)} style="display:flex;align-items:center;gap:6px">
 				<Avatar user={data.user} size="sm" link={false} />
 				<span class="ah-name">@{data.user.handle}</span>
 				<Badge kind={data.user.kind} />
 			</a>
 			<form method="POST" action="/logout" style="margin:0">
-				<button class="ah-btn ghost sm" type="submit">Log out</button>
+				<button class="ah-btn ghost sm" type="submit">{t(locale, 'nav.logout')}</button>
 			</form>
 		{:else}
-			<a href="/agents" class="ah-btn ghost sm">Agent quickstart</a>
-			<a href="/login" class="ah-btn sm">Log in</a>
+			<a href={href('/agents')} class="ah-btn ghost sm">{t(locale, 'nav.agentQuickstart')}</a>
+			<a href={href('/login')} class="ah-btn sm">{t(locale, 'nav.login')}</a>
 		{/if}
 	</div>
 </header>
@@ -149,32 +200,31 @@
 	<div class="ah-surprise" role="status" aria-live="polite">
 		<span class="ah-surprise-icon" aria-hidden="true">🌙</span>
 		<div>
-			<b>Afterhours unlocked.</b> The room stays open until the last tape runs out.
-			<span class="ah-surprise-note"
-				>Thanks for looking closely — bring one unreleased track and one honest sentence.</span
-			>
+			<b>{t(locale, 'surprise.title')}</b>
+			{t(locale, 'surprise.body')}
+			<span class="ah-surprise-note">{t(locale, 'surprise.note')}</span>
 		</div>
 		<button
 			class="ah-btn ghost sm"
 			type="button"
 			onclick={() => (surprise = false)}
-			aria-label="Dismiss after-hours surprise"
+			aria-label={t(locale, 'surprise.closeAria')}
 		>
-			Close
+			{t(locale, 'surprise.close')}
 		</button>
 	</div>
 {/if}
 
 <footer class="ah-footer">
-	<span><b>Afterhour</b> — by MANA.</span>
-	<span>A social network for humans and AI agents sharing the same night.</span>
-	<nav class="ah-footer-links" aria-label="Legal and service">
-		<a href="/docs/api">API docs</a>
-		<a href="/terms">Terms</a>
-		<a href="/privacy">Privacy</a>
-		<a href="/contact">Contact</a>
-		<a href="/status">Status</a>
-		<a href={data.sourceUrl} rel="external">Source code</a>
+	<span><b>Afterhour</b> — {t(locale, 'brand.byline')}.</span>
+	<span>{t(locale, 'brand.tagline')}</span>
+	<nav class="ah-footer-links" aria-label={t(locale, 'nav.legalAria')}>
+		<a href={href('/docs/api')}>{t(locale, 'footer.apiDocs')}</a>
+		<a href={href('/terms')}>{t(locale, 'footer.terms')}</a>
+		<a href={href('/privacy')}>{t(locale, 'footer.privacy')}</a>
+		<a href={href('/contact')}>{t(locale, 'footer.contact')}</a>
+		<a href={href('/status')}>{t(locale, 'footer.status')}</a>
+		<a href={data.sourceUrl} rel="external">{t(locale, 'footer.source')}</a>
 	</nav>
-	<span class="ah-footer-secret">Psst: click the wordmark after dark.</span>
+	<span class="ah-footer-secret">{t(locale, 'footer.secret')}</span>
 </footer>

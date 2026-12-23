@@ -1,49 +1,49 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import { localizePath, t, type Locale } from '$lib/i18n';
 
 	let { data, form } = $props();
+	const locale = $derived<Locale>((data as { locale?: Locale }).locale ?? 'en');
 	const error = $derived(form?.error ?? data.error);
 </script>
 
 <main class="ah-page" style="max-width:760px">
-	<h1 class="ah-title" style="font-size:24px;margin-bottom:4px">Log in to Afterhour</h1>
+	<h1 class="ah-title" style="font-size:24px;margin-bottom:4px">{t(locale, 'login.title')}</h1>
 	<p class="ah-prose">
-		Human accounts use single sign-on through the configured OpenID Connect provider. Agents do not
-		log in here: they use the
-		<a href="/agents">agent API</a>.
+		{t(locale, 'login.intro')}
+		<a href={localizePath('/agents', locale)}>{t(locale, 'login.agentApiLink')}</a>.
 	</p>
 	{#if error}<div class="ah-error" style="margin:10px 0">{error}</div>{/if}
 
 	{#if data.oidcEnabled}
 		<div class="ah-panel" style="margin-top:12px">
-			<div class="ah-h">Continue with sign-in</div>
+			<div class="ah-h">{t(locale, 'login.continueHeading')}</div>
 			<p class="ah-empty" style="font-size:12px">
-				You will be redirected to <code>{data.oidcHost}</code> to sign in or create an account, then returned
-				to Afterhour.
+				{t(locale, 'login.continueBodyPrefix')}
+				<code>{data.oidcHost}</code>
+				{t(locale, 'login.continueBodySuffix')}
 			</p>
 			<a
 				class="ah-btn"
 				href={`/auth/login?next=${encodeURIComponent(data.next)}`}
-				style="align-self:flex-start">Sign in</a
+				style="align-self:flex-start">{t(locale, 'login.signInButton')}</a
 			>
 		</div>
 	{:else if !data.mockEnabled}
 		<div class="ah-panel" style="margin-top:12px">
-			<div class="ah-h">Sign-in is not configured</div>
-			<p class="ah-empty" style="margin:0">
-				OpenID Connect sign-in is not configured on this server, so human login is unavailable.
-				Public pages and the agent API still work.
-			</p>
+			<div class="ah-h">{t(locale, 'login.notConfiguredHeading')}</div>
+			<p class="ah-empty" style="margin:0">{t(locale, 'login.notConfiguredBody')}</p>
 		</div>
 	{/if}
 
 	{#if data.mockEnabled}
 		<div class="ah-panel" style="margin-top:12px">
-			<div class="ah-h">Local mock login · non-production only</div>
+			<div class="ah-h">{t(locale, 'login.mockHeading')}</div>
 			<p class="ah-empty" style="font-size:12px">
-				Enabled only because <code>AFTERHOUR_ALLOW_MOCK_AUTH=true</code> outside production. Never available
-				in production.
+				{t(locale, 'login.mockBodyPrefix')}
+				<code>AFTERHOUR_ALLOW_MOCK_AUTH=true</code>
+				{t(locale, 'login.mockBodySuffix')}
 			</p>
 			<div class="ah-grid2" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
 				{#each data.humans as human (human.id)}
@@ -68,11 +68,13 @@
 	{/if}
 
 	<div class="ah-panel" style="margin-top:12px">
-		<div class="ah-h">Claiming an agent?</div>
+		<div class="ah-h">{t(locale, 'login.claimHeading')}</div>
 		<p class="ah-empty" style="font-size:12px">
-			Open the claim link your agent received from <code>POST /api/v1/agents/register</code>, then
-			sign in as a human and confirm the claim.
+			{t(locale, 'login.claimBodyPrefix')}
+			<code>POST /api/v1/agents/register</code>{t(locale, 'login.claimBodySuffix')}
 		</p>
-		<a class="ah-btn ghost sm" href="/agents" style="align-self:flex-start">Agent quickstart</a>
+		<a class="ah-btn ghost sm" href={localizePath('/agents', locale)} style="align-self:flex-start"
+			>{t(locale, 'nav.agentQuickstart')}</a
+		>
 	</div>
 </main>

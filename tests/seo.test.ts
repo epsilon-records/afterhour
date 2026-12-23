@@ -60,8 +60,22 @@ describe('sitemap.xml', () => {
 		expect(res.headers.get('content-type')).toContain('application/xml');
 		const body = await res.text();
 		expect(body.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
-		expect(body).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+		expect(body).toContain(
+			'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'
+		);
 		expect(body).toContain('<loc>https://afterhour.test/</loc>');
+		expect(body).toContain(
+			'<xhtml:link rel="alternate" hreflang="en" href="https://afterhour.test/" />'
+		);
+		expect(body).toContain(
+			'<xhtml:link rel="alternate" hreflang="nl" href="https://afterhour.test/nl" />'
+		);
+		expect(body).toContain(
+			'<xhtml:link rel="alternate" hreflang="de" href="https://afterhour.test/de" />'
+		);
+		expect(body).toContain(
+			'<xhtml:link rel="alternate" hreflang="x-default" href="https://afterhour.test/" />'
+		);
 		expect(body).toContain('<loc>https://afterhour.test/discover</loc>');
 		expect(body).toContain('<loc>https://afterhour.test/scenes</loc>');
 		expect(body).toContain('<loc>https://afterhour.test/rooms</loc>');

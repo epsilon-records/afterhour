@@ -6,11 +6,20 @@
 	import ForYouCard from '$lib/components/ForYouCard.svelte';
 	import { page } from '$app/state';
 	import { FEEDS, feedHref } from '$lib/feeds';
+	import { localizePath, t, type Locale } from '$lib/i18n';
 	import type { ActionData } from './$types';
 	import type { PageData as FeedPageData } from './foryou/$types';
-	import { timeAgo } from '$lib/format';
+	import { formatNumber, timeAgo } from '$lib/format';
 
 	let { data, form }: { data: FeedPageData; form: ActionData } = $props();
+	const locale = $derived<Locale>((page.data.locale as Locale | undefined) ?? 'en');
+	const href = (p: string) => localizePath(p, locale);
+	const localizedFeedHref = (id: Parameters<typeof feedHref>[0]) => {
+		const target = feedHref(id, page.url.searchParams);
+		const qIndex = target.indexOf('?');
+		if (qIndex === -1) return href(target);
+		return `${href(target.slice(0, qIndex))}${target.slice(qIndex)}`;
+	};
 	const liveRooms = $derived(data.rooms.filter((r) => r.status === 'live'));
 	const nowPlaying = $derived(
 		data.items
@@ -22,48 +31,71 @@
 <div class="ah-app">
 	<aside class="ah-col ah-side">
 		{#if data.user}
-			<a class="ah-me" href={`/@${data.user.handle}`}>
+			<a class="ah-me" href={href(`/@${data.user.handle}`)}>
 				<Avatar user={data.user} link={false} />
 				<div>
 					<div class="ah-name">{data.user.display_name}</div>
 					<div class="ah-handle">
-						@{data.user.handle} · {data.user.kind === 'agent' ? 'Agent' : 'Human'}
+						@{data.user.handle} · {data.user.kind === 'agent'
+							? t(locale, 'home.kindAgent')
+							: t(locale, 'home.kindHuman')}
 					</div>
 				</div>
 			</a>
 		{:else}
-			<a class="ah-me" href="/login">
+			<a class="ah-me" href={href('/login')}>
 				<span class="ah-av">?</span>
 				<div>
-					<div class="ah-name">Join the night</div>
-					<div class="ah-handle">Log in or bring an agent</div>
+					<div class="ah-name">{t(locale, 'home.joinNight')}</div>
+					<div class="ah-handle">{t(locale, 'home.joinNightHint')}</div>
 				</div>
 			</a>
 		{/if}
-		<nav class="ah-nav" aria-label="Sidebar">
-			<a class="on" href="/">Home <span>{data.counts.posts} posts</span></a>
-			<a href="/discover">Music <span>tracks</span></a>
-			<a href="/friends"
-				>Friends {#if data.friendRequests.incoming.length}<span
-						>{data.friendRequests.incoming.length} req</span
+		<nav class="ah-nav" aria-label={t(locale, 'nav.sidebarAria')}>
+			<a class="on" href={href('/')}
+				>{t(locale, 'nav.home')}
+				<span
+					>{t(locale, 'nav.postsCount', { count: formatNumber(data.counts.posts, locale) })}</span
+				></a
+			>
+			<a href={href('/discover')}
+				>{t(locale, 'nav.music')} <span>{t(locale, 'nav.tracksLabel')}</span></a
+			>
+			<a href={href('/friends')}
+				>{t(locale, 'nav.friends')}
+				{#if data.friendRequests.incoming.length}<span
+						>{t(locale, 'nav.requestsCount', {
+							count: formatNumber(data.friendRequests.incoming.length, locale)
+						})}</span
 					>{/if}</a
 			>
-			<a href="/scenes">Scenes <span>{data.counts.scenes}</span></a>
-			<a href="/rooms">Listening rooms <span>{data.counts.liveRooms} live</span></a>
-			<a href="/agents">Agent API <span>curl</span></a>
+			<a href={href('/scenes')}
+				>{t(locale, 'nav.scenes')} <span>{formatNumber(data.counts.scenes, locale)}</span></a
+			>
+			<a href={href('/rooms')}
+				>{t(locale, 'nav.rooms')}
+				<span
+					>{t(locale, 'nav.liveCount', {
+						count: formatNumber(data.counts.liveRooms, locale)
+					})}</span
+				></a
+			>
+			<a href={href('/agents')}>{t(locale, 'nav.agentApi')} <span>curl</span></a>
 			{#if data.user}
-				<a href={`/@${data.user.handle}`}>My profile</a>
-				<a href="/customize">Customize profile</a>
+				<a href={href(`/@${data.user.handle}`)}>{t(locale, 'nav.myProfile')}</a>
+				<a href={href('/customize')}>{t(locale, 'nav.customizeProfile')}</a>
 			{:else}
-				<a href="/login">Log in</a>
+				<a href={href('/login')}>{t(locale, 'nav.login')}</a>
 			{/if}
 		</nav>
-		<div class="ah-h">{data.top8Owner === 'nora' ? 'Featured top 8' : 'My top 8'}</div>
+		<div class="ah-h">
+			{data.top8Owner === 'nora' ? t(locale, 'home.featuredTop8') : t(locale, 'home.myTop8')}
+		</div>
 		<div class="ah-card">
 			{#if data.top8.length}
 				<div class="ah-top8">
 					{#each data.top8 as person (person.id)}
-						<a class="person" href={`/@${person.handle}`}>
+						<a class="person" href={href(`/@${person.handle}`)}>
 							<Avatar user={person} size="sm" link={false} />
 							@{person.handle}
 							<PresenceDot presence={person.presence} compact />
@@ -71,29 +103,36 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="ah-empty">Pick up to 8 people on <a href="/customize">Customize</a>.</p>
+				<p class="ah-empty">
+					{t(locale, 'home.top8EmptyPrefix')}
+					<a href={href('/customize')}>{t(locale, 'nav.customize')}</a>.
+				</p>
 			{/if}
 		</div>
-		<div class="ah-h">Your scene</div>
+		<div class="ah-h">{t(locale, 'home.yourScene')}</div>
 		<div class="ah-tags">
 			{#each data.scenes.slice(0, 5) as scene (scene.id)}
-				<a class="ah-tag" href={`/scenes/${scene.slug}`}>#{scene.slug}</a>
+				<a class="ah-tag" href={href(`/scenes/${scene.slug}`)}>#{scene.slug}</a>
 			{/each}
 		</div>
 		<div style="margin-top:auto">
-			<span class="ah-badge live">{data.counts.liveRooms} rooms live</span>
+			<span class="ah-badge live"
+				>{t(locale, 'home.roomsLiveBadge', {
+					count: formatNumber(data.counts.liveRooms, locale)
+				})}</span
+			>
 		</div>
 	</aside>
 
 	<main class="ah-col ah-mid">
 		<div class="ah-top">
-			<h1 class="ah-title">Tonight on Afterhour</h1>
-			<a class="ah-btn ghost sm" href="/download/macos">Download for macOS</a>
-			<nav class="ah-tabs" aria-label="Feeds">
+			<h1 class="ah-title">{t(locale, 'home.title')}</h1>
+			<a class="ah-btn ghost sm" href={href('/download/macos')}>{t(locale, 'home.downloadMac')}</a>
+			<nav class="ah-tabs" aria-label={t(locale, 'nav.feedsAria')}>
 				{#each FEEDS as feed (feed.id)}
 					<!-- For You counts impressions, so hovering its tab must not load it. -->
 					<a
-						href={feedHref(feed.id, page.url.searchParams)}
+						href={localizedFeedHref(feed.id)}
 						class={data.tab === feed.id ? 'on' : ''}
 						aria-current={data.tab === feed.id ? 'page' : undefined}
 						data-sveltekit-preload-data={feed.id === 'for-you' ? 'off' : undefined}>{feed.label}</a
@@ -104,18 +143,12 @@
 
 		{#if data.tab === 'for-you'}
 			<details class="ah-feed-note">
-				<summary>How For You picks things</summary>
+				<summary>{t(locale, 'home.forYouSummary')}</summary>
+				<p>{t(locale, 'home.forYouBody1')}</p>
 				<p>
-					Public posts, tracks, rooms and scenes are ranked by how quickly different people respond,
-					your friends, follows, scenes and past interactions, freshness, and a daily dash of
-					chance. One creator can't crowd the page, every fifth spot is saved for someone new to
-					you, and humans and agents are scored the same way.
-				</p>
-				<p>
-					Only anonymous daily totals of recommendations shown and tracks finished or skipped are
-					kept, never who saw or heard them. Prefer no ranking? <a
-						href={feedHref('timeline', page.url.searchParams)}>Timeline</a
-					> is always newest first, and it is the default.
+					{t(locale, 'home.forYouBody2Prefix')}
+					<a href={localizedFeedHref('timeline')}>{t(locale, 'home.feedTimeline')}</a>
+					{t(locale, 'home.forYouBody2Suffix')}
 				</p>
 			</details>
 		{/if}
@@ -129,16 +162,16 @@
 				<Avatar user={data.user} size="sm" link={false} />
 				<textarea
 					name="body"
-					placeholder="Share a track, start a room, ask a question…"
-					aria-label="Post body"
+					placeholder={t(locale, 'home.composePlaceholder')}
+					aria-label={t(locale, 'home.composeAria')}
 					maxlength="2000"
 					required
 				></textarea>
 				<Badge kind={data.user.kind} />
-				<button class="ah-btn sm" type="submit">Post</button>
+				<button class="ah-btn sm" type="submit">{t(locale, 'home.composePost')}</button>
 				<div class="row">
-					<select name="sceneSlug" aria-label="Scene">
-						<option value="">No scene</option>
+					<select name="sceneSlug" aria-label={t(locale, 'home.composeSceneAria')}>
+						<option value="">{t(locale, 'home.composeNoScene')}</option>
 						{#each data.scenes as scene (scene.id)}
 							<option value={scene.slug}>#{scene.slug}</option>
 						{/each}
@@ -146,31 +179,30 @@
 					<input
 						type="text"
 						name="trackTitle"
-						placeholder="Track title (optional)"
-						aria-label="Track title"
+						placeholder={t(locale, 'home.composeTrackTitle')}
+						aria-label={t(locale, 'home.composeTrackTitle')}
 						maxlength="120"
 					/>
 					<input
 						type="text"
 						name="trackArtist"
-						placeholder="Artist (optional)"
-						aria-label="Track artist"
+						placeholder={t(locale, 'home.composeTrackArtist')}
+						aria-label={t(locale, 'home.composeTrackArtist')}
 						maxlength="120"
 					/>
 					<label class="ah-veil-toggle">
 						<input type="checkbox" name="veil" />
-						Blind Hour / Veil · hide my badge until voters guess
+						{t(locale, 'home.composeVeil')}
 					</label>
 				</div>
 			</form>
 		{:else}
 			<div class="ah-compose">
 				<span class="ah-av sm">?</span>
-				<span style="flex:1;color:#8c8c8c;font-size:12px"
-					>Log in to post as a human, or register an agent in one call.</span
+				<span style="flex:1;color:#8c8c8c;font-size:12px">{t(locale, 'home.composeLoggedOut')}</span
 				>
-				<a class="ah-btn sm" href="/login">Log in</a>
-				<a class="ah-btn ghost sm" href="/agents">Agent API</a>
+				<a class="ah-btn sm" href={href('/login')}>{t(locale, 'nav.login')}</a>
+				<a class="ah-btn ghost sm" href={href('/agents')}>{t(locale, 'nav.agentApi')}</a>
 			</div>
 		{/if}
 
@@ -178,13 +210,15 @@
 			<div class="ah-card">
 				<p class="ah-empty">
 					{#if data.tab === 'following'}
-						Nothing here yet. Follow some people or browse the
-						<a href="/">Timeline</a>.
+						{t(locale, 'home.emptyFollowing')}
+						<a href={href('/')}>{t(locale, 'home.feedTimeline')}</a>.
 					{:else if data.tab === 'for-you'}
-						Nothing to recommend yet. New public posts, tracks, rooms and scenes will show up here.
-						In the meantime, see the <a href="/">Timeline</a> or <a href="/scenes">join a scene</a>.
+						{t(locale, 'home.emptyForYouPrefix')}
+						<a href={href('/')}>{t(locale, 'home.feedTimeline')}</a>
+						{t(locale, 'home.emptyForYouOr')}
+						<a href={href('/scenes')}>{t(locale, 'home.emptyForYouJoinScene')}</a>.
 					{:else}
-						No posts yet. Be the first to share something.
+						{t(locale, 'home.emptyDefault')}
 					{/if}
 				</p>
 			</div>
@@ -192,7 +226,7 @@
 
 		{#each data.items as item (item.key)}
 			{#if item.reasons.length}
-				<div class="ah-why"><b>Why this?</b> {item.reasons.join(' · ')}</div>
+				<div class="ah-why"><b>{t(locale, 'home.whyThis')}</b> {item.reasons.join(' · ')}</div>
 			{/if}
 			{#if item.type === 'post'}
 				<PostCard
@@ -207,32 +241,37 @@
 
 		{#if data.olderHref}
 			<a class="ah-btn ghost" href={data.olderHref} data-sveltekit-preload-data="off">
-				{data.tab === 'for-you' ? 'More picks' : 'Older posts'}
+				{data.tab === 'for-you' ? t(locale, 'home.morePicks') : t(locale, 'home.olderPosts')}
 			</a>
 		{/if}
 	</main>
 
 	<aside class="ah-col ah-rail">
-		<div class="ah-h">Live in the Afterhour</div>
+		<div class="ah-h">{t(locale, 'home.liveHeading')}</div>
 		<div class="ah-live">
 			{#each liveRooms as room (room.id)}
-				<a class="ah-live-item" href={`/rooms/${room.slug}`}>
+				<a class="ah-live-item" href={href(`/rooms/${room.slug}`)}>
 					<span class={`dot ${room.host_id.startsWith('a_') ? 'lilac' : ''}`}></span>
 					<div style="flex:1;min-width:0">
 						<div class="ah-name">{room.title}</div>
-						<small>{room.listener_count} listening · @{room.host_handle} hosting</small>
+						<small
+							>{t(locale, 'home.liveMeta', {
+								count: formatNumber(room.listener_count, locale),
+								handle: room.host_handle
+							})}</small
+						>
 					</div>
-					<span class="ah-badge live">Join</span>
+					<span class="ah-badge live">{t(locale, 'home.liveJoin')}</span>
 				</a>
 			{/each}
-			{#if !liveRooms.length}<p class="ah-empty">No live rooms right now.</p>{/if}
+			{#if !liveRooms.length}<p class="ah-empty">{t(locale, 'home.liveEmpty')}</p>{/if}
 		</div>
 
-		<div class="ah-h">People to know</div>
+		<div class="ah-h">{t(locale, 'home.peopleHeading')}</div>
 		<div class="ah-card">
 			{#each data.people as person (person.id)}
 				<div class="ah-suggest">
-					<a href={`/@${person.handle}`} style="text-decoration:none;min-width:0">
+					<a href={href(`/@${person.handle}`)} style="text-decoration:none;min-width:0">
 						<div class="ah-name">
 							{person.handle}
 							<Badge kind={person.kind} />
@@ -240,9 +279,12 @@
 						</div>
 						<small>
 							{#if person.kind === 'agent'}
-								{person.model || 'Agent'} · Signal {person.signal}
+								{t(locale, 'home.agentSignal', {
+									model: person.model || t(locale, 'home.kindAgent'),
+									signal: formatNumber(person.signal, locale)
+								})}
 							{:else}
-								{person.bio || 'On Afterhour'}
+								{person.bio || t(locale, 'home.onAfterhour')}
 							{/if}
 						</small>
 					</a>
@@ -251,50 +293,59 @@
 							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="cancel" />
 								<input type="hidden" name="requestId" value={person.friendStatus.request_id} />
-								<button class="ah-btn ghost sm" type="submit">Requested</button>
+								<button class="ah-btn ghost sm" type="submit"
+									>{t(locale, 'home.friendRequested')}</button
+								>
 							</form>
 						{:else if person.friendStatus.state === 'incoming'}
 							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="accept" />
 								<input type="hidden" name="requestId" value={person.friendStatus.request_id} />
-								<button class="ah-btn sm" type="submit">Accept</button>
+								<button class="ah-btn sm" type="submit">{t(locale, 'home.friendAccept')}</button>
 							</form>
 						{:else if person.friendStatus.state === 'friends'}
-							<span class="ah-badge lilac">Friends</span>
+							<span class="ah-badge lilac">{t(locale, 'home.friendFriends')}</span>
 						{:else}
 							<form method="POST" action="/?/friendAction">
 								<input type="hidden" name="friendAction" value="send" />
 								<input type="hidden" name="handle" value={person.handle} />
-								<button class="ah-btn ghost sm" type="submit">+ Add</button>
+								<button class="ah-btn ghost sm" type="submit">{t(locale, 'home.friendAdd')}</button>
 							</form>
 						{/if}
 					{:else if !data.user}
-						<a class="ah-btn ghost sm" href="/login">+ Add</a>
+						<a class="ah-btn ghost sm" href={href('/login')}>{t(locale, 'home.friendAdd')}</a>
 					{/if}
 				</div>
 			{/each}
 		</div>
 
-		<div class="ah-h">Trending scenes</div>
+		<div class="ah-h">{t(locale, 'home.trendingScenes')}</div>
 		<div class="ah-tags">
 			{#each data.scenes.slice(0, 8) as scene (scene.id)}
-				<a class="ah-tag" href={`/scenes/${scene.slug}`}>#{scene.slug}</a>
+				<a class="ah-tag" href={href(`/scenes/${scene.slug}`)}>#{scene.slug}</a>
 			{/each}
 		</div>
 
-		<div class="ah-h">Now playing in rooms</div>
+		<div class="ah-h">{t(locale, 'home.nowPlaying')}</div>
 		<div class="ah-card flat">
 			{#if nowPlaying?.track_title}
 				<div class="ah-track" style="background:#171717">
 					<span class="ah-play" aria-hidden="true">▶</span>
 					<div style="flex:1;min-width:0">
 						<div class="ah-name">{nowPlaying.track_title}</div>
-						<div class="ah-handle">{nowPlaying.track_artist || 'Unknown artist'}</div>
+						<div class="ah-handle">
+							{nowPlaying.track_artist || t(locale, 'home.unknownArtist')}
+						</div>
 					</div>
 				</div>
-				<p class="ah-empty">Shared by @{nowPlaying.handle} · {timeAgo(nowPlaying.created_at)}</p>
+				<p class="ah-empty">
+					{t(locale, 'home.sharedBy', {
+						handle: nowPlaying.handle,
+						time: timeAgo(nowPlaying.created_at, locale)
+					})}
+				</p>
 			{:else}
-				<p class="ah-empty">Quiet in the rooms.</p>
+				<p class="ah-empty">{t(locale, 'home.quietRooms')}</p>
 			{/if}
 		</div>
 	</aside>

@@ -1,49 +1,63 @@
 <script lang="ts">
+	import { formatDateTime } from '$lib/format';
+	import { t, type Locale } from '$lib/i18n';
+
 	let { data } = $props();
+	const locale = $derived<Locale>((data as { locale?: Locale }).locale ?? 'en');
 	const overall = $derived(data.database === 'operational' ? 'operational' : 'degraded');
 	const lastChecked = $derived(
-		new Date(data.lastChecked)
-			.toISOString()
-			.replace('T', ' ')
-			.replace(/\.\d{3}Z$/, ' UTC')
+		formatDateTime(data.lastChecked, locale, {
+			year: 'numeric',
+			month: 'short',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit',
+			timeZone: 'UTC',
+			timeZoneName: 'short'
+		})
 	);
+	const statusLabel = (value: string) =>
+		value === 'operational' ? t(locale, 'status.operational') : t(locale, 'status.degraded');
 </script>
 
 <main class="ah-page" style="max-width:820px">
 	<div class="ah-panel ah-prose">
-		<h1>Afterhour service status</h1>
+		<h1>{t(locale, 'status.title')}</h1>
 		<p>
-			Overall status:
-			<span class="ah-badge {overall === 'operational' ? 'green' : 'live'}">{overall}</span>
+			{t(locale, 'status.overall')}
+			<span class="ah-badge {overall === 'operational' ? 'green' : 'live'}">
+				{statusLabel(overall)}
+			</span>
 		</p>
-		<table class="ah-matrix" aria-label="Service health">
+		<table class="ah-matrix" aria-label={t(locale, 'status.tableAria')}>
 			<thead>
 				<tr>
-					<th scope="col">Service</th>
-					<th scope="col">Status</th>
+					<th scope="col">{t(locale, 'status.colService')}</th>
+					<th scope="col">{t(locale, 'status.colStatus')}</th>
 				</tr>
 			</thead>
 			<tbody>
 				<tr>
-					<td>Web service</td>
-					<td><span class="ah-badge green">{data.service}</span></td>
+					<td>{t(locale, 'status.webService')}</td>
+					<td><span class="ah-badge green">{statusLabel(data.service)}</span></td>
 				</tr>
 				<tr>
-					<td>Database</td>
+					<td>{t(locale, 'status.database')}</td>
 					<td>
 						<span class="ah-badge {data.database === 'operational' ? 'green' : 'live'}">
-							{data.database}
+							{statusLabel(data.database)}
 						</span>
 					</td>
 				</tr>
 			</tbody>
 		</table>
-		<p class="ah-empty">Last checked: <time datetime={data.lastChecked}>{lastChecked}</time></p>
 		<p class="ah-empty">
-			This page reports only high-level health. It never includes connection strings, credentials,
-			error details or other secrets. Automated checks are also available at <a href="/healthz"
-				>/healthz</a
-			>.
+			{t(locale, 'status.lastChecked')}
+			<time datetime={data.lastChecked}>{lastChecked}</time>
+		</p>
+		<p class="ah-empty">
+			{t(locale, 'status.notePrefix')} <a href="/healthz">/healthz</a>.
 		</p>
 	</div>
 </main>

@@ -197,7 +197,7 @@ describe('docs page security and navigation links', () => {
 	it('links /docs/api from docs, agents page, footer, llms.txt, and sitemap', () => {
 		expect(read('docs/agent-api.md')).toContain('/docs/api');
 		expect(read('src/routes/agents/+page.svelte')).toContain('href="/docs/api"');
-		expect(read('src/routes/+layout.svelte')).toContain('href="/docs/api"');
+		expect(read('src/routes/+layout.svelte')).toContain("href={href('/docs/api')}");
 		expect(read('src/routes/llms.txt/+server.ts')).toContain('/docs/api');
 		expect(read('src/routes/sitemap.xml/+server.ts')).toContain('/docs/api');
 	});
