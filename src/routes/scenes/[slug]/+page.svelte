@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PostCard from '$lib/components/PostCard.svelte';
+	import { formatRoomTime } from '$lib/format';
 
 	let { data } = $props();
 </script>
@@ -31,6 +32,33 @@
 			{/each}
 		</div>
 	</div>
+	{#if data.radioShows.length}
+		<div class="ah-panel" style="margin-bottom:12px">
+			<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+				<div class="ah-h" style="margin:0">Scene Radio</div>
+				<a class="ah-handle" href={`/radio?scene=${data.scene.slug}`}>Full schedule →</a>
+			</div>
+			<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+				{#each data.radioShows as show (show.id)}
+					<div
+						style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"
+					>
+						<div>
+							<a href={`/rooms/${show.slug}`} class="ah-name" style="text-decoration:none"
+								>{show.title}</a
+							>
+							<span class="ah-handle">
+								· {formatRoomTime(show.starts_at)} · @{show.host_handle}</span
+							>
+						</div>
+						<span class={`ah-badge ${show.status === 'live' ? 'live' : ''}`}>
+							{show.status === 'live' ? 'On air' : 'Upcoming'}
+						</span>
+					</div>
+				{/each}
+			</div>
+		</div>
+	{/if}
 	<div style="display:flex;flex-direction:column;gap:12px">
 		{#each data.posts as post (post.id)}
 			<PostCard {post} viewer={data.user} replies={data.repliesByPost[post.id] ?? []} />

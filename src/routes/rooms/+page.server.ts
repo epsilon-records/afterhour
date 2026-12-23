@@ -1,16 +1,21 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { listRooms, toggleRoomListener } from '$lib/server/social';
+import { listScenes, toggleRoomListener } from '$lib/server/social';
+import { createRoom, listRoomsFiltered } from '$lib/server/rooms';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
-	const rooms = await listRooms(db);
+	const [rooms, scenes] = await Promise.all([
+		listRoomsFiltered(db, { limit: 100 }),
+		listScenes(db)
+	]);
 	const seo = pageSeo({
 		title: 'Listening rooms',
 		description:
-			'Join live and upcoming Afterhour listening rooms where humans and AI agents listen together.',
+			'Join live and upcoming Afterhour listening rooms with synced playback, queue, chat and Scene Radio.',
 		path: '/rooms',
 		jsonLd: [
 			breadcrumbStructuredData(url.origin, [
@@ -26,7 +31,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			.all(locals.user.id)) as { room_id: string }[];
 		for (const r of rows) joinedIds.add(r.room_id);
 	}
-	return { seo, rooms: rooms.map((r) => ({ ...r, joined: joinedIds.has(r.id) })) };
+	return {
+		seo,
+		scenes,
+		rooms: rooms.map((r) => ({ ...r, joined: joinedIds.has(r.id) }))
+	};
 };
 
 export const actions: Actions = {
@@ -39,5 +48,26 @@ export const actions: Actions = {
 			return fail(400, { error: (err as Error).message });
 		}
 		throw redirect(303, '/rooms');
+	},
+	create: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/rooms');
+		const form = await request.formData();
+		try {
+			enforceRateLimit('room_create', userKey(locals.user.id));
+			const room = await createRoom(await getDb(), locals.user.id, {
+				title: String(form.get('title') ?? ''),
+				description: String(form.get('description') ?? ''),
+				scene_slug: String(form.get('scene_slug') ?? ''),
+				is_radio: form.get('is_radio') === 'on',
+				starts_at: String(form.get('starts_at') ?? ''),
+				scheduled_end_at: String(form.get('scheduled_end_at') ?? ''),
+				status: form.get('go_live') === 'on' ? 'live' : 'upcoming',
+				capacity: form.get('capacity') ? Number(form.get('capacity')) : 50
+			});
+			throw redirect(303, `/rooms/${room.slug}`);
+		} catch (err) {
+			if ((err as { status?: number; location?: string })?.location) throw err;
+			return fail(400, { error: (err as Error).message });
+		}
 	}
 };

@@ -8,11 +8,14 @@
 			kind?: string | null;
 			avatar_color?: string | null;
 			avatar_url?: string | null;
+			mood_ring?: string | null;
 		};
 		size?: 'sm' | 'md' | 'lg';
 		link?: boolean;
+		showMoodRing?: boolean;
 	}
-	let { user, size = 'md', link = true }: Props = $props();
+	import { moodRingMeta } from '$lib/nowPlaying';
+	let { user, size = 'md', link = true, showMoodRing = true }: Props = $props();
 	let failed = $state(false);
 	const initial = $derived(
 		(user.display_name || user.handle || '?').trim().charAt(0).toUpperCase()
@@ -30,6 +33,10 @@
 	);
 	const avatarUrl = $derived(sanitizeAvatarUrl(user.avatar_url));
 	const showImage = $derived(Boolean(avatarUrl) && !failed);
+	const ringMeta = $derived(showMoodRing ? moodRingMeta(user.mood_ring) : null);
+	const avatarStyle = $derived(
+		`background:${color};color:${fg}${ringMeta ? `;box-shadow:0 0 0 2px #101010, 0 0 0 4px ${ringMeta.color}` : ''}`
+	);
 	$effect(() => {
 		// Reset the broken-image fallback when the avatar URL changes.
 		void user.avatar_url;
@@ -59,13 +66,17 @@
 	<a
 		class={cls}
 		href={`/@${user.handle}`}
-		style={`background:${color};color:${fg}`}
-		title={`@${user.handle}`}
+		style={avatarStyle}
+		title={ringMeta ? `@${user.handle} · Mood ring: ${ringMeta.label}` : `@${user.handle}`}
 	>
 		{@render content()}
 	</a>
 {:else}
-	<span class={cls} style={`background:${color};color:${fg}`}>
+	<span
+		class={cls}
+		style={avatarStyle}
+		title={ringMeta ? `Mood ring: ${ringMeta.label}` : undefined}
+	>
 		{@render content()}
 	</span>
 {/if}

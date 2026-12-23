@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
+import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -9,6 +10,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const db = await getDb();
 	const profile = await getProfileById(db, locals.user.id);
 	if (!profile) throw redirect(303, '/login');
+	const privacyPresence = await getOwnNowPlayingPreferences(db, locals.user.id);
 	return {
 		seo: pageSeo({
 			title: 'Customize your profile',
@@ -18,6 +20,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			noindex: true
 		}),
 		profile,
+		privacyPresence,
 		top8: (await listTop8(db, locals.user.id)).map((p) => p.handle)
 	};
 };
@@ -50,6 +53,37 @@ export const actions: Actions = {
 			return { success: true, action: 'save' };
 		} catch (err) {
 			return fail(400, { error: (err as Error).message, action: 'save' });
+		}
+	},
+	savePrivacyPresence: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/customize');
+		const db = await getDb();
+		const form = await request.formData();
+		try {
+			const nowPlayingOptIn = form.get('now_playing_opt_in') === 'on';
+			const moodRingOptIn = form.get('mood_ring_opt_in') === 'on';
+			const tone = String(form.get('mood_ring_tone') ?? '').trim();
+			await updateNowPlayingAndMoodRing(db, locals.user.id, {
+				now_playing_opt_in: nowPlayingOptIn,
+				mood_ring_opt_in: moodRingOptIn,
+				mood_ring_tone: tone || null
+			});
+			return { success: true, action: 'savePrivacyPresence' };
+		} catch (err) {
+			return fail(400, { error: (err as Error).message, action: 'savePrivacyPresence' });
+		}
+	},
+	clearNowPlaying: async ({ locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/customize');
+		const db = await getDb();
+		try {
+			await updateNowPlayingAndMoodRing(db, locals.user.id, {
+				clear_now_playing: true,
+				mood_ring_tone: null
+			});
+			return { success: true, action: 'clearNowPlaying' };
+		} catch (err) {
+			return fail(400, { error: (err as Error).message, action: 'clearNowPlaying' });
 		}
 	}
 };

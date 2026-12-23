@@ -180,8 +180,19 @@ CREATE TABLE IF NOT EXISTS rooms (
   host_id TEXT NOT NULL REFERENCES users(id),
   scene_id TEXT REFERENCES scenes(id),
   starts_at TEXT NOT NULL,
+  scheduled_end_at TEXT,
+  ended_at TEXT,
   status TEXT NOT NULL DEFAULT 'upcoming',
   capacity INTEGER NOT NULL DEFAULT 50,
+  is_radio BOOLEAN NOT NULL DEFAULT FALSE,
+  episode_number INTEGER,
+  archive_note TEXT,
+  archive_url TEXT,
+  current_track_id TEXT,
+  is_playing BOOLEAN NOT NULL DEFAULT FALSE,
+  position_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+  playback_updated_at TEXT,
+  playback_revision INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -191,6 +202,26 @@ CREATE TABLE IF NOT EXISTS room_listeners (
   created_at TEXT NOT NULL,
   PRIMARY KEY (room_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS room_messages (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  hidden_at TEXT,
+  hidden_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_room_messages_room ON room_messages(room_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS room_reactions (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reaction TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_room_reactions_room ON room_reactions(room_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
@@ -321,6 +352,18 @@ CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
 CREATE INDEX IF NOT EXISTS idx_tracks_created ON tracks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tracks_audio_key ON tracks(audio_key);
 CREATE INDEX IF NOT EXISTS idx_tracks_artwork_key ON tracks(artwork_key);
+
+CREATE TABLE IF NOT EXISTS room_queue_items (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  added_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  note TEXT,
+  played_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_room_queue_room ON room_queue_items(room_id, position ASC, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS track_likes (
   track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
@@ -460,6 +503,38 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	await driver.exec(
 		'CREATE UNIQUE INDEX IF NOT EXISTS idx_track_plays_dedupe ON track_plays(track_id, dedupe_key)'
 	);
+	// Live listening rooms & scheduled Scene Radio migrations (idempotent, no demo data).
+	const roomAdditions = [
+		'scheduled_end_at TEXT',
+		'ended_at TEXT',
+		'is_radio BOOLEAN NOT NULL DEFAULT FALSE',
+		'episode_number INTEGER',
+		'archive_note TEXT',
+		'archive_url TEXT',
+		'current_track_id TEXT',
+		'is_playing BOOLEAN NOT NULL DEFAULT FALSE',
+		'position_seconds DOUBLE PRECISION NOT NULL DEFAULT 0',
+		'playback_updated_at TEXT',
+		'playback_revision INTEGER NOT NULL DEFAULT 0'
+	];
+	for (const columnDef of roomAdditions) {
+		await driver.exec(`ALTER TABLE rooms ADD COLUMN IF NOT EXISTS ${columnDef}`);
+	}
+	await driver.exec(
+		'CREATE INDEX IF NOT EXISTS idx_rooms_radio_schedule ON rooms(is_radio, status, starts_at ASC)'
+	);
+	// Privacy-safe opt-in Now Playing & Mood Ring (default off, no history table).
+	const privacyAdditions = [
+		'now_playing_opt_in BOOLEAN NOT NULL DEFAULT FALSE',
+		'mood_ring_opt_in BOOLEAN NOT NULL DEFAULT FALSE',
+		'mood_ring_tone TEXT',
+		'now_playing_track_id TEXT',
+		'now_playing_room_id TEXT',
+		'now_playing_updated_at TEXT'
+	];
+	for (const columnDef of privacyAdditions) {
+		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${columnDef}`);
+	}
 }
 
 function makePgDriver(pool: pg.Pool): Driver {

@@ -1,9 +1,11 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import { MOOD_RING_TONES } from '$lib/nowPlaying';
 
 	let { data, form } = $props();
 	const p = $derived(data.profile);
+	const pp = $derived(data.privacyPresence);
 </script>
 
 <main class="ah-page" style="max-width:820px">
@@ -167,4 +169,48 @@
 		</label>
 		<button class="ah-btn" type="submit">Save profile</button>
 	</form>
+
+	<section class="ah-panel ah-form" style="margin-top:14px">
+		<div class="ah-h">Privacy: Now Playing &amp; Mood Ring</div>
+		<p class="ah-prose" style="margin:0">
+			Both are <b>off by default</b>. Nothing is saved as listening history, exact timestamps are
+			never shown to others, private tracks are never shared, and both are always hidden on Blind
+			Hour / Veil posts until after a vote. Now Playing expires automatically after 15 minutes.
+		</p>
+		<form method="POST" action="?/savePrivacyPresence" class="ah-form" style="margin-top:8px">
+			<label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+				<input
+					type="checkbox"
+					name="now_playing_opt_in"
+					checked={pp.now_playing_opt_in}
+					style="width:auto"
+				/>
+				<span>Share what I am currently playing (opt-in, ephemeral)</span>
+			</label>
+			<label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+				<input
+					type="checkbox"
+					name="mood_ring_opt_in"
+					checked={pp.mood_ring_opt_in}
+					style="width:auto"
+				/>
+				<span>Show a subtle Mood Ring around my avatar</span>
+			</label>
+			<label>
+				Mood Ring tone
+				<select name="mood_ring_tone" value={pp.mood_ring_tone ?? ''}>
+					<option value="">None</option>
+					{#each MOOD_RING_TONES as tone (tone.key)}
+						<option value={tone.key}>{tone.label}</option>
+					{/each}
+				</select>
+			</label>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+				<button class="ah-btn" type="submit">Save privacy settings</button>
+			</div>
+		</form>
+		<form method="POST" action="?/clearNowPlaying" style="margin-top:6px">
+			<button class="ah-btn ghost sm" type="submit">Clear Now Playing &amp; Mood Ring now</button>
+		</form>
+	</section>
 </main>
