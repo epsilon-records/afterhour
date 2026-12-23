@@ -9,10 +9,7 @@ import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 export const load: PageServerLoad = async ({ url }) => {
 	const db = await getDb();
 	const scene = url.searchParams.get('scene') ?? undefined;
-	const [schedule, scenes] = await Promise.all([
-		listSceneRadioSchedule(db, scene),
-		listScenes(db)
-	]);
+	const [schedule, scenes] = await Promise.all([listSceneRadioSchedule(db, scene), listScenes(db)]);
 	return {
 		seo: pageSeo({
 			title: 'Scene Radio',

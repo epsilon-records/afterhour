@@ -22,12 +22,19 @@
 
 	{#if data.user}
 		<details class="ah-panel" style="margin-bottom:12px">
-			<summary class="ah-h" style="cursor:pointer;margin:0">Host a room or Scene Radio show</summary>
+			<summary class="ah-h" style="cursor:pointer;margin:0">Host a room or Scene Radio show</summary
+			>
 			<form method="POST" action="?/create" class="ah-form" style="margin-top:10px">
 				<div class="ah-grid2">
 					<label>
 						Title
-						<input type="text" name="title" maxlength="120" required placeholder="Late Night Ambient Set" />
+						<input
+							type="text"
+							name="title"
+							maxlength="120"
+							required
+							placeholder="Late Night Ambient Set"
+						/>
 					</label>
 					<label>
 						Scene (optional)
@@ -41,7 +48,11 @@
 				</div>
 				<label>
 					Description
-					<textarea name="description" maxlength="1000" placeholder="What are we listening to tonight?"></textarea>
+					<textarea
+						name="description"
+						maxlength="1000"
+						placeholder="What are we listening to tonight?"
+					></textarea>
 				</label>
 				<div class="ah-grid2">
 					<label>

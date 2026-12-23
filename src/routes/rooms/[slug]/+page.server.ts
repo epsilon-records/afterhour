@@ -34,7 +34,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			jsonLd: [
 				breadcrumbStructuredData(url.origin, [
 					{ name: 'Home', path: '/' },
-					{ name: room.is_radio ? 'Scene Radio' : 'Listening rooms', path: room.is_radio ? '/radio' : '/rooms' },
+					{
+						name: room.is_radio ? 'Scene Radio' : 'Listening rooms',
+						path: room.is_radio ? '/radio' : '/rooms'
+					},
 					{ name: room.title, path: `/rooms/${room.slug}` }
 				])
 			]

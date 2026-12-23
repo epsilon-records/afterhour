@@ -283,14 +283,8 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 			: null;
 	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
 	const rawMoodRing =
-		Boolean(raw.mood_ring_opt_in) && isMoodRingTone(raw.mood_ring_tone)
-			? raw.mood_ring_tone
-			: null;
-	const {
-		mood_ring_opt_in: _mrOptIn,
-		mood_ring_tone: _mrTone,
-		...cleanBase
-	} = raw;
+		Boolean(raw.mood_ring_opt_in) && isMoodRingTone(raw.mood_ring_tone) ? raw.mood_ring_tone : null;
+	const { mood_ring_opt_in: _mrOptIn, mood_ring_tone: _mrTone, ...cleanBase } = raw;
 	const base = cleanBase as unknown as PostView;
 	if (hidden) {
 		return {

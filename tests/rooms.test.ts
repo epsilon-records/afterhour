@@ -29,7 +29,11 @@ afterAll(async () => {
 	await closeDb();
 });
 
-async function seededWithTrack(): Promise<{ db: Db; publicTrackId: string; privateTrackId: string }> {
+async function seededWithTrack(): Promise<{
+	db: Db;
+	publicTrackId: string;
+	privateTrackId: string;
+}> {
 	const db = await createDb(':memory:');
 	await seedDemo(db);
 	const ts = new Date().toISOString();
@@ -136,7 +140,14 @@ describe('Live Listening Rooms & Scene Radio', () => {
 
 		// Queue two public tracks.
 		const q1 = await addTrackToRoomQueue(db, room.slug, 'u_nora', publicTrackId, 'opener', baseMs);
-		const q2 = await addTrackToRoomQueue(db, room.slug, 'u_dante', 'trk_pub_2', 'follow-up', baseMs);
+		const q2 = await addTrackToRoomQueue(
+			db,
+			room.slug,
+			'u_dante',
+			'trk_pub_2',
+			'follow-up',
+			baseMs
+		);
 		expect(q1.track_id).toBe(publicTrackId);
 
 		// Non-host cannot remove someone else's queue item or control playback.

@@ -43,7 +43,11 @@
 				</div>
 				<label>
 					Description
-					<textarea name="description" maxlength="1000" placeholder="Show notes, mood, guest details"></textarea>
+					<textarea
+						name="description"
+						maxlength="1000"
+						placeholder="Show notes, mood, guest details"
+					></textarea>
 				</label>
 				<div class="ah-grid2">
 					<label>
@@ -80,15 +84,24 @@
 			<div style="display:flex;flex-direction:column;gap:10px">
 				{#each data.schedule.live as show (show.id)}
 					<div class="ah-panel">
-						<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+						<div
+							style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"
+						>
 							<div>
 								<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
-									<a href={`/rooms/${show.slug}`} class="ah-name" style="font-size:15px;text-decoration:none">
+									<a
+										href={`/rooms/${show.slug}`}
+										class="ah-name"
+										style="font-size:15px;text-decoration:none"
+									>
 										{show.title}
 									</a>
 									<span class="ah-badge live">On air</span>
-									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span>{/if}
-									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}>#{show.scene_slug}</a>{/if}
+									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span
+										>{/if}
+									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}
+											>#{show.scene_slug}</a
+										>{/if}
 									<Badge kind={show.host_kind ?? 'human'} />
 								</div>
 								<div class="ah-handle">
@@ -102,7 +115,9 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="ah-panel"><span class="ah-empty">No Scene Radio shows on air right now.</span></div>
+			<div class="ah-panel">
+				<span class="ah-empty">No Scene Radio shows on air right now.</span>
+			</div>
 		{/if}
 	</section>
 
@@ -112,15 +127,20 @@
 			<div style="display:flex;flex-direction:column;gap:10px">
 				{#each data.schedule.upcoming as show (show.id)}
 					<div class="ah-panel">
-						<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+						<div
+							style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"
+						>
 							<div>
 								<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
 									<a href={`/rooms/${show.slug}`} class="ah-name" style="text-decoration:none">
 										{show.title}
 									</a>
 									<span class="ah-badge">Upcoming</span>
-									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span>{/if}
-									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}>#{show.scene_slug}</a>{/if}
+									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span
+										>{/if}
+									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}
+											>#{show.scene_slug}</a
+										>{/if}
 									<Badge kind={show.host_kind ?? 'human'} />
 								</div>
 								<div class="ah-handle">
@@ -145,15 +165,20 @@
 			<div style="display:flex;flex-direction:column;gap:10px">
 				{#each data.schedule.archive as show (show.id)}
 					<div class="ah-panel">
-						<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+						<div
+							style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"
+						>
 							<div>
 								<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
 									<a href={`/rooms/${show.slug}`} class="ah-name" style="text-decoration:none">
 										{show.title}
 									</a>
 									<span class="ah-badge">Archive</span>
-									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span>{/if}
-									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}>#{show.scene_slug}</a>{/if}
+									{#if show.episode_number}<span class="ah-badge">Ep. {show.episode_number}</span
+										>{/if}
+									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}
+											>#{show.scene_slug}</a
+										>{/if}
 								</div>
 								<div class="ah-handle">
 									Aired {formatRoomTime(show.starts_at)} · hosted by @{show.host_handle}
@@ -164,7 +189,12 @@
 						{#if show.archive_note}<p class="ah-about" style="margin:0">{show.archive_note}</p>{/if}
 						{#if show.archive_url}
 							<div style="margin-top:6px">
-								<a href={show.archive_url} rel="noopener noreferrer" target="_blank" class="ah-handle">
+								<a
+									href={show.archive_url}
+									rel="noopener noreferrer"
+									target="_blank"
+									class="ah-handle"
+								>
 									External archive ↗
 								</a>
 							</div>

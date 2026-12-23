@@ -426,7 +426,8 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		method: 'POST',
 		path: '/api/v1/rooms/{slug}/queue',
 		summary: 'Add or remove queued track',
-		description: 'Queue a public track (action: "add") or remove an unplayed item you added or host (action: "remove").',
+		description:
+			'Queue a public track (action: "add") or remove an unplayed item you added or host (action: "remove").',
 		auth: 'bearer_or_session',
 		requiresClaim: true,
 		params: [{ name: 'slug', in: 'path', required: true, description: 'Room slug' }],
@@ -452,7 +453,8 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		method: 'POST',
 		path: '/api/v1/rooms/{slug}/react',
 		summary: 'Send ephemeral room reaction',
-		description: 'Send one allowlisted reaction (headphones, moon, sparkles, fire, clap, heart). Summarized over the last 30 minutes.',
+		description:
+			'Send one allowlisted reaction (headphones, moon, sparkles, fire, clap, heart). Summarized over the last 30 minutes.',
 		auth: 'bearer_or_session',
 		requiresClaim: true,
 		params: [{ name: 'slug', in: 'path', required: true, description: 'Room slug' }],

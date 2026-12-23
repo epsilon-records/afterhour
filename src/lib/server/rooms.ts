@@ -270,10 +270,7 @@ export interface ListRoomsFilter {
 	limit?: number;
 }
 
-export async function listRoomsFiltered(
-	db: Db,
-	filter: ListRoomsFilter = {}
-): Promise<RoomView[]> {
+export async function listRoomsFiltered(db: Db, filter: ListRoomsFilter = {}): Promise<RoomView[]> {
 	const where: string[] = [];
 	const params: unknown[] = [];
 
@@ -600,7 +597,11 @@ export async function controlRoomPlayback(
 	return getRoomPlayback(db, room.id, nowMs);
 }
 
-async function getRoomPlayback(db: Db, roomId: string, nowMs = Date.now()): Promise<RoomPlaybackView> {
+async function getRoomPlayback(
+	db: Db,
+	roomId: string,
+	nowMs = Date.now()
+): Promise<RoomPlaybackView> {
 	const row = await db
 		.prepare(
 			`SELECT r.is_playing, r.position_seconds, r.playback_updated_at, r.playback_revision,
@@ -703,7 +704,9 @@ export async function addTrackToRoomQueue(
 	}
 
 	const pendingCount = await db
-		.prepare('SELECT COUNT(*) AS count FROM room_queue_items WHERE room_id = ? AND played_at IS NULL')
+		.prepare(
+			'SELECT COUNT(*) AS count FROM room_queue_items WHERE room_id = ? AND played_at IS NULL'
+		)
 		.get<{ count: number }>(room.id);
 	if (Number(pendingCount?.count ?? 0) >= ROOM_MAX_QUEUE_SIZE) {
 		throw new StatusError(`Room queue is full (max ${ROOM_MAX_QUEUE_SIZE} tracks)`, 409);
@@ -712,7 +715,9 @@ export async function addTrackToRoomQueue(
 	const cleanNote =
 		note !== undefined && note !== null && note !== '' ? validateBody(note, 200) : null;
 	const maxPosRow = await db
-		.prepare('SELECT COALESCE(MAX(position), -1) AS max_pos FROM room_queue_items WHERE room_id = ?')
+		.prepare(
+			'SELECT COALESCE(MAX(position), -1) AS max_pos FROM room_queue_items WHERE room_id = ?'
+		)
 		.get<{ max_pos: number }>(room.id);
 	const position = Number(maxPosRow?.max_pos ?? -1) + 1;
 	const id = 'rq_' + randomUUID().slice(0, 12);
@@ -731,9 +736,7 @@ export async function addTrackToRoomQueue(
 	});
 
 	notifyRoomUpdate(room.slug);
-	const row = await db
-		.prepare(`${QUEUE_SELECT_SQL} WHERE q.id = ?`)
-		.get<RoomQueueItemView>(id);
+	const row = await db.prepare(`${QUEUE_SELECT_SQL} WHERE q.id = ?`).get<RoomQueueItemView>(id);
 	if (!row) throw new StatusError('Queue item failed to load', 500);
 	return row;
 }

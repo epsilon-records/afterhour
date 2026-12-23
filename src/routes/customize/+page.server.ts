@@ -2,10 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
-import {
-	getOwnNowPlayingPreferences,
-	updateNowPlayingAndMoodRing
-} from '$lib/server/nowPlaying';
+import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {

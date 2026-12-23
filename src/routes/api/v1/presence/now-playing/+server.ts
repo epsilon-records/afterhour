@@ -3,10 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, parseJsonBody, resolveActor } from '$lib/server/api';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
-import {
-	getOwnNowPlayingPreferences,
-	updateNowPlayingAndMoodRing
-} from '$lib/server/nowPlaying';
+import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
 
 export const GET: RequestHandler = async (event) => {
 	try {

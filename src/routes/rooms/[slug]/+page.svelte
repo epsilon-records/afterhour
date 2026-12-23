@@ -211,7 +211,11 @@
 			← {room.is_radio ? 'Scene Radio' : 'All listening rooms'}
 		</a>
 		<span class="ah-badge">
-			{syncMode === 'sse' ? 'Live sync (SSE)' : syncMode === 'poll' ? 'Synced (polling)' : 'Syncing…'}
+			{syncMode === 'sse'
+				? 'Live sync (SSE)'
+				: syncMode === 'poll'
+					? 'Synced (polling)'
+					: 'Syncing…'}
 		</span>
 	</div>
 
@@ -273,7 +277,12 @@
 				<div class="ah-mini-h">Archive notes</div>
 				{#if room.archive_note}<p class="ah-about" style="margin:0">{room.archive_note}</p>{/if}
 				{#if room.archive_url}
-					<a class="ah-btn ghost sm" href={room.archive_url} rel="noopener noreferrer" target="_blank">
+					<a
+						class="ah-btn ghost sm"
+						href={room.archive_url}
+						rel="noopener noreferrer"
+						target="_blank"
+					>
 						Open archive link ↗
 					</a>
 				{/if}
@@ -284,41 +293,68 @@
 		<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08)">
 			<div class="ah-mini-h">Now playing (server-synced)</div>
 			{#if currentTrack}
-				<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+				<div
+					style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"
+				>
 					<div>
 						<a href={`/tracks/${currentTrack.id}`} class="ah-name" style="text-decoration:none">
 							{currentTrack.title}
 						</a>
 						<div class="ah-handle">
-							@{currentTrack.artist_handle} · {formatTime(displayPos)}{#if currentTrack.duration_seconds}
-								/ {formatTime(currentTrack.duration_seconds)}{/if} · {playback.is_playing ? 'Playing' : 'Paused'}
+							@{currentTrack.artist_handle} · {formatTime(
+								displayPos
+							)}{#if currentTrack.duration_seconds}
+								/ {formatTime(currentTrack.duration_seconds)}{/if} · {playback.is_playing
+								? 'Playing'
+								: 'Paused'}
 						</div>
 					</div>
 					{#if needsGesture && playback.is_playing}
 						<button class="ah-btn sm" type="button" onclick={tuneIn}>Click to tune in</button>
 					{/if}
 				</div>
-				<audio bind:this={audioEl} controls preload="metadata" style="width:100%;margin-top:8px"></audio>
+				<audio bind:this={audioEl} controls preload="metadata" style="width:100%;margin-top:8px"
+				></audio>
 			{:else}
 				<audio bind:this={audioEl} style="display:none"></audio>
-				<div class="ah-empty">Nothing playing right now. {roomState.is_host ? 'Queue a track and press Play.' : 'Waiting for host to start playback.'}</div>
+				<div class="ah-empty">
+					Nothing playing right now. {roomState.is_host
+						? 'Queue a track and press Play.'
+						: 'Waiting for host to start playback.'}
+				</div>
 			{/if}
 
 			{#if roomState.is_host}
 				<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center">
 					{#if room.status === 'upcoming'}
-						<button class="ah-btn sm" type="button" onclick={() => sendPlayback({ action: 'start' })}>
+						<button
+							class="ah-btn sm"
+							type="button"
+							onclick={() => sendPlayback({ action: 'start' })}
+						>
 							Go live
 						</button>
 					{/if}
 					{#if room.status !== 'ended'}
-						<button class="ah-btn sm" type="button" onclick={() => sendPlayback({ action: 'play' })}>
+						<button
+							class="ah-btn sm"
+							type="button"
+							onclick={() => sendPlayback({ action: 'play' })}
+						>
 							Play
 						</button>
-						<button class="ah-btn ghost sm" type="button" onclick={() => sendPlayback({ action: 'pause' })}>
+						<button
+							class="ah-btn ghost sm"
+							type="button"
+							onclick={() => sendPlayback({ action: 'pause' })}
+						>
 							Pause
 						</button>
-						<button class="ah-btn ghost sm" type="button" onclick={() => sendPlayback({ action: 'next' })}>
+						<button
+							class="ah-btn ghost sm"
+							type="button"
+							onclick={() => sendPlayback({ action: 'next' })}
+						>
 							Next track
 						</button>
 						<div style="display:inline-flex;gap:4px;align-items:center">
@@ -333,7 +369,8 @@
 							<button
 								class="ah-btn ghost sm"
 								type="button"
-								onclick={() => sendPlayback({ action: 'seek', position_seconds: Number(seekSeconds) })}
+								onclick={() =>
+									sendPlayback({ action: 'seek', position_seconds: Number(seekSeconds) })}
 							>
 								Seek (s)
 							</button>
@@ -342,10 +379,20 @@
 				</div>
 				{#if room.status !== 'ended'}
 					<details style="margin-top:8px">
-						<summary class="ah-handle" style="cursor:pointer">End show &amp; save archive metadata</summary>
+						<summary class="ah-handle" style="cursor:pointer"
+							>End show &amp; save archive metadata</summary
+						>
 						<div class="ah-form" style="margin-top:6px">
-							<input type="text" placeholder="Archive note (optional)" bind:value={archiveNoteInput} />
-							<input type="url" placeholder="Archive URL https://… (optional)" bind:value={archiveUrlInput} />
+							<input
+								type="text"
+								placeholder="Archive note (optional)"
+								bind:value={archiveNoteInput}
+							/>
+							<input
+								type="url"
+								placeholder="Archive URL https://… (optional)"
+								bind:value={archiveUrlInput}
+							/>
 							<button
 								class="ah-btn ghost sm"
 								type="button"
@@ -377,7 +424,8 @@
 							title={data.user ? rx.label : 'Sign in to react'}
 							onclick={() => sendReaction(rx.key)}
 						>
-							{rx.emoji} {#if rx.count > 0}{rx.count}{/if}
+							{rx.emoji}
+							{#if rx.count > 0}{rx.count}{/if}
 						</button>
 					{/each}
 				</div>
@@ -410,7 +458,9 @@
 			{#if roomState.queue.length}
 				<div style="display:flex;flex-direction:column;gap:6px">
 					{#each roomState.queue as item (item.id)}
-						<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+						<div
+							style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"
+						>
 							<div>
 								<a href={`/tracks/${item.track_id}`} class="ah-name" style="text-decoration:none">
 									{item.title}
@@ -421,7 +471,11 @@
 								</span>
 							</div>
 							{#if data.user && (roomState.is_host || data.user.handle === item.added_by_handle)}
-								<button class="ah-btn ghost sm" type="button" onclick={() => sendQueueRemove(item.id)}>
+								<button
+									class="ah-btn ghost sm"
+									type="button"
+									onclick={() => sendQueueRemove(item.id)}
+								>
 									Remove
 								</button>
 							{/if}
@@ -434,7 +488,11 @@
 
 			{#if data.user && data.availableTracks.length}
 				<form onsubmit={sendQueueAdd} style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
-					<select bind:value={selectedTrackId} aria-label="Track to queue" style="flex:1;min-width:180px">
+					<select
+						bind:value={selectedTrackId}
+						aria-label="Track to queue"
+						style="flex:1;min-width:180px"
+					>
 						{#each data.availableTracks as t (t.id)}
 							<option value={t.id}>{t.title} — @{t.artist_handle}</option>
 						{/each}

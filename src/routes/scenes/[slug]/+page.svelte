@@ -40,10 +40,16 @@
 			</div>
 			<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
 				{#each data.radioShows as show (show.id)}
-					<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+					<div
+						style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"
+					>
 						<div>
-							<a href={`/rooms/${show.slug}`} class="ah-name" style="text-decoration:none">{show.title}</a>
-							<span class="ah-handle"> · {formatRoomTime(show.starts_at)} · @{show.host_handle}</span>
+							<a href={`/rooms/${show.slug}`} class="ah-name" style="text-decoration:none"
+								>{show.title}</a
+							>
+							<span class="ah-handle">
+								· {formatRoomTime(show.starts_at)} · @{show.host_handle}</span
+							>
 						</div>
 						<span class={`ah-badge ${show.status === 'live' ? 'live' : ''}`}>
 							{show.status === 'live' ? 'On air' : 'Upcoming'}
