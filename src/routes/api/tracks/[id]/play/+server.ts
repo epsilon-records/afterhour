@@ -12,7 +12,9 @@ import { enforceRateLimit, ipKey, userKey } from '$lib/server/rateLimit';
  */
 export const POST: RequestHandler = async (event) => {
 	const { params, locals, request } = event;
-	const body = (await request.json().catch(() => null)) as { outcome?: unknown } | null;
+	const body = request
+		? ((await request.json().catch(() => null)) as { outcome?: unknown } | null)
+		: null;
 	const outcome = body?.outcome;
 	if (outcome !== undefined && outcome !== 'complete' && outcome !== 'skip') {
 		return json({ ok: false, error: 'outcome must be "complete" or "skip"' }, { status: 400 });
@@ -29,7 +31,6 @@ export const POST: RequestHandler = async (event) => {
 	}
 	if (!locals.user) {
 		return json({ ok: false, error: 'Sign in to record a play' }, { status: 401 });
-	}
 	}
 	try {
 		const counted = await recordPlay(await getDb(), params.id, locals.user.id);

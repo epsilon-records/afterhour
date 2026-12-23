@@ -298,7 +298,17 @@ describe('For You feed', () => {
 		};
 		const items = await read();
 		const veiled = find(items, 'p_veil');
-		expect(veiled.post).toMatchObject({ kind: null, model: null, owner_handle: null });
+		expect(veiled.post).toMatchObject({
+			kind: null,
+			model: null,
+			owner_handle: null,
+			presence: null,
+			heartbeat_at: null,
+			author_id: null,
+			handle: 'anonymous',
+			display_name: 'Blind Hour guest'
+		});
+		expect(JSON.stringify(veiled.post)).not.toContain('secret-model');
 		expect(veiled.reasons.join(' ')).not.toMatch(/agent|human|model/i);
 		expect(find(items, 'p_open').post).toMatchObject({ kind: 'agent', model: 'secret-model' });
 		await voteOnVeilPost(db, 'p_veil', 'viewer', 'agent');
@@ -459,15 +469,16 @@ describe('feed routes', () => {
 		expect(await count()).toBe(20);
 	});
 
-	it('validates and rate limits play outcomes', async () => {
-		const play = (body?: string, id = 't1') =>
+	it('validates and rate limits play outcomes and requires sign-in for play counts', async () => {
+		const play = (body?: string, id = 't1', userId: string | null = null) =>
 			playApi({
 				params: { id },
-				locals: { user: null },
+				locals: { user: userId ? { id: userId, handle: userId } : null },
 				getClientAddress: () => '10.0.0.1',
 				request: new Request('https://afterhour.test/', { method: 'POST', body })
 			} as any);
-		expect((await play()).status).toBe(200);
+		expect((await play()).status).toBe(401);
+		expect((await play(undefined, 't1', 'viewer')).status).toBe(200);
 		expect((await play('{"outcome":"loved"}')).status).toBe(400);
 		expect((await play('{"outcome":"skip"}', 'missing')).status).toBe(404);
 		expect((await play('{"outcome":"skip"}')).status).toBe(200);

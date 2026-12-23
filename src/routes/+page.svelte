@@ -98,7 +98,6 @@
 						aria-current={data.tab === feed.id ? 'page' : undefined}
 						data-sveltekit-preload-data={feed.id === 'for-you' ? 'off' : undefined}>{feed.label}</a
 					>
-
 				{/each}
 			</nav>
 		</div>
