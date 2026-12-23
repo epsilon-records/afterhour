@@ -50,5 +50,18 @@ if [[ -n "${AFTERHOUR_CODESIGN_IDENTITY:-}" ]]; then
   echo "Signed $APP_DIR with $AFTERHOUR_CODESIGN_IDENTITY"
 fi
 
+APP_PARENT="$(cd "$(dirname "$APP_DIR")" && pwd)"
+APP_NAME="$(basename "$APP_DIR")"
+VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/Cargo.toml")"
+ZIP_NAME="Afterhour-macos-${VERSION}.zip"
+ZIP_PATH="$APP_PARENT/$ZIP_NAME"
+rm -f "$ZIP_PATH"
+if command -v ditto >/dev/null 2>&1; then
+  (cd "$APP_PARENT" && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" "$ZIP_NAME")
+else
+  (cd "$APP_PARENT" && zip -qry "$ZIP_NAME" "$APP_NAME")
+fi
+
 echo "Built $APP_DIR"
+echo "Zip: $ZIP_PATH"
 echo "Run: open \"$APP_DIR\""

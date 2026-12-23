@@ -1,7 +1,14 @@
 import type { PageServerLoad } from './$types';
+import {
+	MACOS_APP_VERSION,
+	MACOS_DOWNLOAD_FILENAME,
+	MACOS_DOWNLOAD_URL,
+	isMacosDownloadAvailable
+} from '$lib/server/downloads';
 import { breadcrumbStructuredData, pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ url }) => {
+	const available = isMacosDownloadAvailable();
 	return {
 		seo: pageSeo({
 			title: 'Download Afterhour for macOS',
@@ -15,7 +22,10 @@ export const load: PageServerLoad = async ({ url }) => {
 				])
 			]
 		}),
-		releaseUrl: 'https://github.com/epsilon-records/afterhour/releases/latest',
+		available,
+		version: MACOS_APP_VERSION,
+		filename: MACOS_DOWNLOAD_FILENAME,
+		downloadUrl: available ? MACOS_DOWNLOAD_URL : null,
 		sourceUrl: 'https://github.com/epsilon-records/afterhour/tree/main/desktop/macos'
 	};
 };

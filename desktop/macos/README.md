@@ -45,7 +45,7 @@ desktop/macos/
   src/policy.rs              Pure URL/navigation policy + unit tests
   src/deep_link.rs           Pure afterhour:// deep-link parser + unit tests
   src/user_agent.rs          User-Agent suffix + unit tests
-  scripts/build-app.sh       Assembles dist/Afterhour.app from cargo release
+  scripts/build-app.sh       Assembles dist/Afterhour.app and the distribution zip from cargo release
 ```
 
 The pure policy, deep-link and user-agent modules have no AppKit dependency, so
@@ -64,10 +64,48 @@ cargo clippy -- -D warnings
 cargo test
 cargo build --release
 
-# Assemble Afterhour.app (cargo build --release is run by the script)
+# Assemble Afterhour.app and Afterhour-macos-0.1.0.zip
+# (cargo build --release is run by the script)
 ./scripts/build-app.sh
 open dist/Afterhour.app
 ```
+
+The release script writes:
+
+- `desktop/macos/dist/Afterhour.app` — unsigned app bundle
+- `desktop/macos/dist/Afterhour-macos-<version>.zip` — zip of the bundle
+  (for v0.1.0: `Afterhour-macos-0.1.0.zip`)
+
+## Distribution from afterhour.party
+
+Downloads are served directly from **afterhour.party**, not from GitHub
+Releases. The app reads the artifact from the persistent droplet disk directory
+configured by `AFTERHOUR_DOWNLOAD_DIR` (default `/app/data/downloads`).
+
+Upload the release zip to the droplet at:
+
+```
+/app/data/downloads/Afterhour-macos-0.1.0.zip
+```
+
+For example, from a machine holding the built artifact:
+
+```sh
+ssh <droplet> 'mkdir -p /app/data/downloads'
+scp desktop/macos/dist/Afterhour-macos-0.1.0.zip <droplet>:/app/data/downloads/
+```
+
+The site then serves it at:
+
+```
+https://afterhour.party/download/macos/Afterhour-macos-0.1.0.zip
+```
+
+Until that file exists, `/download/macos` shows a clear **macOS build
+unavailable** state and the download endpoint returns `404` instead of linking
+to GitHub. No app binary is committed to the repository. If the app runs in a
+container, mount `/app/data/downloads` on the same persistent disk as uploads
+and keep `AFTERHOUR_DOWNLOAD_DIR=/app/data/downloads`.
 
 For a quick unbundled run: `cargo run --release --manifest-path desktop/macos/Cargo.toml`.
 Deep links (`open 'afterhour://@alice'`) require the bundled app so LaunchServices
@@ -83,14 +121,15 @@ AFTERHOUR_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
   ./scripts/build-app.sh
 ```
 
-For public distribution, after signing with a hardened runtime and timestamp,
-notarize and staple the bundle:
+For public distribution, build/sign first, then zip after signing (or re-zip
+`dist/Afterhour.app`), notarize and staple the bundle:
 
 ```sh
-xcrun notarytool submit Afterhour.zip \
+xcrun notarytool submit dist/Afterhour-macos-0.1.0.zip \
   --keychain-profile "afterhour-notary" --wait
 xcrun stapler staple dist/Afterhour.app
 spctl --assess --type execute --verbose dist/Afterhour.app
+# Re-create dist/Afterhour-macos-0.1.0.zip after stapling before upload.
 ```
 
 Never commit certificates, API keys or notarization credentials.
