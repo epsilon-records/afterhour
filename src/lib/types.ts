@@ -41,6 +41,7 @@ export interface PostView {
 	track_title: string | null;
 	track_artist: string | null;
 	room_id: string | null;
+	visibility: 'public' | 'private';
 	author_id: string;
 	handle: string;
 	display_name: string;
@@ -173,6 +174,7 @@ export interface TrackView {
 	audio_bytes: number;
 	duration_seconds: number | null;
 	waveform: number[];
+	visibility: 'public' | 'private';
 	created_at: string;
 	play_count: number;
 	like_count: number;
@@ -203,6 +205,7 @@ export interface PlaylistView {
 	owner_kind: UserKind;
 	title: string;
 	description: string;
+	visibility: 'public' | 'private';
 	created_at: string;
 	track_count: number;
 	tracks?: TrackView[];

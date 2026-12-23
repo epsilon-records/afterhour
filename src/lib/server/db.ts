@@ -199,6 +199,7 @@ CREATE TABLE IF NOT EXISTS posts (
   room_id TEXT REFERENCES rooms(id),
   track_title TEXT,
   track_artist TEXT,
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC);
@@ -234,6 +235,15 @@ CREATE TABLE IF NOT EXISTS friends (
   created_at TEXT NOT NULL,
   PRIMARY KEY (user_id, friend_id)
 );
+
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (follower_id, followee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_follows_follower ON follows(follower_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS top8 (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -286,6 +296,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   audio_bytes INTEGER NOT NULL,
   duration_seconds DOUBLE PRECISION,
   waveform TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id);
@@ -328,6 +339,7 @@ CREATE TABLE IF NOT EXISTS playlists (
   owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
   created_at TEXT NOT NULL
 );
 
@@ -360,6 +372,11 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	const additions = ['email', 'clerk_user_id'];
 	for (const column of additions) {
 		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${column} TEXT`);
+	}
+	for (const table of ['posts', 'tracks', 'playlists']) {
+		await driver.exec(
+			`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public'`
+		);
 	}
 }
 

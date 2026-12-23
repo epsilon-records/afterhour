@@ -5,11 +5,16 @@ import {
 	acceptFriendRequest,
 	cancelFriendRequest,
 	declineFriendRequest,
+	areFollowing,
+	followUser,
 	getFriendStatus,
+	listFollowers,
+	listFollowing,
 	listFriendRequests,
 	listFriends,
 	listPeopleToKnow,
-	sendFriendRequest
+	sendFriendRequest,
+	unfollowUser
 } from '$lib/server/social';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -17,17 +22,35 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const db = await getDb();
 	return {
 		friends: await listFriends(db, locals.user.id),
+		following: await listFollowing(db, locals.user.id),
+		followers: await listFollowers(db, locals.user.id),
 		requests: await listFriendRequests(db, locals.user.id),
 		suggestions: await Promise.all(
 			(await listPeopleToKnow(db, locals.user.id, 30)).map(async (p) => ({
 				...p,
-				friendStatus: await getFriendStatus(db, locals.user?.id, p.id)
+				friendStatus: await getFriendStatus(db, locals.user?.id, p.id),
+				following: await areFollowing(db, locals.user?.id ?? '', p.id)
 			}))
 		)
 	};
 };
 
 export const actions: Actions = {
+	followAction: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/friends');
+		const form = await request.formData();
+		const action = String(form.get('followAction') ?? '');
+		const handle = String(form.get('handle') ?? '');
+		try {
+			const db = await getDb();
+			if (action === 'follow') await followUser(db, locals.user.id, handle);
+			else if (action === 'unfollow') await unfollowUser(db, locals.user.id, handle);
+			else throw new Error('Unknown follow action');
+		} catch (err) {
+			return fail(400, { error: (err as Error).message });
+		}
+		throw redirect(303, '/friends');
+	},
 	friendAction: async ({ request, locals }) => {
 		if (!locals.user) throw redirect(303, '/login?next=/friends');
 		const form = await request.formData();

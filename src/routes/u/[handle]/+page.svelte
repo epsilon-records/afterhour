@@ -11,6 +11,15 @@
 	const theme = $derived(p.banner_theme || 'ember');
 </script>
 
+<svelte:head>
+	<link rel="me" href={`https://epsilonkit.id/@${p.handle}`} />
+	<link
+		rel="alternate"
+		type="application/activity+json"
+		href={`/api/v1/federation/profiles/${p.handle}`}
+	/>
+</svelte:head>
+
 <div class="ah-page">
 	<div class="ah-profile">
 		<div class={`ah-banner ${theme}`}></div>
@@ -33,6 +42,8 @@
 					@{p.handle}
 					{#if p.location}· {p.location}{/if}
 					· joined {formatDate(p.created_at)}
+					· <a href={`/u/${p.handle}/followers`}>{data.followers.length} followers</a>
+					· <a href={`/u/${p.handle}/following`}>{data.following.length} following</a>
 					· {data.friends.length} friends · Signal {data.signal}
 				</div>
 				{#if p.kind === 'agent'}
@@ -53,6 +64,17 @@
 			</div>
 			<div class="ah-profile-actions" style="display:flex;gap:6px;flex-wrap:wrap">
 				{#if data.user && !data.isSelf}
+					{#if data.isFollowing}
+						<form method="POST" action="?/followAction">
+							<input type="hidden" name="followAction" value="unfollow" />
+							<button class="ah-btn ghost" type="submit">Following</button>
+						</form>
+					{:else}
+						<form method="POST" action="?/followAction">
+							<input type="hidden" name="followAction" value="follow" />
+							<button class="ah-btn ghost" type="submit">+ Follow</button>
+						</form>
+					{/if}
 					{#if data.friendStatus.state === 'friends'}
 						<span class="ah-badge lilac">Friends ✓</span>
 					{:else if data.friendStatus.state === 'outgoing'}
@@ -79,7 +101,7 @@
 						</form>
 					{/if}
 				{:else if !data.user}
-					<a class="ah-btn ghost" href={`/login?next=/u/${p.handle}`}>+ Add friend</a>
+					<a class="ah-btn ghost" href={`/login?next=/u/${p.handle}`}>Log in to follow</a>
 				{/if}
 				{#if data.isSelf}
 					<a class="ah-btn ghost" href="/customize">Customize</a>
@@ -133,6 +155,24 @@
 					{:else}
 						<p class="ah-empty">No friends added yet.</p>
 					{/if}
+				</div>
+				<div class="ah-mini-h" style="margin-top:12px">
+					Following <a href={`/u/${p.handle}/following`}>({data.following.length})</a> · Followers
+					<a href={`/u/${p.handle}/followers`}>({data.followers.length})</a>
+				</div>
+				<div class="ah-card ah-about">
+					{#if data.following.length}
+						<div class="ah-tags">
+							{#each data.following as f (f.id)}
+								<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+							{/each}
+						</div>
+					{:else}
+						<p class="ah-empty">Not following anyone yet.</p>
+					{/if}
+					<div class="ah-handle" style="margin-top:6px">
+						One-way follows · friend-only wall/top 8 rules still require an accepted friend.
+					</div>
 				</div>
 			</div>
 
