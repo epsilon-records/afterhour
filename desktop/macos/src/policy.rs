@@ -100,6 +100,7 @@ pub fn classify_url(url: &str) -> NavigationDecision {
 }
 
 /// Whether a URL should be opened in the system default browser.
+#[allow(dead_code)]
 pub fn should_open_externally(url: &str) -> bool {
     classify_url(url) == NavigationDecision::OpenExternal
 }
