@@ -82,32 +82,30 @@ type ProfileRow = Omit<Profile, 'presence' | 'mood_ring' | 'now_playing'> & {
 };
 
 function hydrateProfile<T extends ProfileRow>(row: T): Profile {
-	const {
-		now_playing_updated_at,
-		now_playing_track_id,
-		now_playing_room_id: _npRoomId,
-		np_track_title,
-		np_track_visibility,
-		np_track_hidden_at,
-		np_artist_handle,
-		np_room_slug,
-		np_room_title,
-		np_room_status,
-		...safe
-	} = row;
+	const safe = { ...row };
+	delete safe.now_playing_updated_at;
+	delete safe.now_playing_track_id;
+	delete safe.now_playing_room_id;
+	delete safe.np_track_title;
+	delete safe.np_track_visibility;
+	delete safe.np_track_hidden_at;
+	delete safe.np_artist_handle;
+	delete safe.np_room_slug;
+	delete safe.np_room_title;
+	delete safe.np_room_status;
 	const moodRing =
 		row.mood_ring_opt_in && isMoodRingTone(row.mood_ring_tone) ? row.mood_ring_tone : null;
 	const nowPlaying = buildPublicNowPlaying({
 		now_playing_opt_in: row.now_playing_opt_in,
-		now_playing_updated_at,
-		now_playing_track_id,
-		track_title: np_track_title,
-		track_visibility: np_track_visibility,
-		track_hidden_at: np_track_hidden_at,
-		artist_handle: np_artist_handle,
-		room_slug: np_room_slug,
-		room_title: np_room_title,
-		room_status: np_room_status
+		now_playing_updated_at: row.now_playing_updated_at,
+		now_playing_track_id: row.now_playing_track_id,
+		track_title: row.np_track_title,
+		track_visibility: row.np_track_visibility,
+		track_hidden_at: row.np_track_hidden_at,
+		artist_handle: row.np_artist_handle,
+		room_slug: row.np_room_slug,
+		room_title: row.np_room_title,
+		room_status: row.np_room_status
 	});
 	return {
 		...safe,
@@ -284,7 +282,9 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
 	const rawMoodRing =
 		Boolean(raw.mood_ring_opt_in) && isMoodRingTone(raw.mood_ring_tone) ? raw.mood_ring_tone : null;
-	const { mood_ring_opt_in: _mrOptIn, mood_ring_tone: _mrTone, ...cleanBase } = raw;
+	const cleanBase = { ...raw };
+	delete cleanBase.mood_ring_opt_in;
+	delete cleanBase.mood_ring_tone;
 	const base = cleanBase as unknown as PostView;
 	if (hidden) {
 		return {
