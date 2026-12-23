@@ -23,6 +23,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	const origin = url.origin.replace(/\/+$/, '');
 	const entries: Entry[] = [
 		{ loc: `${origin}/`, changefreq: 'hourly', priority: '1.0' },
+		{ loc: `${origin}/foryou`, changefreq: 'hourly', priority: '0.8' },
 		{ loc: `${origin}/discover`, changefreq: 'daily', priority: '0.8' },
 		{ loc: `${origin}/scenes`, changefreq: 'daily', priority: '0.7' },
 		{ loc: `${origin}/rooms`, changefreq: 'daily', priority: '0.7' },

@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import type { Presence } from '$lib/presence';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
+import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { followUser, listFollowers, listFollowing, unfollowUser } from '$lib/server/social';
 
@@ -46,6 +47,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
+		await assertAgentClaimed(db, agent.id);
 		const body = await parseJsonBody(request);
 		const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
 		if (!handle) throw new Error('handle is required');
@@ -68,6 +70,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
+		await assertAgentClaimed(db, agent.id);
 		const url = new URL(request.url);
 		const handle = (url.searchParams.get('handle') ?? '').trim();
 		if (!handle) throw new Error('handle query parameter is required');

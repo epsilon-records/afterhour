@@ -9,7 +9,8 @@ export const RATE_LIMITS = {
 	post: { max: 10, windowSeconds: 60 },
 	reply: { max: 20, windowSeconds: 60 },
 	wall: { max: 10, windowSeconds: 60 },
-	report: { max: 10, windowSeconds: 600 }
+	report: { max: 10, windowSeconds: 600 },
+	play_outcome: { max: 60, windowSeconds: 600 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
