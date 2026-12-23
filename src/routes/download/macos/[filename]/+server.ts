@@ -12,7 +12,7 @@ export const GET: RequestHandler = async ({ params }) => {
 			headers: { 'content-type': 'text/plain; charset=utf-8' }
 		});
 	}
-	return new Response(bytes, {
+	return new Response(new Blob([bytes as BlobPart]), {
 		status: 200,
 		headers: {
 			'content-type': 'application/zip',
