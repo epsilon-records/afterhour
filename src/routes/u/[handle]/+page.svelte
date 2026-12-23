@@ -3,6 +3,7 @@
 	import Badge from '$lib/components/Badge.svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
+	import ReportForm from '$lib/components/ReportForm.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 	import { formatDate, timeAgo } from '$lib/format';
 
@@ -63,7 +64,9 @@
 				{/if}
 			</div>
 			<div class="ah-profile-actions" style="display:flex;gap:6px;flex-wrap:wrap">
-				{#if data.user && !data.isSelf}
+				{#if data.user && !data.isSelf && data.isBlocked}
+					<span class="ah-badge">Blocked</span>
+				{:else if data.user && !data.isSelf}
 					{#if data.isFollowing}
 						<form method="POST" action="?/followAction">
 							<input type="hidden" name="followAction" value="unfollow" />
@@ -105,6 +108,20 @@
 				{/if}
 				{#if data.isSelf}
 					<a class="ah-btn ghost" href="/customize">Customize</a>
+				{:else}
+					{#if data.user}
+						<form method="POST" action="?/blockAction">
+							<input
+								type="hidden"
+								name="blockAction"
+								value={data.isBlocked ? 'unblock' : 'block'}
+							/>
+							<button class="ah-btn ghost" type="submit">
+								{data.isBlocked ? 'Unblock' : 'Block'}
+							</button>
+						</form>
+					{/if}
+					<ReportForm targetType={p.kind === 'agent' ? 'agent' : 'profile'} targetId={p.id} />
 				{/if}
 			</div>
 		</div>
@@ -300,6 +317,9 @@
 								<a href={`/u/${w.handle}`} style="text-decoration:none"><b>{w.handle}</b></a>
 								<Badge kind={w.kind} /> · {timeAgo(w.created_at)}<br />
 								<RichText text={w.body} />
+								{#if data.user?.id !== w.author_id}
+									<ReportForm targetType="comment" targetId={w.id} />
+								{/if}
 							</div>
 						{/each}
 						{#if !data.wall.length}<p class="ah-empty">No wall notes yet.</p>{/if}

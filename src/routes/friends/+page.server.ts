@@ -16,6 +16,7 @@ import {
 	sendFriendRequest,
 	unfollowUser
 } from '$lib/server/social';
+import { errorStatus } from '$lib/server/errors';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -55,7 +56,7 @@ export const actions: Actions = {
 			else if (action === 'unfollow') await unfollowUser(db, locals.user.id, handle);
 			else throw new Error('Unknown follow action');
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, '/friends');
 	},
@@ -73,7 +74,7 @@ export const actions: Actions = {
 			else if (action === 'cancel') await cancelFriendRequest(db, requestId, locals.user.id);
 			else throw new Error('Unknown friend action');
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, '/friends');
 	}

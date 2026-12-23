@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDb, type Db } from '../src/lib/server/db';
+import { closeDb, createDb, type Db } from '../src/lib/server/db';
 import { seedDemo } from '../src/lib/server/seed';
 import {
 	addTrackComment,
@@ -45,6 +45,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	await closeDb();
 	await db.close();
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -100,6 +101,8 @@ describe('track upload validation and local object storage', () => {
 	});
 
 	it('serves uploaded media with HTTP byte-range support for seeking/playback', async () => {
+		// The media route checks the app database for moderated tracks.
+		process.env.DATABASE_URL = 'memory://afterhour-music-test';
 		const track = (await listTracks(db, { artistHandle: 'nora' })).find(
 			(t) => t.title === 'Test Track'
 		)!;

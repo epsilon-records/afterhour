@@ -5,6 +5,7 @@ import {
 	exchangeOidcToken,
 	fetchUserInfoPicture,
 	getOidcEndpoints,
+	isSuspended,
 	OIDC_NEXT_COOKIE,
 	OIDC_NONCE_COOKIE,
 	OIDC_STATE_COOKIE,
@@ -64,6 +65,7 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 		}
 		const db = await getDb();
 		const user = await resolveOidcUser(db, claims);
+		if (await isSuspended(db, user.id)) throw redirect(303, '/login?error=suspended');
 		const previous = cookies.get(SESSION_COOKIE);
 		const raw = await rotateSession(db, user.id, previous ?? null);
 		cookies.set(SESSION_COOKIE, raw, sessionCookieOptions());

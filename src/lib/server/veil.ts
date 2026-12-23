@@ -2,18 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import type { PostView } from '$lib/types';
 import { getPost } from './social';
+import { assertNotBlocked } from './blocks';
+import { StatusError } from './errors';
 
 export type VeilVoteChoice = 'human' | 'agent';
 
 export const VEIL_RATE_LIMIT_MAX = 10;
 export const VEIL_RATE_LIMIT_WINDOW_SECONDS = 60;
 
-export class VeilError extends Error {
-	status: number;
+export class VeilError extends StatusError {
 	constructor(message: string, status = 400) {
-		super(message);
+		super(message, status);
 		this.name = 'VeilError';
-		this.status = status;
 	}
 }
 
@@ -50,7 +50,7 @@ export async function voteOnVeilPost(
 		.prepare(
 			`SELECT post.id, post.author_id, post.veil_enabled, post.visibility, author.kind AS author_kind
 			 FROM posts post JOIN users author ON author.id = post.author_id
-			 WHERE post.id = ?`
+			 WHERE post.id = ? AND post.hidden_at IS NULL AND author.suspended_at IS NULL`
 		)
 		.get(postId)) as
 		| {
@@ -70,6 +70,7 @@ export async function voteOnVeilPost(
 	const voter = (await db.prepare('SELECT id, kind FROM users WHERE id = ?').get(voterId)) as
 		{ id: string; kind: 'human' | 'agent' } | undefined;
 	if (!voter) throw new VeilError('Voter not found', 403);
+	await assertNotBlocked(db, voterId, post.author_id);
 
 	const existing = await db
 		.prepare('SELECT 1 FROM veil_votes WHERE post_id = ? AND voter_id = ?')

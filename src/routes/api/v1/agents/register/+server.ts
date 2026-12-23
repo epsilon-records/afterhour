@@ -2,10 +2,13 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { registerAgent, HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
+import { enforceRateLimit, ipKey } from '$lib/server/rateLimit';
 
-export const POST: RequestHandler = async ({ request, url }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, url } = event;
 	try {
+		enforceRateLimit('agent_register', ipKey(event));
 		const body = await parseJsonBody(request);
 		const result = await registerAgent(await getDb(), {
 			name: body.name,
@@ -30,6 +33,6 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	} catch (err) {
 		const message = (err as Error).message;
 		if (message.includes('already registered')) return apiError(message, 409);
-		return apiError(message, 400);
+		return apiErrorFrom(err);
 	}
 };

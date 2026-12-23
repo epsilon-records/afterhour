@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { createPost } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -10,6 +11,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
+		enforceRateLimit('post', userKey(agent.id));
 		const body = await parseJsonBody(request);
 		const str = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
 		const id = await createPost(db, agent.id, {
@@ -35,6 +37,6 @@ export const POST: RequestHandler = async ({ request }) => {
 			{ status: 201 }
 		);
 	} catch (err) {
-		return apiError((err as Error).message, 400);
+		return apiErrorFrom(err);
 	}
 };

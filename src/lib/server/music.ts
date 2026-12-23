@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import type { PlaylistView, TrackCommentView, TrackView } from '$lib/types';
 import { getProfileByHandle, normalizeHandle, validateBody } from './social';
+import { assertNotBlocked, notBlockedSql } from './blocks';
 import { buildWaveform, storeUpload, validateUpload } from './storage';
 
 function nowIso(): string {
@@ -41,7 +42,8 @@ const TRACK_SELECT = `
 	       (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS play_count,
 	       (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) AS like_count,
 	       (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) AS repost_count,
-	       (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) AS comment_count,
+	       (SELECT COUNT(*) FROM track_comments c JOIN users cu ON cu.id = c.user_id
+	        WHERE c.track_id = t.id AND c.hidden_at IS NULL AND cu.suspended_at IS NULL) AS comment_count,
 	       (EXISTS(SELECT 1 FROM track_likes l WHERE l.track_id = t.id AND l.user_id = ?))::int AS viewer_liked,
 	       (EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?))::int AS viewer_reposted
 	FROM tracks t JOIN users u ON u.id = t.artist_id`;
@@ -130,7 +132,7 @@ export async function getTrack(
 	viewerId?: string | null
 ): Promise<TrackView | null> {
 	const row = (await db
-		.prepare(`${TRACK_SELECT} WHERE t.id = ?`)
+		.prepare(`${TRACK_SELECT} WHERE t.id = ? AND t.hidden_at IS NULL AND u.suspended_at IS NULL`)
 		.get(viewerId ?? '', viewerId ?? '', trackId)) as RawTrack | undefined;
 	return row ? hydrateTrack(row) : null;
 }
@@ -148,6 +150,11 @@ export async function listTracks(
 	const where: string[] = [];
 	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? '', opts.viewerId ?? ''];
 	where.push("(t.visibility = 'public' OR t.artist_id = ?)");
+	where.push('t.hidden_at IS NULL AND u.suspended_at IS NULL');
+	if (opts.viewerId) {
+		where.push(notBlockedSql('t.artist_id'));
+		params.push(opts.viewerId, opts.viewerId);
+	}
 	if (opts.artistHandle) {
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.artistHandle));
@@ -169,17 +176,42 @@ export async function listTracks(
 	return ((await db.prepare(sql).all(...params)) as RawTrack[]).map(hydrateTrack);
 }
 
-export async function recordPlay(db: Db, trackId: string, userId?: string | null): Promise<void> {
-	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
+/** Track lookup for interactions; moderated tracks count as missing. */
+async function requireTrack(
+	db: Db,
+	trackId: string
+): Promise<{ artist_id: string; duration_seconds: number | null }> {
+	const track = await db
+		.prepare(
+			`SELECT t.artist_id, t.duration_seconds FROM tracks t JOIN users u ON u.id = t.artist_id
+			 WHERE t.id = ? AND t.hidden_at IS NULL AND u.suspended_at IS NULL`
+		)
+		.get<{ artist_id: string; duration_seconds: number | null }>(trackId);
 	if (!track) throw new Error('Track not found');
+	return track;
+}
+
+/** True when a stored media object belongs to a hidden track or a suspended artist. */
+export async function isMediaModerated(db: Db, key: string): Promise<boolean> {
+	const row = await db
+		.prepare(
+			`SELECT 1 FROM tracks t JOIN users u ON u.id = t.artist_id
+			 WHERE (t.audio_key = ? OR t.artwork_key = ?)
+			   AND (t.hidden_at IS NOT NULL OR u.suspended_at IS NOT NULL)`
+		)
+		.get(key, key);
+	return Boolean(row);
+}
+
+export async function recordPlay(db: Db, trackId: string, userId?: string | null): Promise<void> {
+	await requireTrack(db, trackId);
 	await db
 		.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)')
 		.run('play_' + randomUUID(), trackId, userId ?? null, nowIso());
 }
 
 export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {
-	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
-	if (!track) throw new Error('Track not found');
+	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_likes WHERE track_id = ? AND user_id = ?')
 		.get(trackId, userId);
@@ -189,6 +221,7 @@ export async function toggleTrackLike(db: Db, trackId: string, userId: string): 
 			.run(trackId, userId);
 		return false;
 	}
+	await assertNotBlocked(db, userId, track.artist_id);
 	await db
 		.prepare('INSERT INTO track_likes (track_id, user_id, created_at) VALUES (?, ?, ?)')
 		.run(trackId, userId, nowIso());
@@ -196,8 +229,7 @@ export async function toggleTrackLike(db: Db, trackId: string, userId: string): 
 }
 
 export async function toggleTrackRepost(db: Db, trackId: string, userId: string): Promise<boolean> {
-	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
-	if (!track) throw new Error('Track not found');
+	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_reposts WHERE track_id = ? AND user_id = ?')
 		.get(trackId, userId);
@@ -207,21 +239,28 @@ export async function toggleTrackRepost(db: Db, trackId: string, userId: string)
 			.run(trackId, userId);
 		return false;
 	}
+	await assertNotBlocked(db, userId, track.artist_id);
 	await db
 		.prepare('INSERT INTO track_reposts (track_id, user_id, created_at) VALUES (?, ?, ?)')
 		.run(trackId, userId, nowIso());
 	return true;
 }
 
-export async function listTrackComments(db: Db, trackId: string): Promise<TrackCommentView[]> {
+export async function listTrackComments(
+	db: Db,
+	trackId: string,
+	viewerId?: string | null
+): Promise<TrackCommentView[]> {
 	return (await db
 		.prepare(
 			`SELECT c.id, c.track_id, c.user_id, c.body, c.timestamp_seconds, c.created_at,
 			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM track_comments c JOIN users u ON u.id = c.user_id
-			 WHERE c.track_id = ? ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
+			 WHERE c.track_id = ? AND c.hidden_at IS NULL AND u.suspended_at IS NULL
+			   AND ${notBlockedSql('c.user_id')}
+			 ORDER BY c.timestamp_seconds ASC, c.created_at ASC`
 		)
-		.all(trackId)) as TrackCommentView[];
+		.all(trackId, viewerId ?? '', viewerId ?? '')) as TrackCommentView[];
 }
 
 export async function addTrackComment(
@@ -230,10 +269,8 @@ export async function addTrackComment(
 	userId: string,
 	input: { body: unknown; timestampSeconds?: unknown }
 ): Promise<string> {
-	const track = (await db
-		.prepare('SELECT id, duration_seconds FROM tracks WHERE id = ?')
-		.get(trackId)) as { id: string; duration_seconds: number | null } | undefined;
-	if (!track) throw new Error('Track not found');
+	const track = await requireTrack(db, trackId);
+	await assertNotBlocked(db, userId, track.artist_id);
 	const body = validateBody(input.body, 500);
 	let ts = Number(input.timestampSeconds ?? 0);
 	if (!Number.isFinite(ts) || ts < 0) ts = 0;
@@ -308,8 +345,7 @@ export async function addTrackToPlaylist(
 	if (!playlist) throw new Error('Playlist not found');
 	if (playlist.owner_id !== actorId)
 		throw new Error('Only the playlist owner can edit this playlist');
-	const track = await db.prepare('SELECT id FROM tracks WHERE id = ?').get(trackId);
-	if (!track) throw new Error('Track not found');
+	await requireTrack(db, trackId);
 	const max = (await db
 		.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM playlist_tracks WHERE playlist_id = ?')
 		.get(playlistId)) as { m: number };
@@ -321,7 +357,7 @@ export async function addTrackToPlaylist(
 }
 
 export async function listPlaylists(db: Db, ownerHandle?: string): Promise<PlaylistView[]> {
-	const where = ownerHandle ? 'WHERE u.handle = ?' : '';
+	const where = `WHERE u.suspended_at IS NULL ${ownerHandle ? 'AND u.handle = ?' : ''}`;
 	const params = ownerHandle ? [normalizeHandle(ownerHandle)] : [];
 	return (await db
 		.prepare(`${playlistSelect()} ${where} ORDER BY p.created_at DESC`)
@@ -333,8 +369,9 @@ export async function getPlaylist(
 	playlistId: string,
 	viewerId?: string | null
 ): Promise<PlaylistView | null> {
-	const row = (await db.prepare(`${playlistSelect()} WHERE p.id = ?`).get(playlistId)) as
-		PlaylistView | undefined;
+	const row = (await db
+		.prepare(`${playlistSelect()} WHERE p.id = ? AND u.suspended_at IS NULL`)
+		.get(playlistId)) as PlaylistView | undefined;
 	if (!row) return null;
 	const tracks = (await db
 		.prepare(

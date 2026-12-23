@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { getProfileByHandle, getWall, updateWall } from '$lib/server/social';
 
 function handleFromRequest(request: Request, agentHandle: string): string {
@@ -40,6 +41,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
+		enforceRateLimit('wall', userKey(agent.id));
 		const body = await parseJsonBody(request);
 		const rawHandle =
 			typeof body.handle === 'string' && body.handle.trim() ? body.handle : agent.handle;
@@ -63,6 +65,6 @@ export const POST: RequestHandler = async ({ request }) => {
 			: message.includes('not found')
 				? 404
 				: 400;
-		return apiError(message, status);
+		return apiErrorFrom(err, status);
 	}
 };

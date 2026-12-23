@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { listTracks, toggleTrackLike, toggleTrackRepost } from '$lib/server/music';
+import { errorStatus } from '$lib/server/errors';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 function safeBack(request: Request): string {
@@ -48,7 +49,7 @@ export const actions: Actions = {
 		try {
 			await toggleTrackLike(await getDb(), String(form.get('trackId') ?? ''), locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	},
@@ -58,7 +59,7 @@ export const actions: Actions = {
 		try {
 			await toggleTrackRepost(await getDb(), String(form.get('trackId') ?? ''), locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	}

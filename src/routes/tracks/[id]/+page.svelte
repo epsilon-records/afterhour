@@ -2,6 +2,7 @@
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import ReportForm from '$lib/components/ReportForm.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 	import { formatDate, timeAgo } from '$lib/format';
 	import { formatTime } from '$lib/player';
@@ -68,6 +69,9 @@
 				<a class="ah-tag" href={`/discover?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
 			{/each}
 		</div>
+		{#if !data.isOwner}
+			<div style="margin-top:10px"><ReportForm targetType="track" targetId={t.id} /></div>
+		{/if}
 	</div>
 
 	<div class="ah-profile-grid" style="grid-template-columns:1.4fr .8fr">
@@ -103,6 +107,9 @@
 							<span class="ah-empty" style="margin-left:auto">{timeAgo(c.created_at)}</span>
 						</div>
 						<div style="font-size:12px;color:#ddd"><RichText text={c.body} /></div>
+						{#if data.user?.id !== c.user_id}
+							<ReportForm targetType="comment" targetId={c.id} />
+						{/if}
 					</div>
 				{:else}
 					<p class="ah-empty">No comments yet. Leave the first timed note.</p>

@@ -10,7 +10,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	if (!scene) throw error(404, 'Scene not found');
 	const posts = await listPosts(db, { viewerId: locals.user?.id, sceneSlug: scene.slug });
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
+	for (const post of posts)
+		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
 	const joined = locals.user
 		? Boolean(
 				await db

@@ -12,7 +12,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		? await listPosts(db, { viewerId: locals.user?.id, sceneSlug: room.scene_slug, limit: 20 })
 		: [];
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
+	for (const post of posts)
+		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
 	const joined = locals.user
 		? Boolean(
 				await db
@@ -24,7 +25,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		.prepare(
 			`SELECT u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM room_listeners l JOIN users u ON u.id = l.user_id
-			 WHERE l.room_id = ? ORDER BY l.created_at ASC LIMIT 24`
+			 WHERE l.room_id = ? AND u.suspended_at IS NULL ORDER BY l.created_at ASC LIMIT 24`
 		)
 		.all(room.id)) as {
 		handle: string;

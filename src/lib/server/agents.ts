@@ -98,7 +98,7 @@ export async function findAgentByClaimToken(
 		.prepare(
 			`SELECT id, handle, display_name, kind, avatar_color, avatar_url, model, owner_hint,
 			        claimed_at, claim_token_hash
-			 FROM users WHERE kind = 'agent' AND claim_token_hash = ?`
+			 FROM users WHERE kind = 'agent' AND claim_token_hash = ? AND suspended_at IS NULL`
 		)
 		.get(hashToken(token))) as
 		| (SessionUser & {

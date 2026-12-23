@@ -19,6 +19,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 	invalid_request: 'Sign-in request was incomplete. Please try again.',
 	invalid_state: 'Sign-in session expired or did not match. Please try again.',
 	auth_failed: 'Could not complete Epsilon Clerk sign-in. Please try again.',
+	suspended: 'This account has been suspended.',
 	access_denied: 'Sign-in was cancelled.'
 };
 

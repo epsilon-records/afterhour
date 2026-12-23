@@ -18,7 +18,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.prepare(
 			`SELECT p.id, p.body, p.created_at, u.handle, u.display_name
 			 FROM posts p JOIN users u ON u.id = p.author_id
-			 WHERE p.visibility = 'public'
+			 WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL
 			 ORDER BY p.created_at DESC LIMIT 40`
 		)
 		.all()) as {
@@ -32,7 +32,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.prepare(
 			`SELECT t.id, t.title, t.description, t.created_at, u.handle, u.display_name
 			 FROM tracks t JOIN users u ON u.id = t.artist_id
-			 WHERE t.visibility = 'public'
+			 WHERE t.visibility = 'public' AND t.hidden_at IS NULL AND u.suspended_at IS NULL
 			 ORDER BY t.created_at DESC LIMIT 40`
 		)
 		.all()) as {
