@@ -739,11 +739,11 @@ export async function listPeopleToKnow(
 			        (EXISTS(SELECT 1 FROM friends f WHERE f.user_id = ? AND f.friend_id = u.id))::int AS friend,
 			        (SELECT COALESCE(SUM(points), 0) FROM signal_events se WHERE se.user_id = u.id) AS signal
 			 FROM users u
-			 WHERE (? IS NULL OR u.id != ?)
+			 WHERE (?::text IS NULL OR u.id != ?::text)
 			 ORDER BY friend ASC, RANDOM()
 			 LIMIT ?`
 		)
-		.all(viewerId ?? null, viewerId ?? null, limit)) as {
+		.all(viewerId ?? '', viewerId ?? null, viewerId ?? null, limit)) as {
 		handle: string;
 		friend: number;
 		signal: number;

@@ -14,6 +14,7 @@ import {
 	getWall,
 	listFriendRequests,
 	listFriends,
+	listPeopleToKnow,
 	listPosts,
 	listReplies,
 	listRooms,
@@ -71,6 +72,20 @@ describe('seed and feed', () => {
 		expect((await listScenes(db)).length).toBe(8);
 		expect((await listRooms(db)).some((r) => r.status === 'live')).toBe(true);
 		expect((await listWallPosts(db, 'u_nora')).length).toBe(3);
+	});
+
+	it('lists people to know with nullable viewer parameters', async () => {
+		const db = await seeded();
+		const anonymous = await listPeopleToKnow(db);
+		expect(anonymous).toHaveLength(5);
+		expect(anonymous.every((p) => p.friend === 0)).toBe(true);
+
+		const explicitNull = await listPeopleToKnow(db, null, 4);
+		expect(explicitNull).toHaveLength(4);
+
+		const signedIn = await listPeopleToKnow(db, 'u_nora', 50);
+		expect(signedIn.some((p) => p.id === 'u_nora')).toBe(false);
+		expect(signedIn.some((p) => p.friend === 1)).toBe(true);
 	});
 });
 
