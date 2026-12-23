@@ -26,7 +26,19 @@ export const RATE_LIMITS = {
 	friend_response: { max: 60, windowSeconds: 60 },
 	block: { max: 30, windowSeconds: 60 },
 	/** Creating playlists and adding tracks to them. */
-	playlist: { max: 30, windowSeconds: 60 }
+	playlist: { max: 30, windowSeconds: 60 },
+	/** Creating live listening rooms or scheduled Scene Radio shows. */
+	room_create: { max: 10, windowSeconds: 3600 },
+	/** Live room chat messages. */
+	room_chat: { max: 20, windowSeconds: 60 },
+	/** Ephemeral room reactions. */
+	room_react: { max: 30, windowSeconds: 60 },
+	/** Adding or removing tracks in a room queue. */
+	room_queue: { max: 20, windowSeconds: 60 },
+	/** Host playback controls (play/pause/seek/next/start/end). */
+	room_control: { max: 60, windowSeconds: 60 },
+	/** Opt-in Now Playing / Mood Ring updates. */
+	now_playing: { max: 30, windowSeconds: 60 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

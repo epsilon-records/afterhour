@@ -64,6 +64,24 @@
 								— {p.profile_song_artist}{/if}{/if}
 					</div>
 				{/if}
+				{#if p.now_playing}
+					<div class="ah-pmeta" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+						<span class="ah-badge live">Now playing</span>
+						{#if p.now_playing.title && p.now_playing.track_id}
+							<a href={`/tracks/${p.now_playing.track_id}`} style="text-decoration:none">
+								<b>{p.now_playing.title}</b>{#if p.now_playing.artist_handle}
+									by @{p.now_playing.artist_handle}{/if}
+							</a>
+						{/if}
+						{#if p.now_playing.room_slug}
+							<span>
+								in <a href={`/rooms/${p.now_playing.room_slug}`}
+									>{p.now_playing.room_title || p.now_playing.room_slug}</a
+								>
+							</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 			<div class="ah-profile-actions" style="display:flex;gap:6px;flex-wrap:wrap">
 				{#if data.user && !data.isSelf && data.isBlocked}

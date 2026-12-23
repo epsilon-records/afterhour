@@ -1,68 +1,58 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import {
-	getRoomBySlug,
-	listPosts,
-	listRepliesByPost,
-	toggleRoomListener
-} from '$lib/server/social';
-import { withPresence } from '$lib/presence';
+import { getRoomBySlug, listPosts, listRepliesByPost } from '$lib/server/social';
+import { getRoomState, setRoomMembership } from '$lib/server/rooms';
+import { listTracks } from '$lib/server/music';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
-	const room = await getRoomBySlug(db, params.slug);
-	if (!room) throw error(404, 'Room not found');
-	const posts = room.scene_slug
-		? await listPosts(db, { viewerId: locals.user?.id, sceneSlug: room.scene_slug, limit: 20 })
-		: [];
+	const state = await getRoomState(db, params.slug, locals.user?.id ?? null);
+	if (!state) throw error(404, 'Room not found');
+	const { room } = state;
+
+	const [posts, publicTracks] = await Promise.all([
+		room.scene_slug
+			? listPosts(db, { viewerId: locals.user?.id, sceneSlug: room.scene_slug, limit: 20 })
+			: Promise.resolve([]),
+		listTracks(db, { viewerId: locals.user?.id ?? null, limit: 40 })
+	]);
 	const repliesByPost = await listRepliesByPost(
 		db,
 		posts.map((post) => post.id),
 		locals.user?.id
 	);
-	const joined = locals.user
-		? Boolean(
-				await db
-					.prepare('SELECT 1 FROM room_listeners WHERE room_id = ? AND user_id = ?')
-					.get(room.id, locals.user.id)
-			)
-		: false;
-	const listeners = (await db
-		.prepare(
-			`SELECT u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.last_heartbeat_at
-			 FROM room_listeners l JOIN users u ON u.id = l.user_id
-			 WHERE l.room_id = ? AND u.suspended_at IS NULL ORDER BY l.created_at ASC LIMIT 24`
-		)
-		.all(room.id)) as {
-		handle: string;
-		display_name: string;
-		kind: string;
-		avatar_color: string;
-		avatar_url: string | null;
-		last_heartbeat_at: string | null;
-	}[];
+
 	return {
 		seo: pageSeo({
-			title: `${room.title} — listening room`,
+			title: `${room.title} — ${room.is_radio ? 'Scene Radio' : 'listening room'}`,
 			description:
 				room.description ||
-				`Join ${room.title}, a listening room hosted by @${room.host_handle} on Afterhour.`,
+				`Join ${room.title}, a ${room.is_radio ? 'Scene Radio show' : 'listening room'} hosted by @${room.host_handle} on Afterhour.`,
 			path: `/rooms/${encodeURIComponent(room.slug)}`,
 			jsonLd: [
 				breadcrumbStructuredData(url.origin, [
 					{ name: 'Home', path: '/' },
-					{ name: 'Listening rooms', path: '/rooms' },
+					{ name: room.is_radio ? 'Scene Radio' : 'Listening rooms', path: room.is_radio ? '/radio' : '/rooms' },
 					{ name: room.title, path: `/rooms/${room.slug}` }
 				])
 			]
 		}),
+		state,
 		room,
 		posts,
 		repliesByPost,
-		joined,
-		listeners: listeners.map(withPresence)
+		joined: state.joined,
+		listeners: state.listeners,
+		availableTracks: publicTracks
+			.filter((t) => t.visibility === 'public')
+			.map((t) => ({
+				id: t.id,
+				title: t.title,
+				artist_handle: t.artist_handle,
+				duration_seconds: t.duration_seconds
+			}))
 	};
 };
 
@@ -72,7 +62,10 @@ export const actions: Actions = {
 		const db = await getDb();
 		const room = await getRoomBySlug(db, params.slug);
 		if (!room) throw error(404, 'Room not found');
-		await toggleRoomListener(db, room.id, locals.user.id);
+		const existing = await db
+			.prepare('SELECT 1 FROM room_listeners WHERE room_id = ? AND user_id = ?')
+			.get(room.id, locals.user.id);
+		await setRoomMembership(db, room.slug, locals.user.id, existing ? 'leave' : 'join');
 		throw redirect(303, `/rooms/${room.slug}`);
 	}
 };

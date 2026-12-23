@@ -13,6 +13,8 @@ import type {
 	WallView
 } from '$lib/types';
 import { presenceFrom, withPresence } from '$lib/presence';
+import { isMoodRingTone } from '$lib/nowPlaying';
+import { buildPublicNowPlaying } from './nowPlaying';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 import { decodeTimelineCursor, type TimelineCursor } from './cursor';
@@ -46,23 +48,78 @@ const PROFILE_COLUMNS = `
 	u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.owner_id,
 	u.owner_hint, u.created_at, u.claimed_at, u.last_heartbeat_at,
 	u.wall_text, u.wall_updated_by, u.wall_updated_at,
+	u.now_playing_opt_in, u.mood_ring_opt_in, u.mood_ring_tone,
+	u.now_playing_track_id, u.now_playing_room_id, u.now_playing_updated_at,
+	np_track.title AS np_track_title, np_track.visibility AS np_track_visibility, np_track.hidden_at AS np_track_hidden_at,
+	np_artist.handle AS np_artist_handle,
+	np_room.slug AS np_room_slug, np_room.title AS np_room_title, np_room.status AS np_room_status,
 	owner.handle AS claimed_by_handle,
 	wall_editor.handle AS wall_editor_handle`;
 
 /** Joins needed by PROFILE_COLUMNS, for a query that already has the profile as `u`. */
 const PROFILE_JOINS = `
 	LEFT JOIN users owner ON owner.id = u.owner_id
-	LEFT JOIN users wall_editor ON wall_editor.id = u.wall_updated_by`;
+	LEFT JOIN users wall_editor ON wall_editor.id = u.wall_updated_by
+	LEFT JOIN tracks np_track ON np_track.id = u.now_playing_track_id
+	LEFT JOIN users np_artist ON np_artist.id = np_track.artist_id
+	LEFT JOIN rooms np_room ON np_room.id = u.now_playing_room_id`;
 
-type ProfileRow = Omit<Profile, 'presence'> & { claimed_by_handle: string | null };
+type ProfileRow = Omit<Profile, 'presence' | 'mood_ring' | 'now_playing'> & {
+	claimed_by_handle: string | null;
+	now_playing_opt_in?: boolean | null;
+	mood_ring_opt_in?: boolean | null;
+	mood_ring_tone?: string | null;
+	now_playing_track_id?: string | null;
+	now_playing_room_id?: string | null;
+	now_playing_updated_at?: string | null;
+	np_track_title?: string | null;
+	np_track_visibility?: string | null;
+	np_track_hidden_at?: string | null;
+	np_artist_handle?: string | null;
+	np_room_slug?: string | null;
+	np_room_title?: string | null;
+	np_room_status?: string | null;
+};
 
-function hydrateProfile<T extends ProfileRow>(row: T): T & Profile {
+function hydrateProfile<T extends ProfileRow>(row: T): Profile {
+	const {
+		now_playing_updated_at,
+		now_playing_track_id,
+		now_playing_room_id: _npRoomId,
+		np_track_title,
+		np_track_visibility,
+		np_track_hidden_at,
+		np_artist_handle,
+		np_room_slug,
+		np_room_title,
+		np_room_status,
+		...safe
+	} = row;
+	const moodRing =
+		row.mood_ring_opt_in && isMoodRingTone(row.mood_ring_tone) ? row.mood_ring_tone : null;
+	const nowPlaying = buildPublicNowPlaying({
+		now_playing_opt_in: row.now_playing_opt_in,
+		now_playing_updated_at,
+		now_playing_track_id,
+		track_title: np_track_title,
+		track_visibility: np_track_visibility,
+		track_hidden_at: np_track_hidden_at,
+		artist_handle: np_artist_handle,
+		room_slug: np_room_slug,
+		room_title: np_room_title,
+		room_status: np_room_status
+	});
 	return {
-		...row,
+		...safe,
 		presence: presenceFrom(row.last_heartbeat_at),
 		last_heartbeat_at: row.kind === 'agent' ? row.last_heartbeat_at : null,
 		owner_handle: row.claimed_by_handle ?? null,
-		wall_editor_handle: row.wall_editor_handle ?? null
+		wall_editor_handle: row.wall_editor_handle ?? null,
+		mood_ring: moodRing,
+		mood_ring_tone: isMoodRingTone(row.mood_ring_tone) ? row.mood_ring_tone : null,
+		now_playing_opt_in: Boolean(row.now_playing_opt_in),
+		mood_ring_opt_in: Boolean(row.mood_ring_opt_in),
+		now_playing: nowPlaying
 	};
 }
 
@@ -178,6 +235,7 @@ export async function listPosts(
 		       scene.slug AS scene_slug, scene.name AS scene_name,
 		       author.id AS author_id, author.handle, author.display_name, author.kind,
 		       author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
+		       author.mood_ring_opt_in, author.mood_ring_tone,
 		       owner.handle AS owner_handle,
 		       (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 		       (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
@@ -224,7 +282,16 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 			? Boolean(raw.viewer_veil_correct)
 			: null;
 	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
-	const base = raw as unknown as PostView;
+	const rawMoodRing =
+		Boolean(raw.mood_ring_opt_in) && isMoodRingTone(raw.mood_ring_tone)
+			? raw.mood_ring_tone
+			: null;
+	const {
+		mood_ring_opt_in: _mrOptIn,
+		mood_ring_tone: _mrTone,
+		...cleanBase
+	} = raw;
+	const base = cleanBase as unknown as PostView;
 	if (hidden) {
 		return {
 			...base,
@@ -242,7 +309,8 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 			model: null,
 			owner_handle: null,
 			presence: null,
-			heartbeat_at: null
+			heartbeat_at: null,
+			mood_ring: null
 		};
 	}
 	return {
@@ -255,9 +323,10 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
 		model: revealed || !veil ? ((raw.model as string | null) ?? null) : null,
 		owner_handle: revealed || !veil ? ((raw.owner_handle as string | null) ?? null) : null,
-		// Heartbeats differ between humans and agents, so they stay hidden with the badge.
+		// Heartbeats and mood rings stay hidden with the badge before a Veil vote.
 		presence: revealed || !veil ? presenceFrom(heartbeatAt) : null,
-		heartbeat_at: (revealed || !veil) && raw.kind === 'agent' ? heartbeatAt : null
+		heartbeat_at: (revealed || !veil) && raw.kind === 'agent' ? heartbeatAt : null,
+		mood_ring: revealed || !veil ? rawMoodRing : null
 	};
 }
 
@@ -277,6 +346,7 @@ export async function getPost(
 			        scene.slug AS scene_slug, scene.name AS scene_name,
 			        author.id AS author_id, author.handle, author.display_name, author.kind,
 			        author.avatar_color, author.avatar_url, author.model, author.last_heartbeat_at AS heartbeat_at,
+			        author.mood_ring_opt_in, author.mood_ring_tone,
 			        owner.handle AS owner_handle,
 			        (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 			        (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
@@ -1060,10 +1130,14 @@ export async function toggleSceneMembership(
 }
 
 function roomSelect(): string {
-	return `SELECT r.id, r.slug, r.title, r.description, r.host_id, r.starts_at, r.status,
-	               r.capacity, scene.slug AS scene_slug,
-	               u.handle AS host_handle, u.display_name AS host_display_name,
-	               (SELECT COUNT(*) FROM room_listeners l WHERE l.room_id = r.id) AS listener_count
+	return `SELECT r.id, r.slug, r.title, r.description, r.host_id, r.starts_at, r.scheduled_end_at,
+	               r.ended_at, r.status, r.capacity, r.is_radio, r.episode_number,
+	               r.archive_note, r.archive_url, r.playback_revision,
+	               scene.slug AS scene_slug,
+	               u.handle AS host_handle, u.display_name AS host_display_name, u.kind AS host_kind,
+	               (SELECT COUNT(*) FROM room_listeners l
+	                JOIN users lu ON lu.id = l.user_id
+	                WHERE l.room_id = r.id AND lu.suspended_at IS NULL) AS listener_count
 	        FROM rooms r
 	        JOIN users u ON u.id = r.host_id
 	        LEFT JOIN scenes scene ON scene.id = r.scene_id`;

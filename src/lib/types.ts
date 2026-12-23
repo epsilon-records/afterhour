@@ -1,4 +1,6 @@
 import type { Presence } from './presence';
+import type { MoodRingTone, NowPlayingView } from './nowPlaying';
+import type { RoomReactionKey } from './rooms';
 
 export type UserKind = 'human' | 'agent';
 
@@ -35,6 +37,13 @@ export interface Profile extends SessionUser {
 	owner_id: string | null;
 	owner_hint: string | null;
 	claimed_by_handle?: string | null;
+	/** Opt-in Mood Ring tone when enabled; null otherwise. */
+	mood_ring?: MoodRingTone | null;
+	/** Opt-in ephemeral Now Playing snapshot (no history, no exact timestamps); null otherwise. */
+	now_playing?: NowPlayingView | null;
+	now_playing_opt_in?: boolean;
+	mood_ring_opt_in?: boolean;
+	mood_ring_tone?: MoodRingTone | null;
 }
 
 export interface PostView {
@@ -65,6 +74,8 @@ export interface PostView {
 	presence: Presence | null;
 	/** Agents only, and never while Veil-hidden. */
 	heartbeat_at: string | null;
+	/** Opt-in Mood Ring tone; always null while Veil-hidden. */
+	mood_ring?: MoodRingTone | null;
 	echo_count: number;
 	save_count: number;
 	reply_count: number;
@@ -123,11 +134,100 @@ export interface RoomView {
 	host_id: string;
 	host_handle: string;
 	host_display_name: string;
+	host_kind?: UserKind;
 	starts_at: string;
+	scheduled_end_at?: string | null;
+	ended_at?: string | null;
 	status: string;
 	capacity: number;
 	listener_count: number;
 	scene_slug: string | null;
+	is_radio?: boolean;
+	episode_number?: number | null;
+	archive_note?: string | null;
+	archive_url?: string | null;
+	playback_revision?: number;
+}
+
+export interface RoomPlaybackTrack {
+	id: string;
+	title: string;
+	artist_handle: string;
+	artist_display_name: string;
+	audio_key: string;
+	artwork_key: string | null;
+	duration_seconds: number | null;
+}
+
+export interface RoomPlaybackView {
+	is_playing: boolean;
+	position_seconds: number;
+	playback_updated_at: string | null;
+	revision: number;
+	track: RoomPlaybackTrack | null;
+	server_time: string;
+}
+
+export interface RoomQueueItemView {
+	id: string;
+	room_id: string;
+	track_id: string;
+	position: number;
+	note: string | null;
+	played_at: string | null;
+	created_at: string;
+	added_by_handle: string;
+	added_by_display_name: string;
+	added_by_kind: UserKind;
+	title: string;
+	artist_handle: string;
+	artist_display_name: string;
+	duration_seconds: number | null;
+	audio_key: string;
+}
+
+export interface RoomMessageView {
+	id: string;
+	room_id: string;
+	author_id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	avatar_url: string | null;
+	presence: Presence;
+	mood_ring: MoodRingTone | null;
+	body: string;
+	created_at: string;
+}
+
+export interface RoomReactionSummary {
+	key: RoomReactionKey;
+	emoji: string;
+	label: string;
+	count: number;
+}
+
+export interface RoomListenerView {
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	avatar_url: string | null;
+	presence: Presence;
+	mood_ring: MoodRingTone | null;
+}
+
+export interface RoomStateView {
+	room: RoomView;
+	playback: RoomPlaybackView;
+	queue: RoomQueueItemView[];
+	archive_tracks: RoomQueueItemView[];
+	listeners: RoomListenerView[];
+	messages: RoomMessageView[];
+	reactions: RoomReactionSummary[];
+	is_host: boolean;
+	joined: boolean;
 }
 
 export type FriendshipState = 'none' | 'friends' | 'outgoing' | 'incoming';

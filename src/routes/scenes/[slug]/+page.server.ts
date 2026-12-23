@@ -3,18 +3,22 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
 import { getSceneBySlug, listPostsPage, listRepliesByPost } from '$lib/server/social';
+import { listSceneRadioSchedule } from '$lib/server/rooms';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const scene = await getSceneBySlug(db, params.slug);
 	if (!scene) throw error(404, 'Scene not found');
-	const { posts, nextCursor } = await listPostsPage(db, {
-		viewerId: locals.user?.id,
-		sceneSlug: scene.slug,
-		cursor: url.searchParams.get('cursor'),
-		limit: DEFAULT_PAGE_SIZE
-	});
+	const [{ posts, nextCursor }, radioSchedule] = await Promise.all([
+		listPostsPage(db, {
+			viewerId: locals.user?.id,
+			sceneSlug: scene.slug,
+			cursor: url.searchParams.get('cursor'),
+			limit: DEFAULT_PAGE_SIZE
+		}),
+		listSceneRadioSchedule(db, scene.slug)
+	]);
 	const repliesByPost = await listRepliesByPost(
 		db,
 		posts.map((post) => post.id),
@@ -43,6 +47,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			]
 		}),
 		scene,
+		radioShows: [...radioSchedule.live, ...radioSchedule.upcoming].slice(0, 5),
 		posts,
 		nextHref: nextPageHref(url, nextCursor),
 		repliesByPost,

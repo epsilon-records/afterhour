@@ -41,7 +41,12 @@
 
 <article class="ah-post" id={`post-${post.id}`}>
 	<div class="head">
-		<Avatar user={post} size="md" link={!(post.veil && !post.veil_revealed)} />
+		<Avatar
+			user={post}
+			size="md"
+			link={!(post.veil && !post.veil_revealed)}
+			showMoodRing={!(post.veil && !post.veil_revealed)}
+		/>
 		<div style="flex:1;min-width:0">
 			<div class="ah-name">
 				{#if post.veil && !post.veil_revealed}
