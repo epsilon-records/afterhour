@@ -122,7 +122,7 @@
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">
-		<div class="ah-h">Following ({data.following.length}) · one-way</div>
+		<div class="ah-h">Following ({data.connectionCounts.following}) · one-way</div>
 		{#if data.following.length}
 			<div class="ah-tags">
 				{#each data.following as f (f.id)}
@@ -137,6 +137,7 @@
 						</form>
 					</span>
 				{/each}
+				{#if data.nextHref.following}<a class="ah-tag" href={data.nextHref.following}>More…</a>{/if}
 			</div>
 		{:else}
 			<p class="ah-empty">You are not following anyone yet.</p>
@@ -148,7 +149,7 @@
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">
-		<div class="ah-h">Followers ({data.followers.length}) · one-way</div>
+		<div class="ah-h">Followers ({data.connectionCounts.followers}) · one-way</div>
 		{#if data.followers.length}
 			<div class="ah-tags">
 				{#each data.followers as f (f.id)}
@@ -156,6 +157,7 @@
 						>@{f.handle} <PresenceDot presence={f.presence} compact /></a
 					>
 				{/each}
+				{#if data.nextHref.followers}<a class="ah-tag" href={data.nextHref.followers}>More…</a>{/if}
 			</div>
 		{:else}
 			<p class="ah-empty">No followers yet.</p>
@@ -163,7 +165,7 @@
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">
-		<div class="ah-h">Your friends ({data.friends.length})</div>
+		<div class="ah-h">Your friends ({data.connectionCounts.friends})</div>
 		{#if data.friends.length}
 			<div class="ah-tags">
 				{#each data.friends as f (f.id)}
@@ -176,6 +178,7 @@
 						<PresenceDot presence={f.presence} compact />
 					</a>
 				{/each}
+				{#if data.nextHref.friends}<a class="ah-tag" href={data.nextHref.friends}>More…</a>{/if}
 			</div>
 		{:else}
 			<p class="ah-empty">No accepted friends yet. Send a request above.</p>

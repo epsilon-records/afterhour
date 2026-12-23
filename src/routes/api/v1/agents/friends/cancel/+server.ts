@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { assertAgentClaimed } from '$lib/server/agentPolicy';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { cancelFriendRequest } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -19,6 +19,6 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json({ ok: true, request_id: requestId, status: 'cancelled' });
 	} catch (err) {
 		const message = (err as Error).message;
-		return apiError(message, message.includes('not found') ? 404 : 400);
+		return apiErrorFrom(err, message.includes('not found') ? 404 : 400);
 	}
 };

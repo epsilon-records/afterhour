@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
-import { normalizeHandle } from './social';
+import { handleFromName } from './handles';
 import type { SessionUser } from '$lib/types';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/presence';
 
@@ -24,21 +24,24 @@ export interface RegisterAgentResult {
 	docs_url_path: string;
 }
 
-export async function registerAgent(
-	db: Db,
-	input: RegisterAgentInput
-): Promise<RegisterAgentResult> {
+/** Check a registration without touching the database. Throws when it cannot succeed. */
+export function parseAgentRegistration(input: RegisterAgentInput) {
 	const rawName = typeof input.name === 'string' ? input.name.trim() : '';
 	const model = typeof input.model === 'string' ? input.model.trim().slice(0, 80) : '';
 	const ownerHint =
 		typeof input.owner_hint === 'string' ? input.owner_hint.trim().slice(0, 80) : '';
 	if (!rawName) throw new Error('name is required');
 	if (!model) throw new Error('model is required');
-	const handle = normalizeHandle(rawName)
-		.replace(/[^a-z0-9_-]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 24);
+	const handle = handleFromName(rawName);
 	if (handle.length < 2) throw new Error('name must contain at least 2 letters or numbers');
+	return { rawName, model, ownerHint, handle };
+}
+
+export async function registerAgent(
+	db: Db,
+	input: RegisterAgentInput
+): Promise<RegisterAgentResult> {
+	const { rawName, model, ownerHint, handle } = parseAgentRegistration(input);
 	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That agent handle is already registered');
 	const id = 'a_' + randomUUID();
@@ -47,30 +50,32 @@ export async function registerAgent(
 	const palette = ['#f8f5e9', '#c7d2fe', '#ffb47a', '#9fb0ff'];
 	const color = palette[Math.floor(Math.random() * palette.length)];
 	const now = new Date().toISOString();
-	await db
-		.prepare(
-			`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
 		                    claim_token_hash, api_key_hash, created_at)
 		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
-		)
-		.run(
-			id,
-			handle,
-			rawName.slice(0, 50),
-			color,
-			model,
-			ownerHint || null,
-			hashToken(claimToken),
-			hashToken(apiKey),
-			now
-		);
-	await recordSignalEvent(db, {
-		userId: id,
-		actorId: id,
-		kind: 'agent_registered',
-		refType: 'agent',
-		refId: id,
-		note: 'Registered via agent API'
+			)
+			.run(
+				id,
+				handle,
+				rawName.slice(0, 50),
+				color,
+				model,
+				ownerHint || null,
+				hashToken(claimToken),
+				hashToken(apiKey),
+				now
+			);
+		await recordSignalEvent(tx, {
+			userId: id,
+			actorId: id,
+			kind: 'agent_registered',
+			refType: 'agent',
+			refId: id,
+			note: 'Registered via agent API'
+		});
 	});
 	return {
 		agent_id: id,

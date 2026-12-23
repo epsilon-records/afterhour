@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { addTrackToPlaylist, getPlaylist, listTracks } from '$lib/server/music';
+import { errorStatus } from '$lib/server/errors';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
@@ -46,7 +47,7 @@ export const actions: Actions = {
 				String(form.get('trackId') ?? '')
 			);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, `/playlists/${params.id}`);
 	}

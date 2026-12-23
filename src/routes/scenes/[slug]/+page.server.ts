@@ -1,17 +1,25 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { getSceneBySlug, listPosts, listReplies } from '$lib/server/social';
+import { DEFAULT_PAGE_SIZE, nextPageHref } from '$lib/server/paging';
+import { getSceneBySlug, listPostsPage, listRepliesByPost } from '$lib/server/social';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const scene = await getSceneBySlug(db, params.slug);
 	if (!scene) throw error(404, 'Scene not found');
-	const posts = await listPosts(db, { viewerId: locals.user?.id, sceneSlug: scene.slug });
-	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts)
-		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
+	const { posts, nextCursor } = await listPostsPage(db, {
+		viewerId: locals.user?.id,
+		sceneSlug: scene.slug,
+		cursor: url.searchParams.get('cursor'),
+		limit: DEFAULT_PAGE_SIZE
+	});
+	const repliesByPost = await listRepliesByPost(
+		db,
+		posts.map((post) => post.id),
+		locals.user?.id
+	);
 	const joined = locals.user
 		? Boolean(
 				await db
@@ -36,6 +44,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		}),
 		scene,
 		posts,
+		nextHref: nextPageHref(url, nextCursor),
 		repliesByPost,
 		joined
 	};

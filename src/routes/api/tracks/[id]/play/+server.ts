@@ -36,6 +36,6 @@ export const POST: RequestHandler = async (event) => {
 		const counted = await recordPlay(await getDb(), params.id, locals.user.id);
 		return json({ ok: true, counted });
 	} catch (err) {
-		return json({ ok: false, error: (err as Error).message }, { status: 404 });
+		return apiErrorFrom(err, 404);
 	}
 };

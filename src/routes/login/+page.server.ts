@@ -10,6 +10,7 @@ import {
 	SESSION_COOKIE,
 	sessionCookieOptions
 } from '$lib/server/auth';
+import { normalizeHandle } from '$lib/server/handles';
 import { listHumans } from '$lib/server/social';
 import { pageSeo } from '$lib/seo';
 
@@ -41,7 +42,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		oidcEnabled,
 		oidcHost: oidcEnabled ? new URL(oidcIssuer()).host : null,
 		error: errorCode ? (ERROR_MESSAGES[errorCode] ?? 'Sign-in failed. Please try again.') : null,
-		next: safeNext(url.searchParams.get('next'))
+		next: safeNext(url.searchParams.get('next'), url.origin)
 	};
 };
 
@@ -55,11 +56,8 @@ export const actions: Actions = {
 		}
 		const db = await getDb();
 		const form = await request.formData();
-		const handle = String(form.get('handle') ?? '')
-			.trim()
-			.toLowerCase()
-			.replace(/^@/, '');
-		const next = safeNext(String(form.get('next') ?? '/'));
+		const handle = normalizeHandle(String(form.get('handle') ?? ''));
+		const next = safeNext(String(form.get('next') ?? '/'), new URL(request.url).origin);
 		const human = (await db
 			.prepare("SELECT id FROM users WHERE handle = ? AND kind = 'human'")
 			.get(handle)) as { id: string } | undefined;

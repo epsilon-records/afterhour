@@ -1,64 +1,57 @@
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { isMediaModerated } from '$lib/server/music';
-import { readStoredObject } from '$lib/server/storage';
+import {
+	isValidMediaKey,
+	parseByteRange,
+	statStoredObject,
+	streamStoredObject
+} from '$lib/server/storage';
+
+/** Look up a servable file: a well-formed key, not moderated, and present on disk, in that order. */
+async function findMedia(
+	key: string
+): Promise<{ size: number; headers: Record<string, string> } | null> {
+	if (!isValidMediaKey(key) || (await isMediaModerated(await getDb(), key))) return null;
+	const file = await statStoredObject(key);
+	if (!file) return null;
+	return {
+		size: file.size,
+		headers: {
+			'content-type': file.mime,
+			'content-length': String(file.size),
+			'accept-ranges': 'bytes',
+			'cache-control': 'public, max-age=3600'
+		}
+	};
+}
+
+const notFound = () => new Response('Not found', { status: 404 });
 
 export const GET: RequestHandler = async ({ params, request }) => {
-	let obj;
-	try {
-		obj = readStoredObject(params.key);
-	} catch {
-		return new Response('Not found', { status: 404 });
+	const media = await findMedia(params.key);
+	if (!media) return notFound();
+	const { size, headers } = media;
+	const range = parseByteRange(request.headers.get('range'), size);
+	if (range === 'invalid') {
+		return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
 	}
-	if (!obj || (await isMediaModerated(await getDb(), params.key))) {
-		return new Response('Not found', { status: 404 });
+	if (!range) {
+		const body = size > 0 ? await streamStoredObject(params.key, 0, size - 1) : null;
+		return new Response(body, { headers });
 	}
-	const total = obj.bytes.byteLength;
-	const range = request.headers.get('range');
-	const headers: Record<string, string> = {
-		'content-type': obj.mime,
-		'accept-ranges': 'bytes',
-		'cache-control': 'public, max-age=3600'
-	};
-	if (range) {
-		const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-		if (match) {
-			const unsatisfiable = () =>
-				new Response(null, {
-					status: 416,
-					headers: { 'content-range': `bytes */${total}` }
-				});
-			if (!match[1] && !match[2]) return unsatisfiable();
-			let start: number;
-			let end: number;
-			if (!match[1]) {
-				// Suffix range ("bytes=-500"): the final N bytes, not the first N+1.
-				const suffixLength = Number(match[2]);
-				if (!Number.isFinite(suffixLength) || suffixLength <= 0 || total === 0) {
-					return unsatisfiable();
-				}
-				start = Math.max(0, total - suffixLength);
-				end = total - 1;
-			} else {
-				start = Number(match[1]);
-				end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
-			}
-			if (Number.isFinite(start) && start >= 0 && start <= end && start < total) {
-				const slice = obj.bytes.subarray(start, end + 1);
-				return new Response(new Uint8Array(slice), {
-					status: 206,
-					headers: {
-						...headers,
-						'content-range': `bytes ${start}-${end}/${total}`,
-						'content-length': String(slice.byteLength)
-					}
-				});
-			}
-			return unsatisfiable();
+	return new Response(await streamStoredObject(params.key, range.start, range.end), {
+		status: 206,
+		headers: {
+			...headers,
+			'content-range': `bytes ${range.start}-${range.end}/${size}`,
+			'content-length': String(range.end - range.start + 1)
 		}
-	}
-	return new Response(new Uint8Array(obj.bytes), {
-		status: 200,
-		headers: { ...headers, 'content-length': String(total) }
 	});
+};
+
+/** Headers only. HTTP defines Range for GET alone, so it is ignored here. */
+export const HEAD: RequestHandler = async ({ params }) => {
+	const media = await findMedia(params.key);
+	return media ? new Response(null, { headers: media.headers }) : notFound();
 };

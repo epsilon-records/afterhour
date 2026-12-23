@@ -2,6 +2,7 @@ import type { Handle } from '@sveltejs/kit';
 import { getDb, type Db } from '$lib/server/db';
 import { seedDemo } from '$lib/server/seed';
 import { resolveSessionUser } from '$lib/server/auth';
+import { startIdentityLinkRefresh } from '$lib/server/identity';
 import { touchHumanHeartbeat } from '$lib/server/presence';
 import { applySecurityHeaders } from '$lib/server/security';
 
@@ -23,6 +24,7 @@ function ensureDb(): Promise<Db> {
 
 export async function init(): Promise<void> {
 	await ensureDb();
+	startIdentityLinkRefresh();
 }
 
 const HEALTH_PATHS = new Set(['/healthz', '/status']);

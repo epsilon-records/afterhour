@@ -1,11 +1,14 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { createPlaylist, listPlaylists, listTracks } from '$lib/server/music';
+import { errorStatus } from '$lib/server/errors';
+import { createPlaylist, listPlaylistsPage, listTracks } from '$lib/server/music';
+import { nextPageHref, pageCursor } from '$lib/server/paging';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = await getDb();
+	const { items: playlists, next } = await listPlaylistsPage(db, pageCursor(url));
 	return {
 		seo: pageSeo({
 			title: 'Playlists',
@@ -19,7 +22,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				])
 			]
 		}),
-		playlists: await listPlaylists(db),
+		playlists,
+		nextHref: nextPageHref(url, next),
 		myTracks: await listTracks(db, { viewerId: locals.user?.id, limit: 50 })
 	};
 };
@@ -36,7 +40,9 @@ export const actions: Actions = {
 				trackIds: form.getAll('trackIds').map(String)
 			});
 		} catch (err) {
-			return fail(400, { error: (err as Error).message || 'Could not create playlist' });
+			return fail(errorStatus(err), {
+				error: (err as Error).message || 'Could not create playlist'
+			});
 		}
 		throw redirect(303, `/playlists/${id}`);
 	}

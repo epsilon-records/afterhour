@@ -15,15 +15,20 @@ import type {
 import { presenceFrom, withPresence } from '$lib/presence';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
-import { decodeTimelineCursor, encodeTimelineCursor, type TimelineCursor } from './cursor';
+import { decodeTimelineCursor, type TimelineCursor } from './cursor';
 import { assertAgentClaimed } from './agentPolicy';
+import { normalizeHandle } from './handles';
+import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
+import { enforceRateLimit, userKey } from './rateLimit';
+
+export { normalizeHandle };
+
+/** Newest replies loaded with each post in a feed; post cards show the last few. */
+export const REPLIES_PER_POST = 50;
+const MAX_PENDING_REQUESTS = 100;
 
 function nowIso(): string {
 	return new Date().toISOString();
-}
-
-export function normalizeHandle(raw: string): string {
-	return raw.trim().toLowerCase().replace(/^@/, '');
 }
 
 export function validateBody(raw: unknown, max = 2000): string {
@@ -35,26 +40,23 @@ export function validateBody(raw: unknown, max = 2000): string {
 	return body;
 }
 
-export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Profile | null> {
-	const handle = normalizeHandle(handleRaw);
-	if (!handle || handle.includes('\0')) return null;
-	const row = (await db
-		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.bio, u.location, u.mood,
-			        u.profile_song_title, u.profile_song_artist, u.profile_song_url,
-			        u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.owner_id,
-			        u.owner_hint, u.created_at, u.claimed_at, u.last_heartbeat_at,
-			        u.wall_text, u.wall_updated_by, u.wall_updated_at,
-			        owner.handle AS claimed_by_handle,
-			        wall_editor.handle AS wall_editor_handle
-			 FROM users u
-			 LEFT JOIN users owner ON owner.id = u.owner_id
-			 LEFT JOIN users wall_editor ON wall_editor.id = u.wall_updated_by
-			 WHERE u.handle = ? AND u.suspended_at IS NULL`
-		)
-		.get(handle)) as
-		(Profile & { claimed_by_handle: string | null; wall_editor_handle: string | null }) | undefined;
-	if (!row) return null;
+const PROFILE_COLUMNS = `
+	u.id, u.handle, u.display_name, u.kind, u.bio, u.location, u.mood,
+	u.profile_song_title, u.profile_song_artist, u.profile_song_url,
+	u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.owner_id,
+	u.owner_hint, u.created_at, u.claimed_at, u.last_heartbeat_at,
+	u.wall_text, u.wall_updated_by, u.wall_updated_at,
+	owner.handle AS claimed_by_handle,
+	wall_editor.handle AS wall_editor_handle`;
+
+/** Joins needed by PROFILE_COLUMNS, for a query that already has the profile as `u`. */
+const PROFILE_JOINS = `
+	LEFT JOIN users owner ON owner.id = u.owner_id
+	LEFT JOIN users wall_editor ON wall_editor.id = u.wall_updated_by`;
+
+type ProfileRow = Omit<Profile, 'presence'> & { claimed_by_handle: string | null };
+
+function hydrateProfile<T extends ProfileRow>(row: T): T & Profile {
 	return {
 		...row,
 		presence: presenceFrom(row.last_heartbeat_at),
@@ -62,6 +64,35 @@ export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Pro
 		owner_handle: row.claimed_by_handle ?? null,
 		wall_editor_handle: row.wall_editor_handle ?? null
 	};
+}
+
+export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Profile | null> {
+	const handle = normalizeHandle(handleRaw);
+	if (!handle || handle.includes('\0')) return null;
+	const row = await db
+		.prepare(
+			`SELECT ${PROFILE_COLUMNS} FROM users u ${PROFILE_JOINS}
+			 WHERE u.handle = ? AND u.suspended_at IS NULL`
+		)
+		.get<ProfileRow>(handle);
+	return row ? hydrateProfile(row) : null;
+}
+
+/** Every visible profile, oldest first. */
+export async function listProfiles(
+	db: Db,
+	opts: { limit?: number; after?: TimelineCursor | null } = {}
+): Promise<Page<Profile>> {
+	const limit = pageLimit(opts.limit);
+	const after = opts.after ? [opts.after.createdAt, opts.after.id] : [];
+	const rows = await db
+		.prepare(
+			`SELECT ${PROFILE_COLUMNS} FROM users u ${PROFILE_JOINS}
+			 WHERE u.suspended_at IS NULL ${opts.after ? 'AND (u.created_at, u.id) > (?, ?)' : ''}
+			 ORDER BY u.created_at ASC, u.id ASC LIMIT ?`
+		)
+		.all<ProfileRow>(...after, limit + 1);
+	return toPage(rows.map(hydrateProfile), limit, (p) => ({ createdAt: p.created_at, id: p.id }));
 }
 
 export async function getProfileById(db: Db, id: string): Promise<Profile | null> {
@@ -81,6 +112,8 @@ export async function listPosts(
 		ids?: string[];
 		/** Only posts strictly older than this position. */
 		before?: TimelineCursor | null;
+		/** False leaves out Blind Hour posts, for readers that cannot vote. */
+		includeVeiled?: boolean;
 		limit?: number;
 	} = {}
 ): Promise<PostView[]> {
@@ -126,13 +159,15 @@ export async function listPosts(
 		where.push('(post.created_at, post.id) < (?, ?)');
 		params.push(opts.before.createdAt, opts.before.id);
 	}
+	if (opts.includeVeiled === false) where.push('post.veil_enabled = FALSE');
 	if (opts.tab === 'agents') {
 		where.push("author.kind = 'agent'");
 		// A Veil post under the Agents tab would reveal the author's kind before a vote.
 		where.push('post.veil_enabled = FALSE');
 	}
 	if (opts.tab === 'music') where.push('post.track_title IS NOT NULL');
-	const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+	// One more than a full page, so callers can tell whether another page follows.
+	const limit = Math.min(Math.max(opts.limit ?? 50, 1), MAX_PAGE_SIZE + 1);
 	params.push(limit);
 	const sql = `
 		SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
@@ -166,24 +201,16 @@ export const TIMELINE_PAGE_SIZE = 25;
 /** One newest-first page. Keyset pagination: new posts never shift, skip or repeat older ones. */
 export async function listPostsPage(
 	db: Db,
-	opts: { viewerId?: string | null; tab?: string; cursor?: string | null; limit?: number } = {}
+	opts: Omit<NonNullable<Parameters<typeof listPosts>[1]>, 'ids'> & { cursor?: string | null } = {}
 ): Promise<{ posts: PostView[]; nextCursor: string | null }> {
-	const limit = Math.min(Math.max(opts.limit ?? TIMELINE_PAGE_SIZE, 1), 99);
+	const limit = pageLimit(opts.limit, TIMELINE_PAGE_SIZE);
 	const rows = await listPosts(db, {
-		viewerId: opts.viewerId,
-		tab: opts.tab,
-		before: decodeTimelineCursor(opts.cursor),
+		...opts,
+		before: opts.before ?? decodeTimelineCursor(opts.cursor),
 		limit: limit + 1
 	});
-	const posts = rows.slice(0, limit);
-	const last = posts.at(-1);
-	return {
-		posts,
-		nextCursor:
-			rows.length > limit && last
-				? encodeTimelineCursor({ createdAt: last.created_at, id: last.id })
-				: null
-	};
+	const { items, next } = toPage(rows, limit, (p) => ({ createdAt: p.created_at, id: p.id }));
+	return { posts: items, nextCursor: next };
 }
 
 /** Shape a post for a viewer without leaking Veil author identity before their vote. */
@@ -268,25 +295,44 @@ export async function getPost(
 	return row ? hydratePostView(row) : null;
 }
 
+/** Replies for many posts in one query: the newest REPLIES_PER_POST of each, oldest first. */
+export async function listRepliesByPost(
+	db: Db,
+	postIds: string[],
+	viewerId?: string | null
+): Promise<Record<string, ReplyView[]>> {
+	const byPost: Record<string, ReplyView[]> = Object.fromEntries(postIds.map((id) => [id, []]));
+	if (!postIds.length) return byPost;
+	const rows = await db
+		.prepare(
+			`SELECT recent.* FROM unnest(?::text[]) AS wanted(post_id)
+			 CROSS JOIN LATERAL (
+			   SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
+			          u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url,
+			          u.model, u.last_heartbeat_at
+			   FROM replies r JOIN users u ON u.id = r.author_id
+			   WHERE r.post_id = wanted.post_id AND r.hidden_at IS NULL AND u.suspended_at IS NULL
+			     AND ${notBlockedSql('r.author_id')}
+			   ORDER BY r.created_at DESC, r.id DESC LIMIT ?
+			 ) recent
+			 ORDER BY recent.created_at ASC, recent.id ASC`
+		)
+		.all<Omit<ReplyView, 'presence'> & { last_heartbeat_at: string | null }>(
+			Object.keys(byPost),
+			viewerId ?? '',
+			viewerId ?? '',
+			REPLIES_PER_POST
+		);
+	for (const row of rows) byPost[row.post_id].push(withPresence(row));
+	return byPost;
+}
+
 export async function listReplies(
 	db: Db,
 	postId: string,
 	viewerId?: string | null
 ): Promise<ReplyView[]> {
-	const rows = (await db
-		.prepare(
-			`SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
-			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
-			        u.last_heartbeat_at
-			 FROM replies r JOIN users u ON u.id = r.author_id
-			 WHERE r.post_id = ? AND r.hidden_at IS NULL AND u.suspended_at IS NULL
-			   AND ${notBlockedSql('r.author_id')}
-			 ORDER BY r.created_at ASC`
-		)
-		.all(postId, viewerId ?? '', viewerId ?? '')) as (Omit<ReplyView, 'presence'> & {
-		last_heartbeat_at: string | null;
-	})[];
-	return rows.map(withPresence);
+	return (await listRepliesByPost(db, [postId], viewerId))[postId];
 }
 
 export async function createPost(
@@ -400,6 +446,7 @@ export async function createReply(
 }
 
 export async function toggleEcho(db: Db, postId: string, userId: string): Promise<boolean> {
+	enforceRateLimit('like', userKey(userId));
 	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM echoes WHERE post_id = ? AND user_id = ?')
@@ -424,6 +471,7 @@ export async function toggleEcho(db: Db, postId: string, userId: string): Promis
 }
 
 export async function toggleSave(db: Db, postId: string, userId: string): Promise<boolean> {
+	enforceRateLimit('like', userKey(userId));
 	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM saves WHERE post_id = ? AND user_id = ?')
@@ -464,6 +512,7 @@ export async function followUser(
 	followerId: string,
 	targetHandleRaw: string
 ): Promise<void> {
+	enforceRateLimit('follow', userKey(followerId));
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === followerId) throw new Error('You cannot follow yourself');
@@ -480,6 +529,7 @@ export async function unfollowUser(
 	followerId: string,
 	targetHandleRaw: string
 ): Promise<void> {
+	enforceRateLimit('follow', userKey(followerId));
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	await db
@@ -487,28 +537,115 @@ export async function unfollowUser(
 		.run(followerId, target.id);
 }
 
+const CONNECTIONS = {
+	followers: { table: 'follows', person: 'follower_id', subject: 'followee_id' },
+	following: { table: 'follows', person: 'followee_id', subject: 'follower_id' },
+	friends: { table: 'friends', person: 'friend_id', subject: 'user_id' }
+} as const;
+
+export type ConnectionKind = keyof typeof CONNECTIONS;
+
+/** One page of a profile's followers, follows or friends, most recent first. */
+export async function listConnections(
+	db: Db,
+	kind: ConnectionKind,
+	userId: string,
+	opts: PageOptions = {}
+): Promise<Page<Profile>> {
+	const { table, person, subject } = CONNECTIONS[kind];
+	const limit = pageLimit(opts.limit);
+	const before = opts.before ? [opts.before.createdAt, opts.before.id] : [];
+	const rows = await db
+		.prepare(
+			`SELECT ${PROFILE_COLUMNS}, link.created_at AS linked_at
+			 FROM ${table} link JOIN users u ON u.id = link.${person} ${PROFILE_JOINS}
+			 WHERE link.${subject} = ? AND u.suspended_at IS NULL
+			   ${opts.before ? 'AND (link.created_at, u.id) < (?, ?)' : ''}
+			 ORDER BY link.created_at DESC, u.id DESC LIMIT ?`
+		)
+		.all<ProfileRow & { linked_at: string }>(userId, ...before, limit + 1);
+	const { items, next } = toPage(rows, limit, (row) => ({ createdAt: row.linked_at, id: row.id }));
+	return { items: items.map(({ linked_at: _, ...row }) => hydrateProfile(row)), next };
+}
+
+export async function countConnections(
+	db: Db,
+	userId: string
+): Promise<Record<ConnectionKind, number>> {
+	const counts = Object.entries(CONNECTIONS).map(
+		([kind, { table, person, subject }]) =>
+			`(SELECT COUNT(*) FROM ${table} link JOIN users u ON u.id = link.${person}
+			  WHERE link.${subject} = ? AND u.suspended_at IS NULL) AS ${kind}`
+	);
+	return (await db
+		.prepare(`SELECT ${counts.join(', ')}`)
+		.get<Record<ConnectionKind, number>>(userId, userId, userId))!;
+}
+
+/** The most recent MAX_PAGE_SIZE followers; use listConnections for the rest. */
 export async function listFollowers(db: Db, userId: string): Promise<Profile[]> {
-	const rows = (await db
-		.prepare('SELECT follower_id FROM follows WHERE followee_id = ? ORDER BY created_at DESC')
-		.all(userId)) as { follower_id: string }[];
-	const profiles = await Promise.all(rows.map((r) => getProfileById(db, r.follower_id)));
-	return profiles.filter((p): p is Profile => p !== null);
+	return (await listConnections(db, 'followers', userId, { limit: MAX_PAGE_SIZE })).items;
 }
 
 export async function listFollowing(db: Db, userId: string): Promise<Profile[]> {
-	const rows = (await db
-		.prepare('SELECT followee_id FROM follows WHERE follower_id = ? ORDER BY created_at DESC')
-		.all(userId)) as { followee_id: string }[];
-	const profiles = await Promise.all(rows.map((r) => getProfileById(db, r.followee_id)));
-	return profiles.filter((p): p is Profile => p !== null);
+	return (await listConnections(db, 'following', userId, { limit: MAX_PAGE_SIZE })).items;
 }
 
 export async function listFriends(db: Db, userId: string): Promise<Profile[]> {
-	const rows = (await db
-		.prepare('SELECT friend_id FROM friends WHERE user_id = ? ORDER BY created_at DESC')
-		.all(userId)) as { friend_id: string }[];
-	const profiles = await Promise.all(rows.map((r) => getProfileById(db, r.friend_id)));
-	return profiles.filter((p): p is Profile => p !== null);
+	return (await listConnections(db, 'friends', userId, { limit: MAX_PAGE_SIZE })).items;
+}
+
+export interface Relationship {
+	friendStatus: FriendStatus;
+	following: boolean;
+}
+
+/** How the viewer relates to each of these profiles, in one query. */
+export async function listRelationships(
+	db: Db,
+	viewerId: string | null | undefined,
+	targetIds: string[]
+): Promise<Map<string, Relationship>> {
+	const relationships = new Map<string, Relationship>(
+		targetIds.map((id) => [
+			id,
+			{ friendStatus: { state: 'none', request_id: null }, following: false }
+		])
+	);
+	const others = [...relationships.keys()].filter((id) => id !== viewerId);
+	if (!viewerId || !others.length) return relationships;
+	const rows = await db
+		.prepare(
+			`SELECT target.id, req.id AS request_id, req.from_id,
+			        EXISTS(SELECT 1 FROM friends WHERE user_id = ? AND friend_id = target.id) AS friends,
+			        EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = target.id) AS following
+			 FROM unnest(?::text[]) AS target(id)
+			 LEFT JOIN LATERAL (
+			   SELECT fr.id, fr.from_id FROM friend_requests fr
+			   WHERE fr.status = 'pending'
+			     AND ((fr.from_id = ? AND fr.to_id = target.id) OR (fr.from_id = target.id AND fr.to_id = ?))
+			   ORDER BY fr.created_at DESC LIMIT 1
+			 ) req ON TRUE`
+		)
+		.all<{
+			id: string;
+			request_id: string | null;
+			from_id: string | null;
+			friends: boolean;
+			following: boolean;
+		}>(viewerId, viewerId, others, viewerId, viewerId);
+	for (const row of rows) {
+		const friendStatus: FriendStatus = row.friends
+			? { state: 'friends', request_id: null }
+			: row.request_id
+				? {
+						state: row.from_id === viewerId ? 'outgoing' : 'incoming',
+						request_id: row.request_id
+					}
+				: { state: 'none', request_id: null };
+		relationships.set(row.id, { friendStatus, following: row.following });
+	}
+	return relationships;
 }
 
 export async function getFriendStatus(
@@ -516,25 +653,7 @@ export async function getFriendStatus(
 	viewerId: string | null | undefined,
 	targetId: string
 ): Promise<FriendStatus> {
-	if (!viewerId) return { state: 'none', request_id: null };
-	if (viewerId === targetId) return { state: 'none', request_id: null };
-	const existing = await db
-		.prepare('SELECT 1 FROM friends WHERE user_id = ? AND friend_id = ?')
-		.get(viewerId, targetId);
-	if (existing) return { state: 'friends', request_id: null };
-	const req = (await db
-		.prepare(
-			`SELECT id, from_id FROM friend_requests
-			 WHERE status = 'pending'
-			   AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))
-			 ORDER BY created_at DESC LIMIT 1`
-		)
-		.get(viewerId, targetId, targetId, viewerId)) as { id: string; from_id: string } | undefined;
-	if (!req) return { state: 'none', request_id: null };
-	return {
-		state: req.from_id === viewerId ? 'outgoing' : 'incoming',
-		request_id: req.id
-	};
+	return (await listRelationships(db, viewerId, [targetId])).get(targetId)!.friendStatus;
 }
 
 export async function sendFriendRequest(
@@ -542,6 +661,7 @@ export async function sendFriendRequest(
 	fromId: string,
 	targetHandleRaw: string
 ): Promise<string> {
+	enforceRateLimit('friend_request', userKey(fromId));
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === fromId) throw new Error('You cannot add yourself');
@@ -574,6 +694,7 @@ export async function acceptFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
+	enforceRateLimit('friend_response', userKey(actorId));
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -598,6 +719,7 @@ export async function declineFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
+	enforceRateLimit('friend_response', userKey(actorId));
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -612,6 +734,7 @@ export async function cancelFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
+	enforceRateLimit('friend_response', userKey(actorId));
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -652,14 +775,14 @@ export async function listFriendRequests(
 	});
 	const incoming = (await db
 		.prepare(
-			`${select} WHERE fr.to_id = ? AND fr.status = 'pending' AND f.suspended_at IS NULL ORDER BY fr.created_at DESC`
+			`${select} WHERE fr.to_id = ? AND fr.status = 'pending' AND f.suspended_at IS NULL ORDER BY fr.created_at DESC LIMIT ?`
 		)
-		.all(userId)) as FriendRequestRow[];
+		.all(userId, MAX_PENDING_REQUESTS)) as FriendRequestRow[];
 	const outgoing = (await db
 		.prepare(
-			`${select} WHERE fr.from_id = ? AND fr.status = 'pending' AND t.suspended_at IS NULL ORDER BY fr.created_at DESC`
+			`${select} WHERE fr.from_id = ? AND fr.status = 'pending' AND t.suspended_at IS NULL ORDER BY fr.created_at DESC LIMIT ?`
 		)
-		.all(userId)) as FriendRequestRow[];
+		.all(userId, MAX_PENDING_REQUESTS)) as FriendRequestRow[];
 	return { incoming: incoming.map(hydrate), outgoing: outgoing.map(hydrate) };
 }
 
@@ -672,14 +795,13 @@ export async function areFriends(db: Db, a: string, b: string): Promise<boolean>
 }
 
 export async function listTop8(db: Db, userId: string): Promise<Profile[]> {
-	const rows = (await db
+	const rows = await db
 		.prepare(
-			`SELECT u.handle FROM top8 t JOIN users u ON u.id = t.friend_id
-			 WHERE t.user_id = ? ORDER BY t.position ASC LIMIT 8`
+			`SELECT ${PROFILE_COLUMNS} FROM top8 t JOIN users u ON u.id = t.friend_id ${PROFILE_JOINS}
+			 WHERE t.user_id = ? AND u.suspended_at IS NULL ORDER BY t.position ASC LIMIT 8`
 		)
-		.all(userId)) as { handle: string }[];
-	const profiles = await Promise.all(rows.map((r) => getProfileByHandle(db, r.handle)));
-	return profiles.filter((p): p is Profile => p !== null);
+		.all<ProfileRow>(userId);
+	return rows.map(hydrateProfile);
 }
 
 export async function setTop8(db: Db, userId: string, handlesRaw: string[]): Promise<void> {
@@ -983,46 +1105,37 @@ export async function listPeopleToKnow(
 	viewerId?: string | null,
 	limit = 5
 ): Promise<(Profile & { friend: number; signal: number })[]> {
-	const rows = (await db
+	const rows = await db
 		.prepare(
-			`SELECT u.handle,
+			`SELECT ${PROFILE_COLUMNS},
 			        (EXISTS(SELECT 1 FROM friends f WHERE f.user_id = ? AND f.friend_id = u.id))::int AS friend,
 			        (SELECT COALESCE(SUM(points), 0) FROM signal_events se WHERE se.user_id = u.id) AS signal
-			 FROM users u
+			 FROM users u ${PROFILE_JOINS}
 			 WHERE (?::text IS NULL OR u.id != ?::text)
 			   AND u.suspended_at IS NULL AND ${notBlockedSql('u.id')}
 			 ORDER BY friend ASC, RANDOM()
 			 LIMIT ?`
 		)
-		.all(
+		.all<ProfileRow & { friend: number; signal: number }>(
 			viewerId ?? '',
 			viewerId ?? null,
 			viewerId ?? null,
 			viewerId ?? '',
 			viewerId ?? '',
 			limit
-		)) as {
-		handle: string;
-		friend: number;
-		signal: number;
-	}[];
-	const profiles = await Promise.all(
-		rows.map(async (r) => {
-			const p = await getProfileByHandle(db, r.handle);
-			return p ? { ...p, friend: r.friend, signal: Number(r.signal) } : null;
-		})
-	);
-	return profiles.filter((p): p is Profile & { friend: number; signal: number } => p !== null);
+		);
+	return rows.map(hydrateProfile);
 }
 
+/** Humans offered by the local mock login. */
 export async function listHumans(db: Db): Promise<Profile[]> {
-	const rows = (await db
-		.prepare("SELECT handle FROM users WHERE kind = 'human' ORDER BY display_name")
-		.all()) as {
-		handle: string;
-	}[];
-	const profiles = await Promise.all(rows.map((r) => getProfileByHandle(db, r.handle)));
-	return profiles.filter((p): p is Profile => p !== null);
+	const rows = await db
+		.prepare(
+			`SELECT ${PROFILE_COLUMNS} FROM users u ${PROFILE_JOINS}
+			 WHERE u.kind = 'human' AND u.suspended_at IS NULL ORDER BY u.display_name LIMIT ?`
+		)
+		.all<ProfileRow>(MAX_PAGE_SIZE);
+	return rows.map(hydrateProfile);
 }
 
 export async function getCounts(

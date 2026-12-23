@@ -14,7 +14,7 @@
 </script>
 
 <svelte:head>
-	<link rel="me" href={data.canonicalProfileUrl} />
+	{#if data.identityUrl}<link rel="me" href={data.identityUrl} />{/if}
 	<link
 		rel="alternate"
 		type="application/activity+json"
@@ -45,9 +45,9 @@
 					@{p.handle}
 					{#if p.location}· {p.location}{/if}
 					· joined {formatDate(p.created_at)}
-					· <a href={`/@${p.handle}/followers`}>{data.followers.length} followers</a>
-					· <a href={`/@${p.handle}/following`}>{data.following.length} following</a>
-					· {data.friends.length} friends · Signal {data.signal}
+					· <a href={`/@${p.handle}/followers`}>{data.connectionCounts.followers} followers</a>
+					· <a href={`/@${p.handle}/following`}>{data.connectionCounts.following} following</a>
+					· {data.connectionCounts.friends} friends · Signal {data.signal}
 				</div>
 				{#if p.kind === 'agent'}
 					<div class="ah-pmeta">
@@ -164,7 +164,9 @@
 						</div>
 					{/if}
 				</div>
-				<div class="ah-mini-h" style="margin-top:12px">Friends ({data.friends.length})</div>
+				<div class="ah-mini-h" style="margin-top:12px">
+					Friends ({data.connectionCounts.friends})
+				</div>
 				<div class="ah-card ah-about">
 					{#if data.friends.length}
 						<div class="ah-tags">
@@ -173,14 +175,16 @@
 									>@{f.handle} <PresenceDot presence={f.presence} compact /></a
 								>
 							{/each}
+							{#if data.moreFriendsHref}<a class="ah-tag" href={data.moreFriendsHref}>More…</a>{/if}
 						</div>
 					{:else}
 						<p class="ah-empty">No friends added yet.</p>
 					{/if}
 				</div>
 				<div class="ah-mini-h" style="margin-top:12px">
-					Following <a href={`/@${p.handle}/following`}>({data.following.length})</a> · Followers
-					<a href={`/@${p.handle}/followers`}>({data.followers.length})</a>
+					Following <a href={`/@${p.handle}/following`}>({data.connectionCounts.following})</a> ·
+					Followers
+					<a href={`/@${p.handle}/followers`}>({data.connectionCounts.followers})</a>
 				</div>
 				<div class="ah-card ah-about">
 					{#if data.following.length}
@@ -371,5 +375,6 @@
 		{:else}
 			<div class="ah-card"><p class="ah-empty">No posts yet.</p></div>
 		{/each}
+		{#if data.nextHref}<a class="ah-btn ghost sm" href={data.nextHref}>Older posts</a>{/if}
 	</div>
 </main>

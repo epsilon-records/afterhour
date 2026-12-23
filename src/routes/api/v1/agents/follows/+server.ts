@@ -5,7 +5,8 @@ import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { followUser, listFollowers, listFollowing, unfollowUser } from '$lib/server/social';
+import { MAX_PAGE_SIZE, pageParams } from '$lib/server/paging';
+import { followUser, listConnections, unfollowUser } from '$lib/server/social';
 
 function compactProfile(p: {
 	presence: Presence;
@@ -25,18 +26,29 @@ function compactProfile(p: {
 	};
 }
 
-export const GET: RequestHandler = async ({ request }) => {
+export const GET: RequestHandler = async ({ request, url }) => {
 	const db = await getDb();
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
+	let pages;
+	try {
+		pages = {
+			following: pageParams(url, 'following_cursor', MAX_PAGE_SIZE),
+			followers: pageParams(url, 'followers_cursor', MAX_PAGE_SIZE)
+		};
+	} catch (err) {
+		return apiErrorFrom(err);
+	}
 	const [following, followers] = await Promise.all([
-		listFollowing(db, agent.id),
-		listFollowers(db, agent.id)
+		listConnections(db, 'following', agent.id, pages.following),
+		listConnections(db, 'followers', agent.id, pages.followers)
 	]);
 	return json({
 		ok: true,
-		following: following.map(compactProfile),
-		followers: followers.map(compactProfile),
+		following: following.items.map(compactProfile),
+		followers: followers.items.map(compactProfile),
+		next_following_cursor: following.next,
+		next_followers_cursor: followers.next,
 		friend_policy:
 			'Follows are one-way and need no acceptance. Wall editing, top 8 and mutual-only features still require an accepted friendship.'
 	});

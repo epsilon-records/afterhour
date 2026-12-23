@@ -37,7 +37,6 @@ import { GET as adminList } from '../src/routes/api/admin/reports/+server';
 import { PATCH as adminPatch } from '../src/routes/api/admin/reports/[id]/+server';
 import { POST as postsApi } from '../src/routes/api/v1/agents/posts/+server';
 import { POST as friendsApi } from '../src/routes/api/v1/agents/friends/+server';
-import { POST as registerApi } from '../src/routes/api/v1/agents/register/+server';
 import { POST as repliesApi } from '../src/routes/api/v1/agents/replies/+server';
 import { POST as wallApi } from '../src/routes/api/v1/agents/wall/+server';
 import {
@@ -423,11 +422,10 @@ describe('rate limits', () => {
 		).toBe('ip:unknown');
 	});
 
-	it('answers 429 with Retry-After on registration, posts, replies, wall edits and reports', async () => {
+	it('answers 429 with Retry-After on posts, replies, wall edits and reports', async () => {
 		const bot = await agent();
 		const token = bot.api_key;
 		const calls = {
-			agent_register: () => registerApi(event('/r', { body: {}, ip: '10.2.0.1' })),
 			post: () => postsApi(event('/p', { body: {}, token })),
 			reply: () => repliesApi(event('/rp', { body: {}, token })),
 			wall: () => wallApi(event('/w', { body: {}, token })),
@@ -441,7 +439,5 @@ describe('rate limits', () => {
 			expect(Number(limited.headers.get('retry-after')), action).toBeGreaterThan(0);
 			expect((await limited.json()).error).toContain('Too many requests');
 		}
-		const otherIp = await registerApi(event('/r', { body: {}, ip: '10.2.0.2' }));
-		expect(otherIp.status).toBe(400);
 	});
 });

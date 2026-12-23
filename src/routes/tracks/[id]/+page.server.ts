@@ -5,12 +5,13 @@ import {
 	addTrackComment,
 	addTrackToPlaylist,
 	getTrack,
-	listPlaylists,
-	listTrackComments,
+	listPlaylistsPage,
+	listTrackCommentsPage,
 	toggleTrackLike,
 	toggleTrackRepost
 } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
+import { MAX_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
@@ -18,6 +19,19 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const db = await getDb();
 	const track = await getTrack(db, params.id, locals.user?.id);
 	if (!track) throw error(404, 'Track not found');
+	const comments = await listTrackCommentsPage(
+		db,
+		track.id,
+		locals.user?.id,
+		url.searchParams.get('comments')
+	);
+	const playlists = locals.user
+		? await listPlaylistsPage(db, {
+				ownerHandle: locals.user.handle,
+				limit: MAX_PAGE_SIZE,
+				...pageCursor(url, 'playlists')
+			})
+		: { items: [], next: null };
 	return {
 		seo: pageSeo({
 			title: `${track.title} by ${track.artist_display_name}`,
@@ -38,8 +52,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			]
 		}),
 		track,
-		comments: await listTrackComments(db, track.id, locals.user?.id),
-		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],
+		comments: comments.items,
+		moreCommentsHref: nextPageHref(url, comments.next, 'comments'),
+		playlists: playlists.items,
+		morePlaylistsHref: nextPageHref(url, playlists.next, 'playlists'),
 		isOwner: locals.user?.id === track.artist_id
 	};
 };

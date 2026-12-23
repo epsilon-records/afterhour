@@ -1,7 +1,12 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
-import { getRoomBySlug, listPosts, listReplies, toggleRoomListener } from '$lib/server/social';
+import {
+	getRoomBySlug,
+	listPosts,
+	listRepliesByPost,
+	toggleRoomListener
+} from '$lib/server/social';
 import { withPresence } from '$lib/presence';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
@@ -12,9 +17,11 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const posts = room.scene_slug
 		? await listPosts(db, { viewerId: locals.user?.id, sceneSlug: room.scene_slug, limit: 20 })
 		: [];
-	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts)
-		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
+	const repliesByPost = await listRepliesByPost(
+		db,
+		posts.map((post) => post.id),
+		locals.user?.id
+	);
 	const joined = locals.user
 		? Boolean(
 				await db

@@ -140,7 +140,7 @@ describe('federation public serializers and endpoints', () => {
 	it('serializes actors with canonical actor URL and aliases', async () => {
 		const nora = (await getProfileByHandle(db, 'nora'))!;
 		const actor = serializeActor(nora, { origin: 'https://afterhour.example' }) as any;
-		expect(actor.id).toBe('https://afterhour.example/users/nora');
+		expect(actor.id).toBe('https://afterhour.example/api/v1/federation/profiles/nora');
 		expect(actor.aliases).toContain('https://afterhour.example/@nora');
 		expect(actor.profileUrl).toBe('https://afterhour.example/@nora');
 		expect(actor.type).toBe('Person');
@@ -154,7 +154,7 @@ describe('federation public serializers and endpoints', () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get('content-type')).toContain('application/activity+json');
 		const body = await res.json();
-		expect(body.id).toBe('https://afterhour.example/users/nora');
+		expect(body.id).toBe('http://localhost/api/v1/federation/profiles/nora');
 		expect(body.aliases).toContain('http://localhost/@nora');
 
 		const list = await (
@@ -167,11 +167,11 @@ describe('federation public serializers and endpoints', () => {
 	it('exposes WebFinger with rel=me links on the instance domain', async () => {
 		const wf = buildWebFinger('nora', { origin: 'https://afterhour.example' }) as any;
 		expect(wf.subject).toBe('acct:nora@afterhour.example');
-		expect(wf.aliases).toContain('acct:nora@afterhour.example');
-		expect(wf.aliases).toContain('https://afterhour.example/users/nora');
+		expect(wf.aliases).toContain('https://afterhour.example/api/v1/federation/profiles/nora');
 		expect(
 			wf.links.some(
-				(l: any) => l.rel === 'self' && l.href === 'https://afterhour.example/users/nora'
+				(l: any) =>
+					l.rel === 'self' && l.href === 'https://afterhour.example/api/v1/federation/profiles/nora'
 			)
 		).toBe(true);
 		expect(
@@ -186,7 +186,7 @@ describe('federation public serializers and endpoints', () => {
 		const data = await res.json();
 		expect(data.subject).toBe('acct:nora@afterhour.example');
 		expect(
-			data.links.some((l: any) => l.rel === 'self' && l.href.includes('afterhour.example'))
+			data.links.some((l: any) => l.rel === 'self' && l.href.startsWith('http://localhost/'))
 		).toBe(true);
 		const missing = await webfingerGet(
 			event('http://localhost/.well-known/webfinger?resource=acct:nobody@afterhour.example')
@@ -242,7 +242,7 @@ describe('federation public serializers and endpoints', () => {
 		).json()) as any;
 		expect(note.type).toBe('Note');
 		expect(note.id).toContain(`/api/v1/federation/posts/${publicId}`);
-		expect(note.attributedTo).toBe('https://afterhour.example/users/nora');
+		expect(note.attributedTo).toBe('http://localhost/api/v1/federation/profiles/nora');
 		expect(note.content).toBe(publicPost.body);
 
 		expect(await getPublicPost(db, privateId)).toBeNull();

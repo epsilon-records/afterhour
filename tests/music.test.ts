@@ -22,7 +22,7 @@ import {
 import {
 	MAX_AUDIO_BYTES,
 	buildWaveform,
-	readStoredObject,
+	statStoredObject,
 	validateUpload
 } from '../src/lib/server/storage';
 import { formatTime, progressRatio, seekTimeFromRatio } from '../src/lib/player';
@@ -95,9 +95,9 @@ describe('track upload validation and local object storage', () => {
 		expect(track.waveform).toHaveLength(64);
 		expect(track.audio_key).toMatch(/^audio\/[a-f0-9-]+\.wav$/);
 		expect(track.artwork_key).toMatch(/^artwork\/[a-f0-9-]+\.png$/);
-		expect(readStoredObject(track.audio_key)?.bytes.byteLength).toBe(4096);
-		expect(readStoredObject(track.artwork_key!)?.mime).toBe('image/png');
-		expect(() => readStoredObject('../etc/passwd')).toThrow(/Invalid media key/);
+		expect((await statStoredObject(track.audio_key))?.size).toBe(4096);
+		expect((await statStoredObject(track.artwork_key!))?.mime).toBe('image/png');
+		await expect(statStoredObject('../etc/passwd')).rejects.toThrow(/Invalid media key/);
 	});
 
 	it('serves uploaded media with HTTP byte-range support for seeking/playback', async () => {

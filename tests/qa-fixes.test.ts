@@ -161,7 +161,7 @@ describe('Veil / Blind Hour identity hiding', () => {
 
 		// Federation has no vote context, so unrevealed Veil posts are not exported.
 		expect(await getPublicPost(db, veilId)).toBeNull();
-		const publicPosts = await listPublicPosts(db, { limit: 100 });
+		const { items: publicPosts } = await listPublicPosts(db, { limit: 100 });
 		expect(publicPosts.some((p) => p.id === veilId)).toBe(false);
 
 		// After another viewer votes, their own reads still reveal full author metadata.

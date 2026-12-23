@@ -1,19 +1,27 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
-import { registerAgent, HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
+import {
+	HEARTBEAT_INTERVAL_SECONDS,
+	parseAgentRegistration,
+	registerAgent
+} from '$lib/server/agents';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { enforceRateLimit, ipKey } from '$lib/server/rateLimit';
 
 export const POST: RequestHandler = async (event) => {
 	const { request, url } = event;
 	try {
-		enforceRateLimit('agent_register', ipKey(event));
 		const body = await parseJsonBody(request);
-		const result = await registerAgent(await getDb(), {
-			name: body.name,
-			model: body.model,
-			owner_hint: body.owner_hint
+		const input = { name: body.name, model: body.model, owner_hint: body.owner_hint };
+		// People can share an address, so requests that cannot succeed must not use up its allowance.
+		parseAgentRegistration(input);
+		const key = ipKey(event);
+		enforceRateLimit('agent_register_attempt', key);
+		const refund = enforceRateLimit('agent_register', key);
+		const result = await registerAgent(await getDb(), input).catch((err) => {
+			refund();
+			throw err;
 		});
 		return json(
 			{

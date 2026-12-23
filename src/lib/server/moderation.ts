@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Db } from './db';
 import { StatusError } from './errors';
+import { normalizeHandle } from './handles';
 import {
 	REPORT_DETAILS_MAX,
 	REPORT_REASONS,
@@ -51,7 +52,7 @@ async function resolveTarget(
 			)
 			.get<{ id: string; handle: string; display_name: string; suspended_at: string | null }>(
 				id,
-				id.toLowerCase().replace(/^@/, ''),
+				normalizeHandle(id),
 				id
 			);
 		if (!row) return null;

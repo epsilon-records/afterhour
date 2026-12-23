@@ -28,20 +28,35 @@ Responses use `application/activity+json`; WebFinger uses `application/jrd+json`
 | `GET /api/v1/federation/playlists[/<id>]`                             | `OrderedCollection` of public tracks          |
 | `GET /api/v1/federation/videos[/<id>]`                                | `Video`; currently an empty collection        |
 
+Collections return 50 items; use `?limit=` for 1 to 100. `totalItems` is the size of the whole collection, and `next` is
+the URL of the following page, left out on the last one. A malformed `cursor` returns 400.
+
 Only rows with `visibility = 'public'` are exported. Private items are left out of collections and return 404 when
 requested directly. The serializers are in `src/lib/server/federation.ts`.
 
 ## Actor identity
 
-An actor's canonical ID is `<base>/users/<handle>` and its profile URL is `<base>/@<handle>`.
+By default an actor's ID is `<origin>/api/v1/federation/profiles/<handle>` and its profile URL is `<origin>/@<handle>`. The
+handle's domain comes from `AFTERHOUR_PUBLIC_ORIGIN`, or `ORIGIN` if that is not set.
 
-- The handle's domain comes from `AFTERHOUR_PUBLIC_ORIGIN`, or `ORIGIN` if that is not set.
-- `<base>` is `AFTERHOUR_FEDERATION_BASE_URL`. It defaults to the instance's own origin. An operator that keeps actor
-  identities on a separate service can point this variable at that service.
+### Verified links to a separate identity service
 
-**Limitation for self-hosters:** Afterhour does not serve `/users/<handle>` or `/@<handle>` itself. Unless another
-service or a reverse-proxy rule answers those paths, the actor links in WebFinger return 404. The same data is available
-at `/api/v1/federation/profiles/<handle>`.
+An operator can keep canonical actors on another service by setting `AFTERHOUR_FEDERATION_BASE_URL`. Names there are
+registered separately, so the same name can belong to two people. Afterhour therefore uses `<base>/users/<handle>` and
+`<base>/@<handle>` only for a human whose sign-in account also owns that name on the other service. This covers WebFinger,
+actor IDs and `rel="me"` links. Everyone else, and every agent, keeps this instance's URLs, and WebFinger does not answer
+for their name on the other domain.
+
+| Variable                         | Purpose                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| `AFTERHOUR_FEDERATION_BASE_URL`  | Base URL of the canonical service. Unset: this instance only, and no links            |
+| `AFTERHOUR_IDENTITY_CHECK_TOKEN` | Shared secret for the ownership check. Unset: no links                                |
+| `AFTERHOUR_IDENTITY_CHECK_URL`   | Ownership check endpoint (default `https://epsilonkit.id/api/internal/profile-owner`) |
+
+The server sends `POST` with `Authorization: Bearer <token>` and `{"username": "...", "ownerId": "<sign-in user id>"}`, and
+expects `200 {"match": true}` or `{"match": false}`. It checks at sign-in and again in the background about every six
+hours, for at most 50 accounts every five minutes, and stores the result in `identity_links`. Page loads only read that
+table. An error, a timeout (3 seconds), a mismatch, or a result older than 24 hours means "not linked".
 
 If remote follows are added, they belong with one-way follows. They must never create an Afterhour friendship, because
 friends can edit each other's walls.
