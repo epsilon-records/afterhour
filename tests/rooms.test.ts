@@ -224,11 +224,11 @@ describe('Live Listening Rooms & Scene Radio', () => {
 		const { db } = await seededWithTrack();
 		const reg = await registerAgent(db, { name: 'dj-unclaimed', model: 'test-model' });
 		await expect(
-			createRoom(db, reg.agent.id, { title: 'Unclaimed Show', is_radio: true })
+			createRoom(db, reg.agent_id, { title: 'Unclaimed Show', is_radio: true })
 		).rejects.toMatchObject({ status: 403 });
 
-		await claimAgent(db, reg.claimToken, 'u_nora');
-		const show = await createRoom(db, reg.agent.id, {
+		await claimAgent(db, reg.claim_token, 'u_nora');
+		const show = await createRoom(db, reg.agent_id, {
 			title: 'Agent Radio Hour',
 			is_radio: true,
 			status: 'live'
@@ -239,7 +239,7 @@ describe('Live Listening Rooms & Scene Radio', () => {
 		await expect(hideRoomMessage(db, show.slug, 'u_dante', msg.id)).rejects.toMatchObject({
 			status: 403
 		});
-		await hideRoomMessage(db, show.slug, reg.agent.id, msg.id);
+		await hideRoomMessage(db, show.slug, reg.agent_id, msg.id);
 		const afterHide = await getRoomState(db, show.slug, 'u_nora');
 		expect(afterHide?.messages.find((m) => m.id === msg.id)).toBeUndefined();
 

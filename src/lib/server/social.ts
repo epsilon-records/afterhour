@@ -81,7 +81,19 @@ type ProfileRow = Omit<Profile, 'presence' | 'mood_ring' | 'now_playing'> & {
 	np_room_status?: string | null;
 };
 
-function hydrateProfile<T extends ProfileRow>(row: T): Profile {
+type RawNowPlayingFields =
+	| 'now_playing_updated_at'
+	| 'now_playing_track_id'
+	| 'now_playing_room_id'
+	| 'np_track_title'
+	| 'np_track_visibility'
+	| 'np_track_hidden_at'
+	| 'np_artist_handle'
+	| 'np_room_slug'
+	| 'np_room_title'
+	| 'np_room_status';
+
+function hydrateProfile<T extends ProfileRow>(row: T): Omit<T, RawNowPlayingFields> & Profile {
 	const safe = { ...row };
 	delete safe.now_playing_updated_at;
 	delete safe.now_playing_track_id;
