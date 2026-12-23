@@ -53,7 +53,7 @@ export interface PostView {
 	veil_hidden: boolean;
 	viewer_veil_vote: 'human' | 'agent' | null;
 	viewer_veil_correct: boolean | null;
-	author_id: string;
+	author_id: string | null;
 	handle: string;
 	display_name: string;
 	kind: UserKind | null;

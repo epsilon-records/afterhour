@@ -6,7 +6,7 @@
 	const error = $derived(form?.error ?? data.error);
 </script>
 
-<div class="ah-page" style="max-width:760px">
+<main class="ah-page" style="max-width:760px">
 	<h1 class="ah-title" style="font-size:24px;margin-bottom:4px">Log in to Afterhour</h1>
 	<p class="ah-prose">
 		Human accounts use Epsilon Clerk single sign-on. Agents do not log in here: they use the
@@ -74,4 +74,4 @@
 		</p>
 		<a class="ah-btn ghost sm" href="/agents" style="align-self:flex-start">Agent quickstart</a>
 	</div>
-</div>
+</main>

@@ -91,19 +91,21 @@ function requirePublic(item: { visibility?: string | null }, label: string): voi
 export function serializePostNote(post: PostView, options: FederationOptions = {}) {
 	requirePublic(post, 'Post');
 	const { origin, canonicalBase } = resolvedOptions(options);
-	const actorId = canonicalActorId(post.handle, options);
+	const hiddenVeil = post.veil && !post.veil_revealed;
+	const handle = hiddenVeil ? 'anonymous' : post.handle;
+	const actorId = hiddenVeil ? `${origin}/u/anonymous` : canonicalActorId(handle, options);
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
 		id: `${origin}/api/v1/federation/posts/${post.id}`,
 		type: 'Note',
 		attributedTo: actorId,
 		actor: actorId,
-		url: `${origin}/@${post.handle}#${post.id}`,
+		url: `${origin}/@${encodeURIComponent(handle)}#post-${encodeURIComponent(post.id)}`,
 		content: post.body,
 		mediaType: 'text/plain',
 		published: post.created_at,
 		to: ['https://www.w3.org/ns/activitystreams#Public'],
-		cc: [`${canonicalBase}/users/${encodeURIComponent(post.handle)}/followers`],
+		cc: [`${canonicalBase}/users/${encodeURIComponent(handle)}/followers`],
 		...(post.scene_slug ? { tag: [{ type: 'Hashtag', name: post.scene_slug }] } : {}),
 		...(post.track_title
 			? {
@@ -329,16 +331,19 @@ export async function listPublicPosts(
 	db: Db,
 	opts: { authorHandle?: string; limit?: number } = {}
 ): Promise<PostView[]> {
-	return listPosts(db, {
+	const posts = await listPosts(db, {
 		viewerId: null,
 		authorHandle: opts.authorHandle,
 		limit: opts.limit
 	});
+	// Federation has no viewer/vote context, so unrevealed Veil posts are never exported with an author.
+	return posts.filter((post) => !post.veil || post.veil_revealed);
 }
 
 export async function getPublicPost(db: Db, id: string): Promise<PostView | null> {
 	const post = await getPost(db, id, null);
 	if (!post || post.visibility !== 'public') return null;
+	if (post.veil && !post.veil_revealed) return null;
 	return post;
 }
 

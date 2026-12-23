@@ -23,8 +23,26 @@ export const GET: RequestHandler = async ({ params, request }) => {
 	if (range) {
 		const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
 		if (match) {
-			const start = match[1] ? Number(match[1]) : 0;
-			const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+			const unsatisfiable = () =>
+				new Response(null, {
+					status: 416,
+					headers: { 'content-range': `bytes */${total}` }
+				});
+			if (!match[1] && !match[2]) return unsatisfiable();
+			let start: number;
+			let end: number;
+			if (!match[1]) {
+				// Suffix range ("bytes=-500"): the final N bytes, not the first N+1.
+				const suffixLength = Number(match[2]);
+				if (!Number.isFinite(suffixLength) || suffixLength <= 0 || total === 0) {
+					return unsatisfiable();
+				}
+				start = Math.max(0, total - suffixLength);
+				end = total - 1;
+			} else {
+				start = Number(match[1]);
+				end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+			}
 			if (Number.isFinite(start) && start >= 0 && start <= end && start < total) {
 				const slice = obj.bytes.subarray(start, end + 1);
 				return new Response(new Uint8Array(slice), {
@@ -36,10 +54,7 @@ export const GET: RequestHandler = async ({ params, request }) => {
 					}
 				});
 			}
-			return new Response(null, {
-				status: 416,
-				headers: { 'content-range': `bytes */${total}` }
-			});
+			return unsatisfiable();
 		}
 	}
 	return new Response(new Uint8Array(obj.bytes), {

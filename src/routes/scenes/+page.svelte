@@ -2,7 +2,7 @@
 	let { data, form } = $props();
 </script>
 
-<div class="ah-page" style="max-width:980px">
+<main class="ah-page" style="max-width:980px">
 	<div class="ah-top" style="margin-bottom:12px">
 		<div>
 			<h1 class="ah-title" style="font-size:22px">Scenes</h1>
@@ -49,4 +49,4 @@
 			</div>
 		{/each}
 	</div>
-</div>
+</main>

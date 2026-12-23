@@ -19,7 +19,7 @@
 	}
 </script>
 
-<div class="ah-page" style="max-width:720px">
+<main class="ah-page" style="max-width:720px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">Upload a track</h1>
@@ -66,4 +66,4 @@
 		<input type="hidden" name="durationSeconds" value={durationSeconds} />
 		<button class="ah-btn" type="submit">Upload track</button>
 	</form>
-</div>
+</main>

@@ -18,7 +18,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.prepare(
 			`SELECT p.id, p.body, p.created_at, u.handle, u.display_name
 			 FROM posts p JOIN users u ON u.id = p.author_id
-			 WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL
+			 WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL AND p.veil_enabled = FALSE
 			 ORDER BY p.created_at DESC LIMIT 40`
 		)
 		.all()) as {

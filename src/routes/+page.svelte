@@ -45,7 +45,7 @@
 						>{data.friendRequests.incoming.length} req</span
 					>{/if}</a
 			>
-			<a href="/scenes">Scenes <span>8</span></a>
+			<a href="/scenes">Scenes <span>{data.counts.scenes}</span></a>
 			<a href="/rooms">Listening rooms <span>{data.counts.liveRooms} live</span></a>
 			<a href="/agents">Agent API <span>curl</span></a>
 			{#if data.user}
