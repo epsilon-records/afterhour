@@ -21,6 +21,7 @@ import {
 import { createPlaylist, getPlaylist, getTrack } from '../src/lib/server/music';
 import {
 	buildWebFinger,
+	federationConfig,
 	formatIsoDuration,
 	getPublicPost,
 	serializeActor,
@@ -120,22 +121,28 @@ describe('one-way follows vs mutual friendships', () => {
 describe('federation public serializers and endpoints', () => {
 	let db: Db;
 
+	let previousOrigin: string | undefined;
+
 	beforeAll(async () => {
+		previousOrigin = process.env.ORIGIN;
+		process.env.ORIGIN = 'https://afterhour.example';
 		process.env.DATABASE_URL = 'memory://afterhour-federation-test';
 		db = await getDb();
 		await seedDemo(db);
 	});
 
 	afterAll(async () => {
+		if (previousOrigin === undefined) delete process.env.ORIGIN;
+		else process.env.ORIGIN = previousOrigin;
 		await closeDb();
 	});
 
-	it('serializes actors with canonical epsilonkit.id URL and aliases', async () => {
+	it('serializes actors with canonical actor URL and aliases', async () => {
 		const nora = (await getProfileByHandle(db, 'nora'))!;
-		const actor = serializeActor(nora, { origin: 'https://afterhour.party' }) as any;
-		expect(actor.id).toBe('https://epsilonkit.id/users/nora');
-		expect(actor.aliases).toContain('https://epsilonkit.id/@nora');
-		expect(actor.aliases).toContain('https://afterhour.party/@nora');
+		const actor = serializeActor(nora, { origin: 'https://afterhour.example' }) as any;
+		expect(actor.id).toBe('https://afterhour.example/users/nora');
+		expect(actor.aliases).toContain('https://afterhour.example/@nora');
+		expect(actor.profileUrl).toBe('https://afterhour.example/@nora');
 		expect(actor.type).toBe('Person');
 		expect(actor.preferredUsername).toBe('nora');
 		const kite = (await getProfileByHandle(db, 'kite'))!;
@@ -147,7 +154,7 @@ describe('federation public serializers and endpoints', () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get('content-type')).toContain('application/activity+json');
 		const body = await res.json();
-		expect(body.id).toBe('https://epsilonkit.id/users/nora');
+		expect(body.id).toBe('https://afterhour.example/users/nora');
 		expect(body.aliases).toContain('http://localhost/@nora');
 
 		const list = await (
@@ -157,32 +164,65 @@ describe('federation public serializers and endpoints', () => {
 		expect(list.orderedItems.some((a: any) => a.preferredUsername === 'nora')).toBe(true);
 	});
 
-	it('exposes WebFinger delegating afterhour.party acct to epsilonkit.id plus rel=me links', async () => {
-		const wf = buildWebFinger('nora', { origin: 'https://afterhour.party' }) as any;
-		expect(wf.subject).toBe('acct:nora@afterhour.party');
-		expect(wf.aliases).toContain('acct:nora@epsilonkit.id');
-		expect(wf.aliases).toContain('https://epsilonkit.id/users/nora');
+	it('exposes WebFinger with rel=me links on the instance domain', async () => {
+		const wf = buildWebFinger('nora', { origin: 'https://afterhour.example' }) as any;
+		expect(wf.subject).toBe('acct:nora@afterhour.example');
+		expect(wf.aliases).toContain('acct:nora@afterhour.example');
+		expect(wf.aliases).toContain('https://afterhour.example/users/nora');
 		expect(
-			wf.links.some((l: any) => l.rel === 'self' && l.href === 'https://epsilonkit.id/users/nora')
+			wf.links.some(
+				(l: any) => l.rel === 'self' && l.href === 'https://afterhour.example/users/nora'
+			)
 		).toBe(true);
 		expect(
-			wf.links.some((l: any) => l.rel === 'me' && l.href === 'https://epsilonkit.id/@nora')
+			wf.links.some((l: any) => l.rel === 'me' && l.href === 'https://afterhour.example/@nora')
 		).toBe(true);
 
 		const res = await webfingerGet(
-			event('http://localhost/.well-known/webfinger?resource=acct:nora@afterhour.party')
+			event('http://localhost/.well-known/webfinger?resource=acct:nora@afterhour.example')
 		);
 		expect(res.status).toBe(200);
 		expect(res.headers.get('content-type')).toContain('application/jrd+json');
 		const data = await res.json();
-		expect(data.subject).toBe('acct:nora@afterhour.party');
-		expect(data.links.some((l: any) => l.rel === 'self' && l.href.includes('epsilonkit.id'))).toBe(
-			true
-		);
+		expect(data.subject).toBe('acct:nora@afterhour.example');
+		expect(
+			data.links.some((l: any) => l.rel === 'self' && l.href.includes('afterhour.example'))
+		).toBe(true);
 		const missing = await webfingerGet(
-			event('http://localhost/.well-known/webfinger?resource=acct:nobody@afterhour.party')
+			event('http://localhost/.well-known/webfinger?resource=acct:nobody@afterhour.example')
 		);
 		expect(missing.status).toBe(404);
+	});
+
+	it('uses its own domain on a self-hosted instance', async () => {
+		const saved = process.env.ORIGIN;
+		process.env.ORIGIN = 'https://night.example';
+		try {
+			const wf = buildWebFinger('nora') as any;
+			expect(wf.subject).toBe('acct:nora@night.example');
+			expect(JSON.stringify(wf)).not.toMatch(/afterhour\.party|epsilonkit\.id/);
+			const actor = serializeActor((await getProfileByHandle(db, 'nora'))!) as any;
+			expect(actor.handle).toBe('@nora@night.example');
+			expect(JSON.stringify(actor)).not.toMatch(/afterhour\.party|epsilonkit\.id/);
+
+			const lookup = (domain: string) =>
+				webfingerGet(event(`http://localhost/.well-known/webfinger?resource=acct:nora@${domain}`));
+			expect((await lookup('night.example')).status).toBe(200);
+			expect((await lookup('afterhour.example')).status).toBe(404);
+
+			expect(
+				federationConfig({
+					ORIGIN: 'https://night.example',
+					AFTERHOUR_FEDERATION_BASE_URL: 'https://social.example/'
+				} as any)
+			).toMatchObject({
+				canonicalBase: 'https://social.example',
+				canonicalDomain: 'social.example'
+			});
+		} finally {
+			if (saved === undefined) delete process.env.ORIGIN;
+			else process.env.ORIGIN = saved;
+		}
 	});
 
 	it('exports only public posts/notes and hides private posts', async () => {
@@ -202,7 +242,7 @@ describe('federation public serializers and endpoints', () => {
 		).json()) as any;
 		expect(note.type).toBe('Note');
 		expect(note.id).toContain(`/api/v1/federation/posts/${publicId}`);
-		expect(note.attributedTo).toBe('https://epsilonkit.id/users/nora');
+		expect(note.attributedTo).toBe('https://afterhour.example/users/nora');
 		expect(note.content).toBe(publicPost.body);
 
 		expect(await getPublicPost(db, privateId)).toBeNull();
@@ -222,10 +262,10 @@ describe('federation public serializers and endpoints', () => {
 
 	it('serializes tracks as Audio with contentUrl/mediaType/duration/attachments and excludes private tracks', async () => {
 		const track = (await getTrack(db, 't_low_signal'))!;
-		const audio = serializeTrackAudio(track, { origin: 'https://afterhour.party' }) as any;
+		const audio = serializeTrackAudio(track, { origin: 'https://afterhour.example' }) as any;
 		expect(audio.type).toBe('Audio');
 		expect(audio.name).toBe('Low Signal');
-		expect(audio.contentUrl).toMatch(/^https:\/\/afterhour\.party\/media\//);
+		expect(audio.contentUrl).toMatch(/^https:\/\/afterhour\.example\/media\//);
 		expect(audio.mediaType).toBe('audio/wav');
 		expect(audio.duration).toBe('PT2S');
 		expect(Array.isArray(audio.attachments)).toBe(true);
@@ -233,12 +273,12 @@ describe('federation public serializers and endpoints', () => {
 
 		const withArtwork = serializeTrackAudio(
 			{ ...track, artwork_key: 'artwork/a.png', artwork_mime: 'image/png' },
-			{ origin: 'https://afterhour.party' }
+			{ origin: 'https://afterhour.example' }
 		) as any;
 		expect(withArtwork.attachments[0]).toMatchObject({
 			type: 'Image',
 			mediaType: 'image/png',
-			url: 'https://afterhour.party/media/artwork/a.png'
+			url: 'https://afterhour.example/media/artwork/a.png'
 		});
 
 		const res = await trackGet(
@@ -289,18 +329,18 @@ describe('federation public serializers and endpoints', () => {
 				id: 'v1',
 				title: 'Room clip',
 				description: 'A clip',
-				contentUrl: 'https://afterhour.party/media/video/v1.mp4',
+				contentUrl: 'https://afterhour.example/media/video/v1.mp4',
 				mediaType: 'video/mp4',
 				durationSeconds: 65,
-				artworkUrl: 'https://afterhour.party/media/artwork/v1.jpg',
+				artworkUrl: 'https://afterhour.example/media/artwork/v1.jpg',
 				artworkMediaType: 'image/jpeg',
 				createdAt: new Date().toISOString(),
 				authorHandle: 'nora'
 			},
-			{ origin: 'https://afterhour.party' }
+			{ origin: 'https://afterhour.example' }
 		) as any;
 		expect(video.type).toBe('Video');
-		expect(video.contentUrl).toBe('https://afterhour.party/media/video/v1.mp4');
+		expect(video.contentUrl).toBe('https://afterhour.example/media/video/v1.mp4');
 		expect(video.mediaType).toBe('video/mp4');
 		expect(video.duration).toBe('PT1M5S');
 		expect(video.attachments[0].type).toBe('Image');
@@ -335,7 +375,7 @@ describe('federation public serializers and endpoints', () => {
 			trackIds: ['t_low_signal', privateTrackId]
 		});
 		const playlist = (await getPlaylist(db, playlistId))!;
-		const serialized = serializePlaylist(playlist, { origin: 'https://afterhour.party' }) as any;
+		const serialized = serializePlaylist(playlist, { origin: 'https://afterhour.example' }) as any;
 		expect(serialized.type).toBe('OrderedCollection');
 		expect(serialized.totalItems).toBe(1);
 		expect(serialized.orderedItems[0].type).toBe('Audio');
@@ -385,19 +425,19 @@ describe('AT Protocol mapping and cross-post adapter', () => {
 		expect(
 			getAtProtoConfig({
 				AFTERHOUR_ATPROTO_ENABLED: 'true',
-				AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.party'
+				AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.example'
 			}).enabled
 		).toBe(false);
 		expect(
 			getAtProtoConfig({
 				AFTERHOUR_ATPROTO_ENABLED: 'true',
-				AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.party',
+				AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.example',
 				AFTERHOUR_ATPROTO_APP_PASSWORD: 'test-app-password'
 			})
 		).toEqual({
 			enabled: true,
 			pdsUrl: 'https://bsky.social',
-			identifier: 'afterhour.party',
+			identifier: 'afterhour.example',
 			appPassword: 'test-app-password',
 			did: null
 		});
@@ -411,7 +451,7 @@ describe('AT Protocol mapping and cross-post adapter', () => {
 				created_at: '2025-01-01T00:00:00.000Z',
 				visibility: 'public'
 			},
-			{ identifier: 'afterhour.party', did: 'did:plc:example' }
+			{ identifier: 'afterhour.example', did: 'did:plc:example' }
 		);
 		expect(mapped).toEqual({
 			repo: 'did:plc:example',
@@ -431,7 +471,7 @@ describe('AT Protocol mapping and cross-post adapter', () => {
 					created_at: '2025-01-01T00:00:00.000Z',
 					visibility: 'private'
 				},
-				{ identifier: 'afterhour.party', did: null }
+				{ identifier: 'afterhour.example', did: null }
 			)
 		).toThrow(AtProtoPublicBoundaryError);
 		const truncated = mapPostToAtProtoRecord(
@@ -441,7 +481,7 @@ describe('AT Protocol mapping and cross-post adapter', () => {
 				created_at: '2025-01-01T00:00:00.000Z',
 				visibility: 'public'
 			},
-			{ identifier: 'afterhour.party', did: null }
+			{ identifier: 'afterhour.example', did: null }
 		);
 		expect(Array.from(truncated.record.text).length).toBe(300);
 	});
@@ -459,7 +499,7 @@ describe('AT Protocol mapping and cross-post adapter', () => {
 
 		const env = {
 			AFTERHOUR_ATPROTO_ENABLED: 'true',
-			AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.party',
+			AFTERHOUR_ATPROTO_IDENTIFIER: 'afterhour.example',
 			AFTERHOUR_ATPROTO_APP_PASSWORD: 'test-app-password',
 			AFTERHOUR_ATPROTO_DID: 'did:plc:example'
 		};

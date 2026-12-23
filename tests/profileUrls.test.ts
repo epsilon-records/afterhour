@@ -12,7 +12,7 @@ import { GET as llmsGet } from '../src/routes/llms.txt/+server';
 import { GET as webfingerGet } from '../src/routes/.well-known/webfinger/+server';
 import { GET as actorGet } from '../src/routes/api/v1/federation/profiles/[handle]/+server';
 
-const ORIGIN = 'https://afterhour.party';
+const ORIGIN = 'https://afterhour.example';
 
 function event(path: string, params: Record<string, string> = {}): any {
 	const url = `${ORIGIN}${path}`;
@@ -28,12 +28,18 @@ function redirectOf(fn: () => unknown): { status: number; location: string } {
 	throw new Error('Expected a redirect');
 }
 
+let previousOrigin: string | undefined;
+
 beforeAll(async () => {
+	previousOrigin = process.env.ORIGIN;
+	process.env.ORIGIN = ORIGIN;
 	process.env.DATABASE_URL = 'memory://afterhour-profile-urls-test';
 	await seedDemo(await getDb());
 });
 
 afterAll(async () => {
+	if (previousOrigin === undefined) delete process.env.ORIGIN;
+	else process.env.ORIGIN = previousOrigin;
 	await closeDb();
 });
 
@@ -42,7 +48,7 @@ describe('canonical /@handle profile URLs', () => {
 		const page = (await profileLoad(event('/@nora', { handle: 'nora' }))) as any;
 		expect(page.profile.handle).toBe('nora');
 		expect(page.seo.canonicalPath).toBe('/@nora');
-		expect(page.seo.jsonLd[0].url).toBe('https://afterhour.party/@nora');
+		expect(page.seo.jsonLd[0].url).toBe('https://afterhour.example/@nora');
 		const followers = (await followersLoad(event('/@nora/followers', { handle: 'nora' }))) as any;
 		expect(followers.seo.canonicalPath).toBe('/@nora/followers');
 		const following = (await followingLoad(event('/@nora/following', { handle: 'nora' }))) as any;
@@ -82,7 +88,7 @@ describe('canonical /@handle profile URLs', () => {
 				sitemapGet(event('/sitemap.xml')),
 				feedGet(event('/feed.xml')),
 				llmsGet(event('/llms.txt')),
-				webfingerGet(event('/.well-known/webfinger?resource=acct:nora@afterhour.party')),
+				webfingerGet(event('/.well-known/webfinger?resource=acct:nora@afterhour.example')),
 				actorGet(event('/api/v1/federation/profiles/nora', { handle: 'nora' }))
 			].map(async (res) => (await res).text())
 		);
@@ -90,6 +96,6 @@ describe('canonical /@handle profile URLs', () => {
 			expect(body).toContain(`${ORIGIN}/@`);
 			expect(body).not.toContain('/u/');
 		}
-		expect(JSON.parse(bodies[4]).profileUrl).toBe('https://afterhour.party/@nora');
+		expect(JSON.parse(bodies[4]).profileUrl).toBe('https://afterhour.example/@nora');
 	});
 });

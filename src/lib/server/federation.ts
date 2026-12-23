@@ -3,31 +3,41 @@ import type { PlaylistView, PostView, Profile, TrackView } from '$lib/types';
 import { getPost, getProfileByHandle, listFollowers, listFollowing, listPosts } from './social';
 import { getPlaylist, getTrack, listPlaylists, listTracks } from './music';
 
-export const AFTERHOUR_DOMAIN = 'afterhour.party';
-export const EPSILONKIT_DOMAIN = 'epsilonkit.id';
 export const ACTIVITYSTREAMS_CONTEXT = 'https://www.w3.org/ns/activitystreams';
 export const ACTIVITY_JSON_CONTENT_TYPE = 'application/activity+json; charset=utf-8';
 
 export interface FederationOptions {
 	/** Public Afterhour origin used for profile/object/media URLs. */
 	origin?: string;
-	/** Canonical federation actor base, defaults to https://epsilonkit.id. */
+	/** Canonical federation actor base; see federationConfig for the default. */
 	canonicalBase?: string;
+}
+
+function hostOf(origin: string): string {
+	return new URL(origin).host.toLowerCase();
 }
 
 export function federationConfig(env: NodeJS.ProcessEnv = process.env): {
 	canonicalBase: string;
 	afterhourOrigin: string;
+	/** Domain in this instance's `@handle@domain` addresses. */
+	domain: string;
+	/** Domain of the canonical federation service. */
+	canonicalDomain: string;
 } {
-	const canonicalBase = (
-		env.AFTERHOUR_FEDERATION_BASE_URL?.trim() || `https://${EPSILONKIT_DOMAIN}`
-	).replace(/\/+$/, '');
 	const afterhourOrigin = (
 		env.AFTERHOUR_PUBLIC_ORIGIN?.trim() ||
 		env.ORIGIN?.trim() ||
-		`https://${AFTERHOUR_DOMAIN}`
+		'http://localhost:5173'
 	).replace(/\/+$/, '');
-	return { canonicalBase, afterhourOrigin };
+	const domain = hostOf(afterhourOrigin);
+	// Self-hosted instances speak for their own domain. A separate canonical federation
+	// service can be configured explicitly with AFTERHOUR_FEDERATION_BASE_URL.
+	const canonicalBase = (env.AFTERHOUR_FEDERATION_BASE_URL?.trim() || afterhourOrigin).replace(
+		/\/+$/,
+		''
+	);
+	return { canonicalBase, afterhourOrigin, domain, canonicalDomain: hostOf(canonicalBase) };
 }
 
 function resolvedOptions(
@@ -52,11 +62,12 @@ export function canonicalActorProfileUrl(handle: string, options: FederationOpti
 }
 
 export function canonicalHandle(handle: string): string {
-	return `@${handle}@${EPSILONKIT_DOMAIN}`;
+	return `@${handle}@${federationConfig().canonicalDomain}`;
 }
 
 export function serializeActor(profile: Profile, options: FederationOptions = {}) {
 	const { origin, canonicalBase } = resolvedOptions(options);
+	const { domain } = federationConfig();
 	const actorId = `${canonicalBase}/users/${encodeURIComponent(profile.handle)}`;
 	const canonicalUrl = `${canonicalBase}/@${encodeURIComponent(profile.handle)}`;
 	return {
@@ -64,7 +75,7 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 		id: actorId,
 		type: profile.kind === 'agent' ? 'Service' : 'Person',
 		preferredUsername: profile.handle,
-		handle: `@${profile.handle}@${AFTERHOUR_DOMAIN}`,
+		handle: `@${profile.handle}@${domain}`,
 		canonicalHandle: canonicalHandle(profile.handle),
 		name: profile.display_name,
 		summary: profile.bio ?? '',
@@ -76,7 +87,7 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 			{
 				type: 'PropertyValue',
 				name: 'Afterhour profile',
-				value: `<a href="${origin}/@${profile.handle}" rel="me">@${profile.handle}@${AFTERHOUR_DOMAIN}</a>`
+				value: `<a href="${origin}/@${profile.handle}" rel="me">@${profile.handle}@${domain}</a>`
 			}
 		]
 	};
@@ -263,6 +274,7 @@ export function serializeFollowCollection(
 	options: FederationOptions = {}
 ): Record<string, unknown> {
 	const { origin } = resolvedOptions(options);
+	const { domain } = federationConfig();
 	return serializeCollection(
 		profiles.map((profile) => ({
 			type: 'Person',
@@ -273,7 +285,7 @@ export function serializeFollowCollection(
 		})),
 		{
 			id: `${canonicalActorId(handle, options)}/${kind}`,
-			name: `@${handle}@${AFTERHOUR_DOMAIN} ${kind}`,
+			name: `@${handle}@${domain} ${kind}`,
 			summary: `One-way ${kind} on Afterhour. These are follows, not mutual friendships.`
 		}
 	);
@@ -285,11 +297,12 @@ export function buildWebFinger(
 ): Record<string, unknown> {
 	const handle = handleRaw.trim().replace(/^@/, '').toLowerCase();
 	const { origin, canonicalBase } = resolvedOptions(options);
+	const { domain, canonicalDomain } = federationConfig();
 	const actorId = `${canonicalBase}/users/${encodeURIComponent(handle)}`;
 	const canonicalUrl = `${canonicalBase}/@${encodeURIComponent(handle)}`;
 	return {
-		subject: `acct:${handle}@${AFTERHOUR_DOMAIN}`,
-		aliases: [`acct:${handle}@${EPSILONKIT_DOMAIN}`, canonicalUrl, actorId, `${origin}/@${handle}`],
+		subject: `acct:${handle}@${domain}`,
+		aliases: [`acct:${handle}@${canonicalDomain}`, canonicalUrl, actorId, `${origin}/@${handle}`],
 		links: [
 			{
 				rel: 'self',

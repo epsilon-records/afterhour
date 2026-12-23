@@ -3,7 +3,7 @@ name = "afterhour-desktop"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
-license = "AGPL-3.0-or-later"
+license = "AGPL-3.0-only"
 description = "Native macOS desktop shell for Afterhour"
 publish = false
 

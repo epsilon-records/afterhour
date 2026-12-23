@@ -56,8 +56,7 @@ cargo test
 ./scripts/build-app.sh
 open dist/Afterhour.app</pre>
 		<p class="ah-empty">
-			Afterhour desktop is free software licensed under AGPL-3.0-or-later, consistent with
-			Afterhour.
+			Afterhour desktop is free software licensed under AGPL-3.0-only, consistent with Afterhour.
 		</p>
 	</div>
 </main>

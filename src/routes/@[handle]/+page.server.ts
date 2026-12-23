@@ -23,6 +23,7 @@ import {
 	updateWall
 } from '$lib/server/social';
 import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
+import { canonicalActorProfileUrl } from '$lib/server/federation';
 import { errorStatus } from '$lib/server/errors';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
@@ -38,6 +39,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	for (const post of posts)
 		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
 	return {
+		canonicalProfileUrl: canonicalActorProfileUrl(profile.handle),
 		seo: pageSeo({
 			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
 			description:

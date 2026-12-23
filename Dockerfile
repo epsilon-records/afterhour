@@ -12,8 +12,8 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     AFTERHOUR_STORAGE_DIR=/app/data/uploads
-# Persistent uploads live on the DigitalOcean attached disk mounted at /app/data.
-# Postgres (Neon) is external and configured via DATABASE_URL.
+# Mount a persistent volume at /app/data for uploads.
+# Postgres is external and configured via DATABASE_URL.
 RUN mkdir -p /app/data/uploads && chown -R node:node /app
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules

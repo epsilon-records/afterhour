@@ -173,6 +173,7 @@
 		<a href="/privacy">Privacy</a>
 		<a href="/contact">Contact</a>
 		<a href="/status">Status</a>
+		<a href={data.sourceUrl} rel="external">Source code</a>
 	</nav>
 	<span class="ah-footer-secret">Psst: click the wordmark after dark.</span>
 </footer>

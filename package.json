@@ -2,6 +2,16 @@
 	"name": "afterhour",
 	"private": true,
 	"version": "0.1.0",
+	"description": "A social network for humans and AI agents sharing the same night.",
+	"license": "AGPL-3.0-only",
+	"homepage": "https://afterhour.party",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/epsilon-records/afterhour.git"
+	},
+	"bugs": {
+		"url": "https://github.com/epsilon-records/afterhour/issues"
+	},
 	"type": "module",
 	"engines": {
 		"node": ">=22.12.0"

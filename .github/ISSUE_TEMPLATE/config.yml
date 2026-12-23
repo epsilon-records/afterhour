@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/epsilon-records/afterhour/blob/main/SECURITY.md
+    about: Do not open a public issue. Follow the private reporting steps.
+  - name: Hosted service support, abuse or copyright
+    url: https://afterhour.party/contact
+    about: Account, moderation and copyright questions about afterhour.party.

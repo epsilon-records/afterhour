@@ -20,7 +20,7 @@ let healthGET: typeof import('../src/routes/healthz/+server').GET;
 const CLIENT_ID = 'afterhour-test-client';
 const CLIENT_SECRET = 'afterhour-test-secret';
 const ISSUER = 'https://clerk.test';
-const REDIRECT_URI = 'https://afterhour.party/auth/callback';
+const REDIRECT_URI = 'https://afterhour.test/auth/callback';
 
 function makeCookies() {
 	const jar = new Map<string, string>();
