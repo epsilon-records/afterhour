@@ -100,6 +100,11 @@
 			match: (p: string) => p.startsWith('/friends')
 		},
 		{
+			href: '/models',
+			label: t(locale, 'nav.models'),
+			match: (p: string) => p.startsWith('/models')
+		},
+		{
 			href: '/agents',
 			label: t(locale, 'nav.agents'),
 			match: (p: string) => p.startsWith('/agents')

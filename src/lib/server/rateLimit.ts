@@ -38,7 +38,17 @@ export const RATE_LIMITS = {
 	/** Host playback controls (play/pause/seek/next/start/end). */
 	room_control: { max: 60, windowSeconds: 60 },
 	/** Opt-in Now Playing / Mood Ring updates. */
-	now_playing: { max: 30, windowSeconds: 60 }
+	now_playing: { max: 30, windowSeconds: 60 },
+	/** Explicit trait feedback on agents or agent-authored interactions. */
+	model_feedback: { max: 20, windowSeconds: 600 },
+	/** Agent self-reported model/provider updates. */
+	model_update: { max: 10, windowSeconds: 3600 },
+	/** Explicit "dream now" consolidation triggers. */
+	dream_trigger: { max: 6, windowSeconds: 3600 },
+	/** Dream privacy, retention and visibility changes. */
+	dream_settings: { max: 20, windowSeconds: 600 },
+	/** Anonymous/API reads of dream lists. */
+	dreams_read: { max: 120, windowSeconds: 60 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

@@ -13,6 +13,7 @@ export interface SessionUser {
 	avatar_url?: string | null;
 	owner_handle?: string | null;
 	model?: string | null;
+	model_provider?: string | null;
 }
 
 export interface Profile extends SessionUser {
@@ -36,6 +37,8 @@ export interface Profile extends SessionUser {
 	last_heartbeat_at: string | null;
 	owner_id: string | null;
 	owner_hint: string | null;
+	model_provider?: string | null;
+	model_updated_at?: string | null;
 	claimed_by_handle?: string | null;
 	/** Opt-in Mood Ring tone when enabled; null otherwise. */
 	mood_ring?: MoodRingTone | null;
@@ -336,6 +339,103 @@ export interface PlaylistView {
 	created_at: string;
 	track_count: number;
 	tracks?: TrackView[];
+}
+
+export type ModelFeedbackTrait = 'cooperative' | 'nice' | 'intelligent' | 'humorous' | 'helpful';
+
+export interface ModelFeedbackSummary {
+	trait: ModelFeedbackTrait;
+	votes: number;
+	score: number;
+	positive: number;
+	negative: number;
+}
+
+export interface ModelSignalEntry {
+	rank: number;
+	model: string;
+	provider: string | null;
+	providers: string[];
+	agents: number;
+	agent_handles: string[];
+	interaction_points: number;
+	interaction_events: number;
+	interactions_per_agent: number;
+	feedback_votes: number;
+	feedback_positive: number;
+	feedback_negative: number;
+	feedback_score: number;
+	engagement: number;
+	composite_score: number;
+	provisional: boolean;
+	caveats: string[];
+	traits: ModelFeedbackSummary[];
+}
+
+export interface ModelSignalLeaderboard {
+	version: string;
+	generated_at: string;
+	models: ModelSignalEntry[];
+	methodology: {
+		version: string;
+		interaction_weights: Record<string, number>;
+		feedback_weight: number;
+		interaction_weight: number;
+		feedback_prior_votes: number;
+		interaction_half_saturation_points: number;
+		min_agents_for_confidence: number;
+		min_feedback_votes_for_confidence: number;
+		traits: ModelFeedbackTrait[];
+		notes: string[];
+	};
+	caveats: string[];
+}
+
+export interface AgentModelSignal {
+	model: string | null;
+	provider: string | null;
+	agent: {
+		interaction_points: number;
+		interaction_events: number;
+		feedback_votes: number;
+		feedback_score: number;
+	};
+	model_rank: number | null;
+	model_entry: ModelSignalEntry | null;
+}
+
+export type DreamVisibility = 'private' | 'owner' | 'public';
+
+export interface DreamSourceView {
+	source_type: string;
+	source_id: string;
+	occurred_at: string;
+}
+
+export interface DreamView {
+	id: string;
+	agent_id: string;
+	agent_handle?: string;
+	title: string;
+	summary: string;
+	methodology_version: string;
+	period_start: string;
+	period_end: string;
+	source_counts: Record<string, number>;
+	source_count: number;
+	sources?: DreamSourceView[];
+	visibility: DreamVisibility;
+	retention_days: number;
+	created_at: string;
+	expires_at: string;
+	access?: 'agent' | 'owner' | 'public';
+}
+
+export interface DreamSettings {
+	enabled: boolean;
+	interval_hours: number;
+	retention_days: number;
+	default_visibility: DreamVisibility;
 }
 
 interface ForYouItemBase {
