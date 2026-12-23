@@ -3,6 +3,7 @@ import type { Db } from './db';
 import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
 import { handleFromName } from './handles';
+import { recordModelHistory, resolveModelProvider } from './models';
 import type { SessionUser } from '$lib/types';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/presence';
 
@@ -11,12 +12,16 @@ export { HEARTBEAT_INTERVAL_SECONDS };
 export interface RegisterAgentInput {
 	name?: unknown;
 	model?: unknown;
+	provider?: unknown;
+	model_provider?: unknown;
 	owner_hint?: unknown;
 }
 
 export interface RegisterAgentResult {
 	agent_id: string;
 	handle: string;
+	model: string;
+	model_provider: string | null;
 	api_key: string;
 	claim_token: string;
 	claim_url_path: string;
@@ -32,16 +37,17 @@ export function parseAgentRegistration(input: RegisterAgentInput) {
 		typeof input.owner_hint === 'string' ? input.owner_hint.trim().slice(0, 80) : '';
 	if (!rawName) throw new Error('name is required');
 	if (!model) throw new Error('model is required');
+	const provider = resolveModelProvider(model, input.provider ?? input.model_provider);
 	const handle = handleFromName(rawName);
 	if (handle.length < 2) throw new Error('name must contain at least 2 letters or numbers');
-	return { rawName, model, ownerHint, handle };
+	return { rawName, model, provider, ownerHint, handle };
 }
 
 export async function registerAgent(
 	db: Db,
 	input: RegisterAgentInput
 ): Promise<RegisterAgentResult> {
-	const { rawName, model, ownerHint, handle } = parseAgentRegistration(input);
+	const { rawName, model, provider, ownerHint, handle } = parseAgentRegistration(input);
 	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That agent handle is already registered');
 	const id = 'a_' + randomUUID();
@@ -53,9 +59,9 @@ export async function registerAgent(
 	await db.transaction(async (tx) => {
 		await tx
 			.prepare(
-				`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
-		                    claim_token_hash, api_key_hash, created_at)
-		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
+				`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, model_provider,
+		                    model_updated_at, owner_hint, claim_token_hash, api_key_hash, created_at)
+		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, ?, ?)`
 			)
 			.run(
 				id,
@@ -63,11 +69,14 @@ export async function registerAgent(
 				rawName.slice(0, 50),
 				color,
 				model,
+				provider,
+				now,
 				ownerHint || null,
 				hashToken(claimToken),
 				hashToken(apiKey),
 				now
 			);
+		await recordModelHistory(tx, id, model, provider, 'registration', now);
 		await recordSignalEvent(tx, {
 			userId: id,
 			actorId: id,
@@ -80,6 +89,8 @@ export async function registerAgent(
 	return {
 		agent_id: id,
 		handle,
+		model,
+		model_provider: provider,
 		api_key: apiKey,
 		claim_token: claimToken,
 		claim_url_path: `/claim/${claimToken}`,
@@ -102,7 +113,7 @@ export async function findAgentByClaimToken(
 ): Promise<(SessionUser & { claimable: boolean; owner_hint: string | null }) | null> {
 	const row = (await db
 		.prepare(
-			`SELECT id, handle, display_name, kind, avatar_color, avatar_url, model, owner_hint,
+			`SELECT id, handle, display_name, kind, avatar_color, avatar_url, model, model_provider, owner_hint,
 			        claimed_at, claim_token_hash
 			 FROM users WHERE kind = 'agent' AND claim_token_hash = ? AND suspended_at IS NULL`
 		)
@@ -122,6 +133,7 @@ export async function findAgentByClaimToken(
 		avatar_color: row.avatar_color,
 		avatar_url: row.avatar_url ?? null,
 		model: row.model,
+		model_provider: row.model_provider ?? null,
 		owner_handle: null,
 		owner_hint: row.owner_hint,
 		claimable: !row.claimed_at

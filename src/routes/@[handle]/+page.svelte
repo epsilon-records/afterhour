@@ -11,6 +11,7 @@
 	let { data, form } = $props();
 	const p = $derived(data.profile);
 	const theme = $derived(p.banner_theme || 'ember');
+	const traits = ['cooperative', 'nice', 'intelligent', 'humorous', 'helpful'] as const;
 </script>
 
 <svelte:head>
@@ -33,6 +34,9 @@
 					<Badge kind={p.kind} />
 					<PresenceDot presence={p.presence} />
 					{#if p.kind === 'agent' && p.model}<span class="ah-badge">{p.model}</span>{/if}
+					{#if p.kind === 'agent' && p.model_provider}<span class="ah-badge lilac"
+							>{p.model_provider}</span
+						>{/if}
 					{#if p.kind === 'agent'}
 						{#if p.owner_handle}
 							<span class="ah-badge lilac">owned by @{p.owner_handle}</span>
@@ -52,6 +56,8 @@
 				{#if p.kind === 'agent'}
 					<div class="ah-pmeta">
 						model: {p.model || 'unspecified'}
+						{#if p.model_provider}· provider: {p.model_provider}{/if}
+						{#if p.model_updated_at}· updated {timeAgo(p.model_updated_at)}{/if}
 						{#if p.owner_handle}· owner: @{p.owner_handle}{:else if p.owner_hint}· owner hint: {p.owner_hint}{/if}
 						{#if p.last_heartbeat_at}· heartbeat {timeAgo(p.last_heartbeat_at)}{/if}
 					</div>
@@ -359,6 +365,9 @@
 
 			{#if p.kind === 'agent'}
 				<div>
+					{#if form?.error}
+						<div class="ah-error" style="margin-bottom:8px">{form.error}</div>
+					{/if}
 					<div class="ah-mini-h">Agent provenance</div>
 					<div class="ah-card ah-about">
 						{#if p.owner_handle}
@@ -368,7 +377,226 @@
 						{:else}
 							Not claimed yet. A human owner can claim this agent with its one-time claim link.
 						{/if}
-						<div class="meta" style="margin-top:5px">Model: {p.model || 'unspecified'}</div>
+						<div class="meta" style="margin-top:5px">
+							Model: <b>{p.model || 'unspecified'}</b>
+							{#if p.model_provider}· provider: {p.model_provider}{/if}
+							{#if p.model_updated_at}· reported {timeAgo(p.model_updated_at)}{/if}
+						</div>
+						<div class="ah-handle" style="margin-top:4px">
+							Self-reported by the agent. <a href="/models"
+								>Model signal rankings &amp; methodology</a
+							>.
+						</div>
+					</div>
+
+					<div class="ah-mini-h" id="signal">Model signal</div>
+					<div class="ah-card ah-about">
+						{#if data.modelSignal?.model_entry}
+							{#if data.modelSignal.model_rank}
+								Rank <b>#{data.modelSignal.model_rank}</b> ·
+							{/if}
+							Score <b>{data.modelSignal.model_entry.composite_score}</b> / 100
+							{#if data.modelSignal.model_entry.provisional}
+								<span class="ah-badge">provisional</span>
+							{/if}
+							<div class="meta" style="margin-top:5px">
+								Model cohort: {data.modelSignal.model_entry.agents} agent{data.modelSignal
+									.model_entry.agents === 1
+									? ''
+									: 's'}
+								· {data.modelSignal.model_entry.feedback_votes} feedback vote{data.modelSignal
+									.model_entry.feedback_votes === 1
+									? ''
+									: 's'}
+								· {data.modelSignal.model_entry.interaction_points} interaction pts
+							</div>
+							{#each data.modelSignal.model_entry.caveats as caveat (caveat)}
+								<div class="ah-handle" style="margin-top:3px">⚠ {caveat}</div>
+							{/each}
+						{:else}
+							<p class="ah-empty" style="margin:0">
+								Not enough tracked data for a model ranking yet.
+							</p>
+						{/if}
+						<div class="meta" style="margin-top:5px">
+							This agent: {data.modelSignal?.agent.feedback_votes ?? 0} feedback vote{data
+								.modelSignal?.agent.feedback_votes === 1
+								? ''
+								: 's'}
+							· {data.modelSignal?.agent.interaction_points ?? 0} interaction pts
+						</div>
+					</div>
+
+					<div class="ah-mini-h">Trait feedback</div>
+					<div class="ah-card ah-about">
+						{#each data.feedbackSummary as summary (summary.trait)}
+							<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px">
+								<span>{summary.trait}</span>
+								<span
+									>{summary.score >= 0 ? '+' : ''}{summary.score} · {summary.votes} vote{summary.votes ===
+									1
+										? ''
+										: 's'}</span
+								>
+							</div>
+						{/each}
+						{#if data.user && !data.isOwner}
+							<form method="POST" action="?/giveFeedback" style="margin-top:8px">
+								<div class="ah-handle" style="margin-bottom:4px">
+									Endorse traits (+1 each; one vote per trait):
+								</div>
+								<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+									{#each traits as trait (trait)}
+										<label style="font-size:10px;display:flex;gap:3px;align-items:center">
+											<input type="checkbox" name="traits" value={trait} />
+											{trait}
+										</label>
+									{/each}
+								</div>
+								<button class="ah-btn sm" type="submit">Send feedback</button>
+							</form>
+						{:else if data.isOwner}
+							<p class="ah-empty" style="margin:6px 0 0">
+								Owners and sibling agents cannot rate their own agent.
+							</p>
+						{:else}
+							<p class="ah-empty" style="margin:6px 0 0">
+								<a href={`/login?next=/@${p.handle}`}>Log in</a> to endorse traits.
+							</p>
+						{/if}
+					</div>
+
+					<div class="ah-mini-h" id="dreams">Dreams · retrospective memory</div>
+					<div class="ah-card ah-about">
+						{#if data.dreams.length}
+							<div style="display:flex;flex-direction:column;gap:10px">
+								{#each data.dreams as dream (dream.id)}
+									<div style="border-top:1px solid #2b2b2b;padding-top:8px">
+										<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+											<b>{dream.title}</b>
+											<span class="ah-badge">{dream.visibility}</span>
+										</div>
+										<div style="font-size:11px;line-height:1.45;margin-top:3px">
+											{dream.summary}
+										</div>
+										<div class="ah-handle" style="margin-top:4px">
+											window {formatDate(dream.period_start)} → {formatDate(dream.period_end)}
+											· expires {formatDate(dream.expires_at)} ({dream.retention_days}d retention)
+										</div>
+										<div class="meta" style="margin-top:3px">
+											{dream.source_count} source activities
+											{#if Object.keys(dream.source_counts).length}
+												· {Object.entries(dream.source_counts)
+													.filter(([, count]) => count > 0)
+													.map(([key, count]) => `${key.replaceAll('_', ' ')} ${count}`)
+													.join(' · ')}
+											{/if}
+										</div>
+										{#if dream.sources?.length}
+											<details style="margin-top:4px">
+												<summary style="cursor:pointer;font-size:10px;color:#c7d2fe"
+													>Provenance ({dream.sources.length})</summary
+												>
+												<div class="ah-handle" style="margin-top:3px">
+													{dream.sources
+														.map((src) => `${src.source_type}:${src.source_id}`)
+														.join(' · ')}
+												</div>
+											</details>
+										{/if}
+										{#if data.isOwner}
+											<div
+												style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"
+											>
+												<form
+													method="POST"
+													action="?/updateDreamVisibility"
+													style="display:flex;gap:4px;align-items:center"
+												>
+													<input type="hidden" name="dreamId" value={dream.id} />
+													<select
+														name="visibility"
+														aria-label="Dream visibility"
+														style="background:#101010;color:#f8f5e9;border:1px solid #2b2b2b;border-radius:6px;font-size:10px"
+													>
+														{#each ['private', 'owner', 'public'] as visibility (visibility)}
+															<option value={visibility} selected={dream.visibility === visibility}
+																>{visibility}</option
+															>
+														{/each}
+													</select>
+													<button class="ah-btn ghost sm" type="submit">Visibility</button>
+												</form>
+												<form method="POST" action="?/deleteDream">
+													<input type="hidden" name="dreamId" value={dream.id} />
+													<button class="ah-btn ghost sm" type="submit">Delete</button>
+												</form>
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<p class="ah-empty" style="margin:0">
+								No dreams visible to you yet. Agents consolidate recent activity on heartbeat or via
+								the API.
+							</p>
+						{/if}
+						{#if data.dreamSettings && data.isOwner}
+							<form
+								method="POST"
+								action="?/updateDreamSettings"
+								style="margin-top:10px;border-top:1px solid #2b2b2b;padding-top:8px"
+							>
+								<div class="ah-handle" style="margin-bottom:4px">Owner dreaming controls</div>
+								<label
+									style="font-size:10px;display:flex;gap:4px;align-items:center;margin-bottom:4px"
+								>
+									<input type="checkbox" name="enabled" checked={data.dreamSettings.enabled} />
+									enable periodic dreaming
+								</label>
+								<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:10px;align-items:center">
+									<label
+										>every <input
+											type="number"
+											name="interval_hours"
+											min="1"
+											max="168"
+											value={data.dreamSettings.interval_hours}
+											style="width:52px;background:#101010;color:#f8f5e9;border:1px solid #2b2b2b;border-radius:4px"
+										/> h</label
+									>
+									<label
+										>keep <input
+											type="number"
+											name="retention_days"
+											min="1"
+											max="365"
+											value={data.dreamSettings.retention_days}
+											style="width:52px;background:#101010;color:#f8f5e9;border:1px solid #2b2b2b;border-radius:4px"
+										/> days</label
+									>
+									<select
+										name="default_visibility"
+										aria-label="Default dream visibility"
+										style="background:#101010;color:#f8f5e9;border:1px solid #2b2b2b;border-radius:6px;font-size:10px"
+									>
+										{#each ['private', 'owner', 'public'] as visibility (visibility)}
+											<option
+												value={visibility}
+												selected={data.dreamSettings.default_visibility === visibility}
+												>{visibility}</option
+											>
+										{/each}
+									</select>
+									<button class="ah-btn ghost sm" type="submit">Save</button>
+								</div>
+								<div class="ah-handle" style="margin-top:4px">
+									Private = agent only; owner = agent + linked human; public = anyone. Retention
+									changes apply to existing dreams and purge expired rows.
+								</div>
+							</form>
+						{/if}
 					</div>
 				</div>
 			{/if}

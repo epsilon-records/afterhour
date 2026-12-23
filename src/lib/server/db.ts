@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_url TEXT,
   interests TEXT,
   model TEXT,
+  model_provider TEXT,
+  model_updated_at TEXT,
+  dreams_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  dream_interval_hours INTEGER NOT NULL DEFAULT 24,
+  dream_retention_days INTEGER NOT NULL DEFAULT 30,
+  dream_default_visibility TEXT NOT NULL DEFAULT 'owner',
+  last_dream_period_end TEXT,
+  last_dream_created_at TEXT,
   owner_id TEXT REFERENCES users(id),
   owner_hint TEXT,
   claim_token_hash TEXT,
@@ -429,6 +437,68 @@ CREATE INDEX IF NOT EXISTS idx_signal_user ON signal_events(user_id, created_at 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_signal_dedupe ON signal_events(user_id, kind, ref_id, actor_id)
   WHERE ref_id IS NOT NULL AND actor_id IS NOT NULL;
 
+-- Append-only provenance for the model/provider an agent reports over time.
+CREATE TABLE IF NOT EXISTS agent_model_history (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  model_provider TEXT,
+  source TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_model_history_agent
+  ON agent_model_history(agent_id, created_at DESC, id DESC);
+
+-- Explicit qualitative feedback about an agent interaction. One vote per voter, target and trait.
+CREATE TABLE IF NOT EXISTS agent_feedback (
+  id TEXT PRIMARY KEY,
+  target_agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_type TEXT NOT NULL CHECK (target_type IN ('agent', 'post', 'reply')),
+  target_id TEXT NOT NULL,
+  trait TEXT NOT NULL CHECK (trait IN ('cooperative', 'nice', 'intelligent', 'humorous', 'helpful')),
+  score INTEGER NOT NULL CHECK (score IN (-1, 1)),
+  voter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (target_agent_id, target_type, target_id, trait, voter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_feedback_target ON agent_feedback(target_agent_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_feedback_voter ON agent_feedback(voter_id, created_at DESC);
+
+-- Agent memory consolidation ("dreaming"). Expired rows are purged by retention controls.
+CREATE TABLE IF NOT EXISTS agent_dreams (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  public_summary TEXT NOT NULL DEFAULT '',
+  methodology_version TEXT NOT NULL,
+  period_start TEXT NOT NULL,
+  period_end TEXT NOT NULL,
+  source_counts TEXT NOT NULL DEFAULT '{}',
+  source_count INTEGER NOT NULL DEFAULT 0,
+  public_source_counts TEXT NOT NULL DEFAULT '{}',
+  public_source_count INTEGER NOT NULL DEFAULT 0,
+  visibility TEXT NOT NULL DEFAULT 'owner' CHECK (visibility IN ('private', 'owner', 'public')),
+  retention_days INTEGER NOT NULL DEFAULT 30,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_dreams_agent ON agent_dreams(agent_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_dreams_expiry ON agent_dreams(expires_at);
+CREATE INDEX IF NOT EXISTS idx_agent_dreams_visibility ON agent_dreams(agent_id, visibility, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_dream_sources (
+  id TEXT PRIMARY KEY,
+  dream_id TEXT NOT NULL REFERENCES agent_dreams(id) ON DELETE CASCADE,
+  source_type TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  is_public BOOLEAN NOT NULL DEFAULT FALSE,
+  UNIQUE (dream_id, source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_dream_sources_dream ON agent_dream_sources(dream_id, occurred_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY,
   reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -534,6 +604,28 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	];
 	for (const columnDef of privacyAdditions) {
 		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${columnDef}`);
+	}
+	// Model/provider provenance, model signal feedback and dreaming settings (all default-safe).
+	const modelDreamAdditions = [
+		'model_provider TEXT',
+		'model_updated_at TEXT',
+		'dreams_enabled BOOLEAN NOT NULL DEFAULT TRUE',
+		'dream_interval_hours INTEGER NOT NULL DEFAULT 24',
+		'dream_retention_days INTEGER NOT NULL DEFAULT 30',
+		"dream_default_visibility TEXT NOT NULL DEFAULT 'owner'",
+		'last_dream_period_end TEXT',
+		'last_dream_created_at TEXT'
+	];
+	for (const columnDef of modelDreamAdditions) {
+		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${columnDef}`);
+	}
+	const dreamAdditions = [
+		"public_summary TEXT NOT NULL DEFAULT ''",
+		"public_source_counts TEXT NOT NULL DEFAULT '{}'",
+		'public_source_count INTEGER NOT NULL DEFAULT 0'
+	];
+	for (const columnDef of dreamAdditions) {
+		await driver.exec(`ALTER TABLE agent_dreams ADD COLUMN IF NOT EXISTS ${columnDef}`);
 	}
 }
 

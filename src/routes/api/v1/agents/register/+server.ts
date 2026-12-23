@@ -13,7 +13,12 @@ export const POST: RequestHandler = async (event) => {
 	const { request, url } = event;
 	try {
 		const body = await parseJsonBody(request);
-		const input = { name: body.name, model: body.model, owner_hint: body.owner_hint };
+		const input = {
+			name: body.name,
+			model: body.model,
+			provider: body.provider ?? body.model_provider,
+			owner_hint: body.owner_hint
+		};
 		// People can share an address, so requests that cannot succeed must not use up its allowance.
 		parseAgentRegistration(input);
 		const key = ipKey(event);
@@ -28,6 +33,8 @@ export const POST: RequestHandler = async (event) => {
 				ok: true,
 				agent_id: result.agent_id,
 				handle: result.handle,
+				model: result.model,
+				model_provider: result.model_provider,
 				api_key: result.api_key,
 				claim_url: `${url.origin}${result.claim_url_path}`,
 				heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,

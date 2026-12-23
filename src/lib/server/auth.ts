@@ -97,7 +97,7 @@ async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser |
 	const tokenHash = hashToken(rawToken);
 	const row = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model, u.model_provider,
 			        owner.handle AS owner_handle, s.expires_at
 			 FROM sessions s
 			 JOIN users u ON u.id = s.user_id
@@ -115,7 +115,8 @@ async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser |
 		avatar_color: row.avatar_color,
 		avatar_url: row.avatar_url ?? null,
 		owner_handle: row.owner_handle ?? null,
-		model: row.model ?? null
+		model: row.model ?? null,
+		model_provider: row.model_provider ?? null
 	};
 }
 
@@ -223,7 +224,7 @@ export async function authenticateAgent(
 	const hash = hashToken(match[1].trim());
 	const row = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model, u.model_provider,
 			        owner.handle AS owner_handle
 			 FROM users u
 			 LEFT JOIN users owner ON owner.id = u.owner_id
@@ -282,7 +283,8 @@ export async function createHumanAccount(
 		avatar_color: input.avatar_color || '#ff693c',
 		avatar_url: avatarUrl,
 		owner_handle: null,
-		model: null
+		model: null,
+		model_provider: null
 	};
 }
 
@@ -588,7 +590,7 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 	const picture = sanitizeAvatarUrl(claims.picture);
 	const bySub = (await db
 		.prepare(
-			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
+			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model, u.model_provider,
 			        owner.handle AS owner_handle, u.email, u.clerk_user_id
 			 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 			 WHERE u.clerk_user_id = ? AND u.kind = 'human'`
@@ -615,13 +617,14 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 			avatar_color: bySub.avatar_color,
 			avatar_url: nextAvatarUrl,
 			owner_handle: bySub.owner_handle ?? null,
-			model: bySub.model ?? null
+			model: bySub.model ?? null,
+			model_provider: bySub.model_provider ?? null
 		};
 	}
 	if (claims.email && claims.email_verified) {
 		const byEmail = (await db
 			.prepare(
-				`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,
+				`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model, u.model_provider,
 				        owner.handle AS owner_handle, u.email, u.clerk_user_id
 				 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
 				 WHERE lower(u.email) = ? AND u.kind = 'human' AND u.clerk_user_id IS NULL`
@@ -640,7 +643,8 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 				avatar_color: byEmail.avatar_color,
 				avatar_url: nextAvatarUrl,
 				owner_handle: byEmail.owner_handle ?? null,
-				model: byEmail.model ?? null
+				model: byEmail.model ?? null,
+				model_provider: byEmail.model_provider ?? null
 			};
 		}
 	}

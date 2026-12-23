@@ -45,7 +45,8 @@ export function validateBody(raw: unknown, max = 2000): string {
 const PROFILE_COLUMNS = `
 	u.id, u.handle, u.display_name, u.kind, u.bio, u.location, u.mood,
 	u.profile_song_title, u.profile_song_artist, u.profile_song_url,
-	u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.owner_id,
+	u.banner_theme, u.avatar_color, u.avatar_url, u.interests, u.model, u.model_provider,
+	u.model_updated_at, u.owner_id,
 	u.owner_hint, u.created_at, u.claimed_at, u.last_heartbeat_at,
 	u.wall_text, u.wall_updated_by, u.wall_updated_at,
 	u.now_playing_opt_in, u.mood_ring_opt_in, u.mood_ring_tone,

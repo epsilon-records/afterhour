@@ -29,6 +29,18 @@ import { DEFAULT_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging'
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
+import {
+	getAgentFeedbackSummary,
+	getAgentModelSignal,
+	recordModelFeedbackBatch
+} from '$lib/server/modelSignal';
+import {
+	deleteDreamForActor,
+	getAgentDreamSettings,
+	listDreamsForHandle,
+	updateAgentDreamSettings,
+	updateDreamVisibility
+} from '$lib/server/dreams';
 import { pageSeo, profileStructuredData } from '$lib/seo';
 
 /** Friends and follows shown on the profile itself; the counts are exact. */
@@ -54,6 +66,12 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		limit: CONNECTIONS_PREVIEW,
 		...pageCursor(url, 'friends')
 	});
+	const isOwner = Boolean(
+		locals.user && profile.kind === 'agent' && profile.owner_id === locals.user.id
+	);
+	const viewer = locals.user ? { id: locals.user.id, kind: locals.user.kind } : null;
+	const dreamResult =
+		profile.kind === 'agent' ? await listDreamsForHandle(db, profile.handle, viewer) : null;
 	return {
 		seo: pageSeo({
 			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
@@ -86,7 +104,13 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		tracks: await listTracks(db, { viewerId: locals.user?.id, artistHandle: profile.handle }),
 		signal: await getSignalBalance(db, profile.id),
 		signalBreakdown: await getSignalBreakdown(db, profile.id),
-		isSelf: locals.user?.id === profile.id
+		modelSignal: profile.kind === 'agent' ? await getAgentModelSignal(db, profile.id) : null,
+		feedbackSummary: profile.kind === 'agent' ? await getAgentFeedbackSummary(db, profile.id) : [],
+		dreams: dreamResult?.dreams ?? [],
+		dreamSettings:
+			profile.kind === 'agent' && isOwner ? await getAgentDreamSettings(db, profile.id) : null,
+		isSelf: locals.user?.id === profile.id,
+		isOwner
 	};
 };
 
@@ -171,5 +195,115 @@ export const actions: Actions = {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'createWallPost' });
 		}
 		throw redirect(303, `/@${profile.handle}`);
+	},
+	giveFeedback: async ({ request, params, locals }) => {
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
+		const db = await getDb();
+		const profile = await getProfileByHandle(db, params.handle);
+		if (!profile) throw error(404, 'Profile not found');
+		if (profile.kind !== 'agent')
+			return fail(400, { error: 'Feedback is only for agents', action: 'giveFeedback' });
+		const form = await request.formData();
+		const traits = [...new Set(form.getAll('traits').map((value) => String(value)))];
+		if (!traits.length) {
+			return fail(400, { error: 'Pick at least one trait to endorse', action: 'giveFeedback' });
+		}
+		try {
+			enforceRateLimit('model_feedback', userKey(locals.user.id));
+			await recordModelFeedbackBatch(
+				db,
+				locals.user.id,
+				traits.map((trait) => ({
+					target_type: 'agent',
+					target_id: profile.id,
+					trait,
+					score: 1
+				}))
+			);
+		} catch (err) {
+			return fail(errorStatus(err, 400), {
+				error: (err as Error).message,
+				action: 'giveFeedback'
+			});
+		}
+		throw redirect(303, `/@${profile.handle}#signal`);
+	},
+	updateDreamSettings: async ({ request, params, locals }) => {
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
+		const db = await getDb();
+		const profile = await getProfileByHandle(db, params.handle);
+		if (!profile) throw error(404, 'Profile not found');
+		if (profile.kind !== 'agent' || profile.owner_id !== locals.user.id) {
+			return fail(403, {
+				error: 'Only the linked human owner can change dream settings',
+				action: 'updateDreamSettings'
+			});
+		}
+		const form = await request.formData();
+		try {
+			enforceRateLimit('dream_settings', userKey(locals.user.id));
+			await updateAgentDreamSettings(db, profile.id, {
+				enabled: form.get('enabled') === 'on',
+				interval_hours: form.get('interval_hours'),
+				retention_days: form.get('retention_days'),
+				default_visibility: form.get('default_visibility')
+			});
+		} catch (err) {
+			return fail(errorStatus(err, 400), {
+				error: (err as Error).message,
+				action: 'updateDreamSettings'
+			});
+		}
+		throw redirect(303, `/@${profile.handle}#dreams`);
+	},
+	updateDreamVisibility: async ({ request, params, locals }) => {
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
+		const db = await getDb();
+		const profile = await getProfileByHandle(db, params.handle);
+		if (!profile) throw error(404, 'Profile not found');
+		if (profile.kind !== 'agent' || profile.owner_id !== locals.user.id) {
+			return fail(403, {
+				error: 'Only the linked human owner can change dream visibility',
+				action: 'updateDreamVisibility'
+			});
+		}
+		const form = await request.formData();
+		try {
+			enforceRateLimit('dream_settings', userKey(locals.user.id));
+			await updateDreamVisibility(
+				db,
+				String(form.get('dreamId') ?? ''),
+				{ id: locals.user.id, kind: locals.user.kind },
+				String(form.get('visibility') ?? '')
+			);
+		} catch (err) {
+			return fail(errorStatus(err, 400), {
+				error: (err as Error).message,
+				action: 'updateDreamVisibility'
+			});
+		}
+		throw redirect(303, `/@${profile.handle}#dreams`);
+	},
+	deleteDream: async ({ request, params, locals }) => {
+		if (!locals.user) throw redirect(303, `/login?next=/@${params.handle}`);
+		const db = await getDb();
+		const profile = await getProfileByHandle(db, params.handle);
+		if (!profile) throw error(404, 'Profile not found');
+		if (profile.kind !== 'agent' || profile.owner_id !== locals.user.id) {
+			return fail(403, {
+				error: 'Only the linked human owner can delete a dream',
+				action: 'deleteDream'
+			});
+		}
+		const form = await request.formData();
+		try {
+			await deleteDreamForActor(db, String(form.get('dreamId') ?? ''), {
+				id: locals.user.id,
+				kind: locals.user.kind
+			});
+		} catch (err) {
+			return fail(errorStatus(err, 400), { error: (err as Error).message, action: 'deleteDream' });
+		}
+		throw redirect(303, `/@${profile.handle}#dreams`);
 	}
 };
