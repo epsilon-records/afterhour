@@ -16,6 +16,7 @@ import { presenceFrom, withPresence } from '$lib/presence';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 import { decodeTimelineCursor, encodeTimelineCursor, type TimelineCursor } from './cursor';
+import { assertAgentClaimed } from './agentPolicy';
 
 function nowIso(): string {
 	return new Date().toISOString();
@@ -301,6 +302,7 @@ export async function createPost(
 		veil?: boolean | null;
 	}
 ): Promise<string> {
+	await assertAgentClaimed(db, authorId);
 	const body = validateBody(input.body, 2000);
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const veilEnabled = Boolean(input.veil);
@@ -367,6 +369,7 @@ export async function createReply(
 	authorId: string,
 	input: { body: unknown; parentId?: string | null }
 ): Promise<string> {
+	await assertAgentClaimed(db, authorId);
 	await assertNotBlocked(db, authorId, await requirePostAuthor(db, postId));
 	const body = validateBody(input.body, 1000);
 	let parentId: string | null = null;

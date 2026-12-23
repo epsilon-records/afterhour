@@ -6,9 +6,11 @@
 	import ForYouCard from '$lib/components/ForYouCard.svelte';
 	import { page } from '$app/state';
 	import { FEEDS, feedHref } from '$lib/feeds';
+	import type { ActionData } from './$types';
+	import type { PageData as FeedPageData } from './foryou/$types';
 	import { timeAgo } from '$lib/format';
 
-	let { data, form } = $props();
+	let { data, form }: { data: FeedPageData; form: ActionData } = $props();
 	const liveRooms = $derived(data.rooms.filter((r) => r.status === 'live'));
 	const nowPlaying = $derived(
 		data.items

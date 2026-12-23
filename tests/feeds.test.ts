@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { closeDb, createDb, getDb, type Db } from '../src/lib/server/db';
+import { closeDb, getDb, type Db } from '../src/lib/server/db';
 import { blockUser } from '../src/lib/server/blocks';
 import { decodeForYouCursor, encodeForYouCursor } from '../src/lib/server/cursor';
 import {
@@ -82,6 +82,24 @@ async function rejection(run: () => unknown): Promise<any> {
 	throw new Error('Expected a rejection');
 }
 
+async function resetData(): Promise<void> {
+	const tables = await db
+		.prepare("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
+		.all<{ tablename: string }>();
+	if (tables.length) {
+		await db.exec(`TRUNCATE TABLE ${tables.map((t) => `"${t.tablename}"`).join(', ')} CASCADE`);
+	}
+}
+
+beforeAll(async () => {
+	process.env.DATABASE_URL = 'memory://afterhour-feeds-test';
+	db = await getDb();
+});
+
+afterAll(async () => {
+	await closeDb();
+});
+
 beforeEach(() => {
 	resetFeedSignalMemory();
 	resetRateLimits();
@@ -89,7 +107,6 @@ beforeEach(() => {
 
 describe('Timeline', () => {
 	beforeAll(async () => {
-		db = await createDb();
 		for (const id of ['ann', 'bob', 'eve']) await user(id);
 	});
 
@@ -154,7 +171,7 @@ describe('Timeline', () => {
 
 describe('For You feed', () => {
 	beforeEach(async () => {
-		db = await createDb();
+		await resetData();
 		for (const id of ['viewer', 'ann', 'bob', 'eve']) await user(id);
 	});
 
@@ -308,7 +325,7 @@ describe('For You feed', () => {
 
 describe('anonymous feed signals', () => {
 	beforeEach(async () => {
-		db = await createDb();
+		await resetData();
 		for (const id of ['viewer', 'ann']) await user(id);
 		await post('p1', 'ann', at(1));
 		await track('t1', 'ann', at(1));
@@ -399,16 +416,10 @@ describe('feed routes', () => {
 	});
 
 	beforeAll(async () => {
-		await closeDb();
-		process.env.DATABASE_URL = 'memory://afterhour-feeds-test';
-		db = await getDb();
+		await resetData();
 		for (const id of ['viewer', 'ann', 'bob']) await user(id);
 		for (let i = 0; i < 30; i++) await post(`p${i}`, 'ann', at(i, Date.now()));
 		await track('t1', 'ann', at(1, Date.now()));
-	});
-
-	afterAll(async () => {
-		await closeDb();
 	});
 
 	it('serves Timeline at / with working older links', async () => {

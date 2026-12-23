@@ -4,4 +4,4 @@
 	let { data } = $props();
 </script>
 
-<HomePage {data} form={null} params={{}} />
+<HomePage {data} form={null} />

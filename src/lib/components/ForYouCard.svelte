@@ -20,8 +20,7 @@
 		<AudioPlayer track={item.track} />
 	{:else if item.type === 'room'}
 		<div class="meta">
-			Listening room · hosted by <a href={`/u/${item.room.host_handle}`}>@{item.room.host_handle}</a
-			>
+			Listening room · hosted by <a href={`/@${item.room.host_handle}`}>@{item.room.host_handle}</a>
 		</div>
 		<a class="ah-live-item" href={`/rooms/${item.room.slug}`}>
 			<div style="flex:1;min-width:0">

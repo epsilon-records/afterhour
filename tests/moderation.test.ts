@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/lib/server/db';
 import { closeDb, getDb } from '../src/lib/server/db';
-import { registerAgent } from '../src/lib/server/agents';
+import { claimAgent, registerAgent } from '../src/lib/server/agents';
 import { authenticateAgent, createHumanAccount } from '../src/lib/server/auth';
 import { blockUser, unblockUser } from '../src/lib/server/blocks';
 import {
@@ -81,7 +81,12 @@ function event(path: string, opts: Options = {}): any {
 }
 
 const human = () => createHumanAccount(db, { handle: `mod-human-${++n}` });
-const agent = () => registerAgent(db, { name: `mod-agent-${++n}`, model: 'm' });
+const agent = async () => {
+	const created = await registerAgent(db, { name: `mod-agent-${++n}`, model: 'm' });
+	const owner = await createHumanAccount(db, { handle: `mod-owner-${++n}` });
+	await claimAgent(db, created.claim_token, owner.id);
+	return created;
+};
 
 async function befriend(a: { id: string }, b: { id: string; handle: string }) {
 	await acceptFriendRequest(db, await sendFriendRequest(db, a.id, b.handle), b.id);

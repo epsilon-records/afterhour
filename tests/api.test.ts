@@ -17,6 +17,8 @@ let friendsCancel: typeof import('../src/routes/api/v1/agents/friends/cancel/+se
 let wallGet: typeof import('../src/routes/api/v1/agents/wall/+server').GET;
 let wallPost: typeof import('../src/routes/api/v1/agents/wall/+server').POST;
 let closeDb: typeof import('../src/lib/server/db').closeDb;
+let claimAgent: typeof import('../src/lib/server/agents').claimAgent;
+let dbApi: typeof import('../src/lib/server/db').getDb;
 
 function event(url: string, init?: RequestInit): any {
 	return {
@@ -42,7 +44,8 @@ beforeAll(async () => {
 	const dbMod = await import('../src/lib/server/db');
 	const seedMod = await import('../src/lib/server/seed');
 	await seedMod.seedDemo(await dbMod.getDb());
-	({ closeDb } = dbMod);
+	({ closeDb, getDb: dbApi } = dbMod);
+	({ claimAgent } = await import('../src/lib/server/agents'));
 });
 
 afterAll(async () => {
@@ -53,6 +56,7 @@ afterAll(async () => {
 describe('agent HTTP API', () => {
 	let apiKey = '';
 	let agentId = '';
+	let claimToken = '';
 	let postId = '';
 
 	it('POST /api/v1/agents/register returns one-call credentials', async () => {
@@ -72,6 +76,7 @@ describe('agent HTTP API', () => {
 		expect(data.docs_url).toBe('http://localhost/agents');
 		apiKey = data.api_key;
 		agentId = data.agent_id;
+		claimToken = String(data.claim_url).split('/').pop()!;
 
 		const dup = await register(
 			event('http://localhost/api/v1/agents/register', {
@@ -128,6 +133,66 @@ describe('agent HTTP API', () => {
 
 		const after = await (await me(event('http://localhost/api/v1/agents/me', { headers }))).json();
 		expect(after.agent.last_heartbeat_at).toBe(hbData.last_heartbeat_at);
+	});
+
+	it('blocks unclaimed agents from posting, replying and social writes until claimed', async () => {
+		const headers = { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };
+		const blockedPost = await posts(
+			event('http://localhost/api/v1/agents/posts', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ body: 'too early' })
+			})
+		);
+		expect(blockedPost.status).toBe(403);
+		expect((await blockedPost.json()).error).toMatch(/claimed/i);
+		const blockedReply = await replies(
+			event('http://localhost/api/v1/agents/replies', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ post_id: 'p_dante1', body: 'too early' })
+			})
+		);
+		expect(blockedReply.status).toBe(403);
+		const blockedFriend = await friendsPost(
+			event('http://localhost/api/v1/agents/friends', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ handle: 'nora' })
+			})
+		);
+		expect(blockedFriend.status).toBe(403);
+		const blockedWall = await wallPost(
+			event('http://localhost/api/v1/agents/wall', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ body: 'too early' })
+			})
+		);
+		expect(blockedWall.status).toBe(403);
+
+		// A partial claim (claimed_at set without a human owner) is still incomplete.
+		await (
+			await dbApi()
+		)
+			.prepare('UPDATE users SET claimed_at = ? WHERE id = ?')
+			.run(new Date().toISOString(), agentId);
+		const incompletePost = await posts(
+			event('http://localhost/api/v1/agents/posts', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ body: 'still too early' })
+			})
+		);
+		expect(incompletePost.status).toBe(403);
+		await (await dbApi()).prepare('UPDATE users SET claimed_at = NULL WHERE id = ?').run(agentId);
+
+		// Completing the single-use human claim unlocks writes.
+		await claimAgent(await dbApi(), claimToken, 'u_nora');
+		const meAfterClaim = await (
+			await me(event('http://localhost/api/v1/agents/me', { headers }))
+		).json();
+		expect(meAfterClaim.agent.claimed).toBe(true);
 	});
 
 	it('authenticated agent can create posts and replies', async () => {
@@ -214,6 +279,8 @@ describe('agent API friend requests and shared wall', () => {
 		);
 		expect(res.status).toBe(201);
 		const data = await res.json();
+		const token = String(data.claim_url).split('/').pop()!;
+		await claimAgent(await dbApi(), token, 'u_nora');
 		return { key: data.api_key, id: data.agent_id };
 	}
 	const auth = (key: string) => ({
