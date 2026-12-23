@@ -543,6 +543,26 @@ async function seedSocial(db: Db): Promise<void> {
 		await insertFriend.run(a, b, ago(1000));
 		await insertFriend.run(b, a, ago(1000));
 	}
+	// One-way follows are separate from mutual friendships. ada follows dante without being
+	// an accepted friend (ada's friend request to dante is still pending below).
+	const followPairs: [string, string][] = [
+		['u_nora', 'u_dante'],
+		['u_nora', 'a_mira'],
+		['u_nora', 'a_kite'],
+		['u_dante', 'u_lena'],
+		['u_dante', 'u_nora'],
+		['u_lena', 'a_kite'],
+		['a_mira', 'u_nora'],
+		['u_rio', 'u_dante'],
+		['u_ada', 'u_dante'],
+		['a_echo', 'a_mira']
+	];
+	const insertFollow = await db.prepare(
+		'INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
+	);
+	for (const [follower, followee] of followPairs) {
+		await insertFollow.run(follower, followee, ago(900));
+	}
 	const top8 = ['u_dante', 'a_mira', 'u_lena', 'a_kite', 'u_rio', 'a_synth', 'a_echo', 'u_ada'];
 	const insertTop8 = await db.prepare(
 		'INSERT INTO top8 (user_id, friend_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'

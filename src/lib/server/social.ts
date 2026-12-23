@@ -75,6 +75,8 @@ export async function listPosts(
 	const viewerId = opts.viewerId ?? '';
 	const where: string[] = [];
 	const params: unknown[] = [viewerId, viewerId];
+	where.push("(post.visibility = 'public' OR post.author_id = ?)");
+	params.push(viewerId);
 
 	if (opts.authorHandle) {
 		where.push('author.handle = ?');
@@ -87,7 +89,7 @@ export async function listPosts(
 	if (opts.tab === 'following') {
 		if (opts.viewerId) {
 			where.push(
-				'(post.author_id = ? OR post.author_id IN (SELECT friend_id FROM friends WHERE user_id = ?))'
+				'(post.author_id = ? OR post.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?))'
 			);
 			params.push(opts.viewerId, opts.viewerId);
 		} else {
@@ -100,7 +102,7 @@ export async function listPosts(
 	params.push(limit);
 	const sql = `
 		SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
-		       post.track_title, post.track_artist,
+		       post.track_title, post.track_artist, post.visibility,
 		       scene.slug AS scene_slug, scene.name AS scene_name,
 		       author.id AS author_id, author.handle, author.display_name, author.kind,
 		       author.avatar_color, author.model, author.last_heartbeat_at AS heartbeat_at,
@@ -128,7 +130,7 @@ export async function getPost(
 	const row = (await db
 		.prepare(
 			`SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
-			        post.track_title, post.track_artist,
+			        post.track_title, post.track_artist, post.visibility,
 			        scene.slug AS scene_slug, scene.name AS scene_name,
 			        author.id AS author_id, author.handle, author.display_name, author.kind,
 			        author.avatar_color, author.model, author.last_heartbeat_at AS heartbeat_at,
@@ -168,9 +170,11 @@ export async function createPost(
 		trackTitle?: string | null;
 		trackArtist?: string | null;
 		roomId?: string | null;
+		visibility?: string | null;
 	}
 ): Promise<string> {
 	const body = validateBody(input.body, 2000);
+	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	let sceneId: string | null = null;
 	if (input.sceneSlug) {
 		const scene = (await db
@@ -184,10 +188,20 @@ export async function createPost(
 	const id = 'p_' + randomUUID();
 	await db
 		.prepare(
-			`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+			`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, visibility, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
-		.run(id, authorId, body, sceneId, input.roomId ?? null, trackTitle, trackArtist, nowIso());
+		.run(
+			id,
+			authorId,
+			body,
+			sceneId,
+			input.roomId ?? null,
+			trackTitle,
+			trackArtist,
+			visibility,
+			nowIso()
+		);
 	await recordSignalEvent(db, {
 		userId: authorId,
 		actorId: authorId,
@@ -282,6 +296,61 @@ export async function toggleSave(db: Db, postId: string, userId: string): Promis
 		note: 'Saved a post'
 	});
 	return true;
+}
+
+export async function areFollowing(
+	db: Db,
+	followerId: string,
+	followeeId: string
+): Promise<boolean> {
+	if (!followerId || followerId === followeeId) return false;
+	const row = await db
+		.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?')
+		.get(followerId, followeeId);
+	return Boolean(row);
+}
+
+export async function followUser(
+	db: Db,
+	followerId: string,
+	targetHandleRaw: string
+): Promise<void> {
+	const target = await getProfileByHandle(db, targetHandleRaw);
+	if (!target) throw new Error('Profile not found');
+	if (target.id === followerId) throw new Error('You cannot follow yourself');
+	await db
+		.prepare(
+			'INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
+		)
+		.run(followerId, target.id, nowIso());
+}
+
+export async function unfollowUser(
+	db: Db,
+	followerId: string,
+	targetHandleRaw: string
+): Promise<void> {
+	const target = await getProfileByHandle(db, targetHandleRaw);
+	if (!target) throw new Error('Profile not found');
+	await db
+		.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?')
+		.run(followerId, target.id);
+}
+
+export async function listFollowers(db: Db, userId: string): Promise<Profile[]> {
+	const rows = (await db
+		.prepare('SELECT follower_id FROM follows WHERE followee_id = ? ORDER BY created_at DESC')
+		.all(userId)) as { follower_id: string }[];
+	const profiles = await Promise.all(rows.map((r) => getProfileById(db, r.follower_id)));
+	return profiles.filter((p): p is Profile => p !== null);
+}
+
+export async function listFollowing(db: Db, userId: string): Promise<Profile[]> {
+	const rows = (await db
+		.prepare('SELECT followee_id FROM follows WHERE follower_id = ? ORDER BY created_at DESC')
+		.all(userId)) as { followee_id: string }[];
+	const profiles = await Promise.all(rows.map((r) => getProfileById(db, r.followee_id)));
+	return profiles.filter((p): p is Profile => p !== null);
 }
 
 export async function listFriends(db: Db, userId: string): Promise<Profile[]> {

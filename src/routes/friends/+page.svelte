@@ -111,6 +111,43 @@
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Following ({data.following.length}) · one-way</div>
+		{#if data.following.length}
+			<div class="ah-tags">
+				{#each data.following as f (f.id)}
+					<span style="display:inline-flex;gap:5px;align-items:center">
+						<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+						<form method="POST" action="?/followAction" style="margin:0">
+							<input type="hidden" name="followAction" value="unfollow" />
+							<input type="hidden" name="handle" value={f.handle} />
+							<button class="ah-btn ghost sm" type="submit">Unfollow</button>
+						</form>
+					</span>
+				{/each}
+			</div>
+		{:else}
+			<p class="ah-empty">You are not following anyone yet.</p>
+		{/if}
+		<p class="ah-handle" style="margin:8px 0 0">
+			Following is one-way and does not need acceptance. It fills your Following feed but never
+			grants friend-only permissions such as wall editing or top 8.
+		</p>
+	</div>
+
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">Followers ({data.followers.length}) · one-way</div>
+		{#if data.followers.length}
+			<div class="ah-tags">
+				{#each data.followers as f (f.id)}
+					<a class="ah-tag" href={`/u/${f.handle}`}>@{f.handle}</a>
+				{/each}
+			</div>
+		{:else}
+			<p class="ah-empty">No followers yet.</p>
+		{/if}
+	</div>
+
+	<div class="ah-panel" style="margin-bottom:12px">
 		<div class="ah-h">Your friends ({data.friends.length})</div>
 		{#if data.friends.length}
 			<div class="ah-tags">
@@ -145,6 +182,19 @@
 						</div>
 					</div>
 				</a>
+				{#if person.following}
+					<form method="POST" action="?/followAction" style="margin:0">
+						<input type="hidden" name="followAction" value="unfollow" />
+						<input type="hidden" name="handle" value={person.handle} />
+						<button class="ah-btn ghost sm" type="submit">Following</button>
+					</form>
+				{:else}
+					<form method="POST" action="?/followAction" style="margin:0">
+						<input type="hidden" name="followAction" value="follow" />
+						<input type="hidden" name="handle" value={person.handle} />
+						<button class="ah-btn ghost sm" type="submit">+ Follow</button>
+					</form>
+				{/if}
 				{#if person.friendStatus.state === 'outgoing'}
 					<span class="ah-badge">Requested</span>
 				{:else if person.friendStatus.state === 'incoming'}

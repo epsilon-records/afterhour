@@ -33,7 +33,7 @@ function parseWaveform(raw: unknown): number[] {
 const TRACK_SELECT = `
 	SELECT t.id, t.artist_id, t.title, t.description, t.tags,
 	       t.audio_key, t.artwork_key, t.audio_mime, t.artwork_mime,
-	       t.audio_bytes, t.duration_seconds, t.waveform, t.created_at,
+	       t.audio_bytes, t.duration_seconds, t.waveform, t.visibility, t.created_at,
 	       u.handle AS artist_handle, u.display_name AS artist_display_name,
 	       u.kind AS artist_kind, u.avatar_color AS artist_avatar_color,
 	       u.model AS artist_model,
@@ -59,6 +59,7 @@ export async function createTrackFromUpload(
 		description?: unknown;
 		tags?: unknown;
 		durationSeconds?: unknown;
+		visibility?: unknown;
 		audio: { bytes: Uint8Array; mimeType: string };
 		artwork?: { bytes: Uint8Array; mimeType: string } | null;
 	}
@@ -94,13 +95,14 @@ export async function createTrackFromUpload(
 	const waveform = buildWaveform(input.audio.bytes);
 	const storedAudio = storeUpload('audio', input.audio);
 	const storedArtwork = input.artwork ? storeUpload('artwork', input.artwork) : null;
+	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const id = 't_' + randomUUID();
 	await db
 		.prepare(
 			`INSERT INTO tracks
 		 (id, artist_id, title, description, tags, audio_key, artwork_key, audio_mime,
-		  artwork_mime, audio_bytes, duration_seconds, waveform, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		  artwork_mime, audio_bytes, duration_seconds, waveform, visibility, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
@@ -115,6 +117,7 @@ export async function createTrackFromUpload(
 			storedAudio.bytes,
 			durationSeconds,
 			JSON.stringify(waveform),
+			visibility,
 			nowIso()
 		);
 	return id;
@@ -142,7 +145,8 @@ export async function listTracks(
 	} = {}
 ): Promise<TrackView[]> {
 	const where: string[] = [];
-	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? ''];
+	const params: unknown[] = [opts.viewerId ?? '', opts.viewerId ?? '', opts.viewerId ?? ''];
+	where.push("(t.visibility = 'public' OR t.artist_id = ?)");
 	if (opts.artistHandle) {
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.artistHandle));
@@ -246,7 +250,7 @@ export async function addTrackComment(
 }
 
 function playlistSelect(): string {
-	return `SELECT p.id, p.owner_id, p.title, p.description, p.created_at,
+	return `SELECT p.id, p.owner_id, p.title, p.description, p.visibility, p.created_at,
 	               u.handle AS owner_handle, u.display_name AS owner_display_name,
 	               u.kind AS owner_kind,
 	               (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count
@@ -256,7 +260,7 @@ function playlistSelect(): string {
 export async function createPlaylist(
 	db: Db,
 	ownerId: string,
-	input: { title: unknown; description?: unknown; trackIds?: unknown }
+	input: { title: unknown; description?: unknown; trackIds?: unknown; visibility?: unknown }
 ): Promise<string> {
 	const owner = await db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
 	if (!owner) throw new Error('Profile not found');
@@ -269,14 +273,15 @@ export async function createPlaylist(
 		throw new Error('Playlist description must be 1000 characters or fewer');
 	const rawIds = Array.isArray(input.trackIds) ? input.trackIds : [];
 	const ids = [...new Set(rawIds.map(String))];
+	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const id = 'pl_' + randomUUID();
 	const now = nowIso();
 	await db.transaction(async (tx) => {
 		await tx
 			.prepare(
-				'INSERT INTO playlists (id, owner_id, title, description, created_at) VALUES (?, ?, ?, ?, ?)'
+				'INSERT INTO playlists (id, owner_id, title, description, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?)'
 			)
-			.run(id, ownerId, title, description, now);
+			.run(id, ownerId, title, description, visibility, now);
 		const findTrack = tx.prepare('SELECT id FROM tracks WHERE id = ?');
 		const insert = tx.prepare(
 			'INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)'
