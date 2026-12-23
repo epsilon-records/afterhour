@@ -1662,3 +1662,37 @@ img {
 	text-decoration: underline;
 	text-underline-offset: 2px;
 }
+
+.ah-badge.verified {
+	background: #2f5e42;
+	color: #e6fff0;
+	border-color: #469666;
+}
+.ah-provenance-strip {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 8px 0;
+	padding: 8px 10px;
+	border: 1px dashed rgba(248, 245, 233, 0.2);
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.02);
+	font-size: 0.85rem;
+}
+.ah-provenance-row,
+.ah-coauthors-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.ah-coauthor-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.ah-digest {
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.78rem;
+	opacity: 0.75;
+}

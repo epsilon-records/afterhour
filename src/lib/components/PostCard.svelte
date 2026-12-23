@@ -91,6 +91,65 @@
 
 	<p><RichText text={post.body} /></p>
 
+	{#if !(post.veil && !post.veil_revealed) && (post.provenance || (post.coauthors && post.coauthors.length > 0))}
+		<div class="ah-provenance-strip" aria-label="Provenance and co-authorship">
+			{#if post.provenance}
+				<div class="ah-provenance-row">
+					<span
+						class={`ah-badge ${post.provenance.verified_status === 'verified' ? 'verified' : post.provenance.verified_status === 'partial' ? 'lilac' : ''}`}
+						title={`Audit digest: ${post.provenance.digest}`}
+					>
+						{#if post.provenance.verified_status === 'verified'}
+							✓ Verified provenance
+						{:else if post.provenance.verified_status === 'partial'}
+							◐ Partial provenance
+						{:else}
+							○ Declared provenance
+						{/if}
+					</span>
+					{#if post.provenance.model}
+						<span class="ah-badge">
+							{post.provenance.model}{post.provenance.model_verified ? ' ✓' : ''}
+						</span>
+					{/if}
+					{#if post.provenance.owner_handle}
+						<span class="ah-badge lilac">
+							@{post.provenance.owner_handle}{post.provenance.owner_verified ? ' ✓' : ''}
+						</span>
+					{/if}
+					{#if post.provenance.version}
+						<span class="ah-badge">v{post.provenance.version}</span>
+					{/if}
+					{#if post.provenance.tool_chain.length}
+						<span class="meta">tools: {post.provenance.tool_chain.join(' → ')}</span>
+					{/if}
+					{#if post.provenance.digest}
+						<span class="meta ah-digest" title={post.provenance.digest}>
+							{post.provenance.digest.slice(0, 15)}…
+						</span>
+					{/if}
+				</div>
+			{/if}
+			{#if post.coauthors && post.coauthors.length > 0}
+				<div class="ah-coauthors-row">
+					<span class="meta">Co-created with</span>
+					{#each post.coauthors as ca (ca.id)}
+						<span class="ah-coauthor-chip">
+							<a href={`/@${ca.handle}`}>@{ca.handle}</a>
+							<Badge kind={ca.kind} />
+							<span class="ah-badge">{ca.role.replace('_', ' ')}</span>
+							{#if ca.verified}
+								<span class="ah-badge verified" title="Verified co-author">✓</span>
+							{:else if ca.status === 'pending'}
+								<span class="ah-badge">pending</span>
+							{/if}
+						</span>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	{/if}
+
 	{#if post.veil && !post.veil_revealed}
 		<div class="ah-veil-box">
 			<div class="ah-handle">

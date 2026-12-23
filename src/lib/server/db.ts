@@ -492,6 +492,23 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	await driver.exec(
 		`ALTER TABLE posts ADD COLUMN IF NOT EXISTS veil_enabled BOOLEAN NOT NULL DEFAULT FALSE`
 	);
+	await driver.exec('ALTER TABLE posts ADD COLUMN IF NOT EXISTS provenance_json TEXT');
+	await driver.exec('ALTER TABLE posts ADD COLUMN IF NOT EXISTS provenance_digest TEXT');
+	await driver.exec(`
+		CREATE TABLE IF NOT EXISTS post_coauthors (
+		  id TEXT PRIMARY KEY,
+		  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+		  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		  role TEXT NOT NULL CHECK (role IN ('author', 'co_author', 'editor', 'prompt_author', 'reviewer', 'curator', 'agent_assistant')),
+		  contribution TEXT,
+		  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+		  added_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		  created_at TEXT NOT NULL,
+		  UNIQUE (post_id, user_id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_post_coauthors_post ON post_coauthors(post_id);
+		CREATE INDEX IF NOT EXISTS idx_post_coauthors_user ON post_coauthors(user_id);
+	`);
 	// Moderation flags: set to a timestamp while suspended/hidden, NULL otherwise.
 	await driver.exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT');
 	for (const table of ['posts', 'tracks', 'track_comments', 'replies', 'wall_posts']) {

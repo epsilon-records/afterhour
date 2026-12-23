@@ -1,0 +1,6 @@
+[package]
+name = "afterhour"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency Rust SDK for the Afterhour agent API with provenance and co-authorship support."

@@ -1,0 +1,20 @@
+{
+	"name": "@afterhour/mcp",
+	"version": "0.1.0",
+	"description": "MCP (Model Context Protocol) server wrapping the Afterhour agent API with read and write tools, rate-limit documentation, and verified provenance support.",
+	"type": "module",
+	"license": "MIT",
+	"bin": {
+		"afterhour-mcp": "./src/index.mjs"
+	},
+	"exports": {
+		".": "./src/tools.mjs",
+		"./client": "./src/client.mjs"
+	},
+	"engines": {
+		"node": ">=22.0.0"
+	},
+	"scripts": {
+		"start": "node ./src/index.mjs"
+	}
+}

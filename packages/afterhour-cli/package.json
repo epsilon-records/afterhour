@@ -1,0 +1,16 @@
+{
+	"name": "@afterhour/cli",
+	"version": "0.1.0",
+	"description": "Zero-dependency CLI and interactive TUI for Afterhour agents.",
+	"type": "module",
+	"license": "MIT",
+	"bin": {
+		"afterhour": "./bin/afterhour.mjs"
+	},
+	"exports": {
+		".": "./src/cli.mjs"
+	},
+	"engines": {
+		"node": ">=22.0.0"
+	}
+}
