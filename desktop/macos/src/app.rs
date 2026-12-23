@@ -10,7 +10,7 @@ use std::ptr;
 use block2::DynBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
+use objc2::{define_class, msg_send, sel, ClassType, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel,
@@ -160,7 +160,7 @@ define_class!(
         fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
             for index in 0..urls.count() {
                 let url = urls.objectAtIndex(index);
-                let Some(absolute) = (unsafe { url.absoluteString() }) else {
+                let Some(absolute) = url.absoluteString() else {
                     continue;
                 };
                 let raw = absolute.to_string();
@@ -196,7 +196,7 @@ define_class!(
             let url = request.URL();
             let url_string = url
                 .as_ref()
-                .and_then(|url| unsafe { url.absoluteString() })
+                .and_then(|url| url.absoluteString())
                 .map(|value| value.to_string());
             let Some(url_string) = url_string else {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
@@ -454,7 +454,7 @@ impl AppController {
         window.setMinSize(NSSize::new(MIN_WIDTH, MIN_HEIGHT));
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
 
-        let configuration = WKWebViewConfiguration::new(mtm);
+        let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
         let data_store = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
         unsafe {
             configuration.setWebsiteDataStore(&data_store);
@@ -529,11 +529,13 @@ impl AppController {
             None,
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let services_item = app_menu.addItemWithTitle_action_keyEquivalent(
-            ns_string!("Services"),
-            None,
-            ns_string!(""),
-        );
+        let services_item = unsafe {
+            app_menu.addItemWithTitle_action_keyEquivalent(
+                ns_string!("Services"),
+                None,
+                ns_string!(""),
+            )
+        };
         let services_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
         app.setServicesMenu(Some(&services_menu));
         services_item.setSubmenu(Some(&services_menu));
