@@ -10,6 +10,8 @@ import {
 	toggleTrackLike,
 	toggleTrackRepost
 } from '$lib/server/music';
+import { errorStatus } from '$lib/server/errors';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
@@ -36,7 +38,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 			]
 		}),
 		track,
-		comments: await listTrackComments(db, track.id),
+		comments: await listTrackComments(db, track.id, locals.user?.id),
 		playlists: locals.user ? await listPlaylists(db, locals.user.handle) : [],
 		isOwner: locals.user?.id === track.artist_id
 	};
@@ -48,7 +50,7 @@ export const actions: Actions = {
 		try {
 			await toggleTrackLike(await getDb(), params.id, locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, `/tracks/${params.id}`);
 	},
@@ -57,7 +59,7 @@ export const actions: Actions = {
 		try {
 			await toggleTrackRepost(await getDb(), params.id, locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, `/tracks/${params.id}`);
 	},
@@ -65,12 +67,13 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		const form = await request.formData();
 		try {
+			enforceRateLimit('reply', userKey(locals.user.id));
 			await addTrackComment(await getDb(), params.id, locals.user.id, {
 				body: form.get('body'),
 				timestampSeconds: form.get('timestampSeconds')
 			});
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, `/tracks/${params.id}`);
 	},
@@ -85,7 +88,7 @@ export const actions: Actions = {
 				params.id
 			);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, `/tracks/${params.id}`);
 	}

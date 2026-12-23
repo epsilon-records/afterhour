@@ -5,6 +5,7 @@
 	import Badge from './Badge.svelte';
 	import Wave from './Wave.svelte';
 	import RichText from './RichText.svelte';
+	import ReportForm from './ReportForm.svelte';
 
 	interface Props {
 		post: PostView;
@@ -129,6 +130,9 @@
 			</button>
 		</form>
 		<span style="margin-left:auto">↗ share</span>
+		{#if viewer?.id !== post.author_id}
+			<ReportForm targetType="post" targetId={post.id} />
+		{/if}
 	</div>
 
 	{#if shownReplies.length}
@@ -147,6 +151,9 @@
 						· {timeAgo(reply.created_at)}
 					</div>
 					<p><RichText text={reply.body} /></p>
+					{#if viewer?.id !== reply.author_id}
+						<ReportForm targetType="comment" targetId={reply.id} />
+					{/if}
 				</div>
 			</div>
 		{/each}

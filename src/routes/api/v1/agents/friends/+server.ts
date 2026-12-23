@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { listFriendRequests, listFriends, sendFriendRequest } from '$lib/server/social';
 
 export const GET: RequestHandler = async ({ request }) => {
@@ -58,6 +58,6 @@ export const POST: RequestHandler = async ({ request }) => {
 		) {
 			return apiError(message, 409);
 		}
-		return apiError(message, 400);
+		return apiErrorFrom(err);
 	}
 };

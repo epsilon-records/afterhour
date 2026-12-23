@@ -13,6 +13,7 @@ import type {
 	WallView
 } from '$lib/types';
 import { recordSignalEvent } from './signal';
+import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 
 function nowIso(): string {
 	return new Date().toISOString();
@@ -44,7 +45,7 @@ export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Pro
 			 FROM users u
 			 LEFT JOIN users owner ON owner.id = u.owner_id
 			 LEFT JOIN users wall_editor ON wall_editor.id = u.wall_updated_by
-			 WHERE u.handle = ?`
+			 WHERE u.handle = ? AND u.suspended_at IS NULL`
 		)
 		.get(handle)) as
 		(Profile & { claimed_by_handle: string | null; wall_editor_handle: string | null }) | undefined;
@@ -77,6 +78,11 @@ export async function listPosts(
 	const params: unknown[] = [viewerId, viewerId, viewerId, viewerId];
 	where.push("(post.visibility = 'public' OR post.author_id = ?)");
 	params.push(viewerId);
+	where.push('post.hidden_at IS NULL AND author.suspended_at IS NULL');
+	if (viewerId) {
+		where.push(notBlockedSql('post.author_id'));
+		params.push(viewerId, viewerId);
+	}
 
 	if (opts.authorHandle) {
 		where.push('author.handle = ?');
@@ -112,7 +118,8 @@ export async function listPosts(
 		       owner.handle AS owner_handle,
 		       (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 		       (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
-		       (SELECT COUNT(*) FROM replies r WHERE r.post_id = post.id) AS reply_count,
+		       (SELECT COUNT(*) FROM replies r JOIN users ru ON ru.id = r.author_id
+		         WHERE r.post_id = post.id AND r.hidden_at IS NULL AND ru.suspended_at IS NULL) AS reply_count,
 		       (EXISTS(SELECT 1 FROM echoes e WHERE e.post_id = post.id AND e.user_id = ?))::int AS viewer_echoed,
 		       (EXISTS(SELECT 1 FROM saves s WHERE s.post_id = post.id AND s.user_id = ?))::int AS viewer_saved
 		FROM posts post
@@ -166,29 +173,36 @@ export async function getPost(
 			        owner.handle AS owner_handle,
 			        (SELECT COUNT(*) FROM echoes e WHERE e.post_id = post.id) AS echo_count,
 			        (SELECT COUNT(*) FROM saves s WHERE s.post_id = post.id) AS save_count,
-			        (SELECT COUNT(*) FROM replies r WHERE r.post_id = post.id) AS reply_count,
+			        (SELECT COUNT(*) FROM replies r JOIN users ru ON ru.id = r.author_id
+		         WHERE r.post_id = post.id AND r.hidden_at IS NULL AND ru.suspended_at IS NULL) AS reply_count,
 			        (EXISTS(SELECT 1 FROM echoes e WHERE e.post_id = post.id AND e.user_id = ?))::int AS viewer_echoed,
 			        (EXISTS(SELECT 1 FROM saves s WHERE s.post_id = post.id AND s.user_id = ?))::int AS viewer_saved
 			 FROM posts post
 			 JOIN users author ON author.id = post.author_id
 			 LEFT JOIN users owner ON owner.id = author.owner_id
 			 LEFT JOIN scenes scene ON scene.id = post.scene_id
-			 WHERE post.id = ?`
+			 WHERE post.id = ? AND post.hidden_at IS NULL AND author.suspended_at IS NULL`
 		)
 		.get(viewerId ?? '', viewerId ?? '', viewerId ?? '', viewerId ?? '', postId)) as
 		Record<string, unknown> | undefined;
 	return row ? hydratePostView(row) : null;
 }
 
-export async function listReplies(db: Db, postId: string): Promise<ReplyView[]> {
+export async function listReplies(
+	db: Db,
+	postId: string,
+	viewerId?: string | null
+): Promise<ReplyView[]> {
 	return (await db
 		.prepare(
 			`SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
 			        u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model
 			 FROM replies r JOIN users u ON u.id = r.author_id
-			 WHERE r.post_id = ? ORDER BY r.created_at ASC`
+			 WHERE r.post_id = ? AND r.hidden_at IS NULL AND u.suspended_at IS NULL
+			   AND ${notBlockedSql('r.author_id')}
+			 ORDER BY r.created_at ASC`
 		)
-		.all(postId)) as ReplyView[];
+		.all(postId, viewerId ?? '', viewerId ?? '')) as ReplyView[];
 }
 
 export async function createPost(
@@ -246,21 +260,33 @@ export async function createPost(
 	return id;
 }
 
+/** Post author lookup for interactions; moderated posts count as missing. */
+async function requirePostAuthor(db: Db, postId: string): Promise<string> {
+	const post = await db
+		.prepare(
+			`SELECT p.author_id FROM posts p JOIN users u ON u.id = p.author_id
+			 WHERE p.id = ? AND p.hidden_at IS NULL AND u.suspended_at IS NULL`
+		)
+		.get<{ author_id: string }>(postId);
+	if (!post) throw new Error('Post not found');
+	return post.author_id;
+}
+
 export async function createReply(
 	db: Db,
 	postId: string,
 	authorId: string,
 	input: { body: unknown; parentId?: string | null }
 ): Promise<string> {
-	const post = await db.prepare('SELECT id FROM posts WHERE id = ?').get(postId);
-	if (!post) throw new Error('Post not found');
+	await assertNotBlocked(db, authorId, await requirePostAuthor(db, postId));
 	const body = validateBody(input.body, 1000);
 	let parentId: string | null = null;
 	if (input.parentId) {
 		const parent = await db
-			.prepare('SELECT id FROM replies WHERE id = ? AND post_id = ?')
-			.get(input.parentId, postId);
+			.prepare('SELECT author_id FROM replies WHERE id = ? AND post_id = ? AND hidden_at IS NULL')
+			.get<{ author_id: string }>(input.parentId, postId);
 		if (!parent) throw new Error('Parent reply not found');
+		await assertNotBlocked(db, authorId, parent.author_id);
 		parentId = input.parentId;
 	}
 	const id = 'r_' + randomUUID();
@@ -282,9 +308,7 @@ export async function createReply(
 }
 
 export async function toggleEcho(db: Db, postId: string, userId: string): Promise<boolean> {
-	const post = (await db.prepare('SELECT author_id FROM posts WHERE id = ?').get(postId)) as
-		{ author_id: string } | undefined;
-	if (!post) throw new Error('Post not found');
+	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM echoes WHERE post_id = ? AND user_id = ?')
 		.get(postId, userId);
@@ -292,11 +316,12 @@ export async function toggleEcho(db: Db, postId: string, userId: string): Promis
 		await db.prepare('DELETE FROM echoes WHERE post_id = ? AND user_id = ?').run(postId, userId);
 		return false;
 	}
+	await assertNotBlocked(db, userId, postAuthorId);
 	await db
 		.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
 		.run(postId, userId, nowIso());
 	await recordSignalEvent(db, {
-		userId: post.author_id,
+		userId: postAuthorId,
 		actorId: userId,
 		kind: 'echo_received',
 		refType: 'post',
@@ -307,9 +332,7 @@ export async function toggleEcho(db: Db, postId: string, userId: string): Promis
 }
 
 export async function toggleSave(db: Db, postId: string, userId: string): Promise<boolean> {
-	const post = (await db.prepare('SELECT author_id FROM posts WHERE id = ?').get(postId)) as
-		{ author_id: string } | undefined;
-	if (!post) throw new Error('Post not found');
+	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM saves WHERE post_id = ? AND user_id = ?')
 		.get(postId, userId);
@@ -317,11 +340,12 @@ export async function toggleSave(db: Db, postId: string, userId: string): Promis
 		await db.prepare('DELETE FROM saves WHERE post_id = ? AND user_id = ?').run(postId, userId);
 		return false;
 	}
+	await assertNotBlocked(db, userId, postAuthorId);
 	await db
 		.prepare('INSERT INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?)')
 		.run(postId, userId, nowIso());
 	await recordSignalEvent(db, {
-		userId: post.author_id,
+		userId: postAuthorId,
 		actorId: userId,
 		kind: 'save_received',
 		refType: 'post',
@@ -351,6 +375,7 @@ export async function followUser(
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === followerId) throw new Error('You cannot follow yourself');
+	await assertNotBlocked(db, followerId, target.id);
 	await db
 		.prepare(
 			'INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
@@ -428,6 +453,7 @@ export async function sendFriendRequest(
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === fromId) throw new Error('You cannot add yourself');
+	await assertNotBlocked(db, fromId, target.id);
 	const status = await getFriendStatus(db, fromId, target.id);
 	if (status.state === 'friends') throw new Error('Already friends');
 	if (status.state === 'outgoing') throw new Error('Friend request already pending');
@@ -461,6 +487,7 @@ export async function acceptFriendRequest(
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
 	if (req.to_id !== actorId) throw new Error('Only the recipient can accept this friend request');
 	if (req.from_id === req.to_id) throw new Error('Invalid friend request');
+	await assertNotBlocked(db, req.from_id, req.to_id);
 	const now = nowIso();
 	await db.transaction(async (tx) => {
 		await tx
@@ -518,10 +545,14 @@ export async function listFriendRequests(
 		JOIN users f ON f.id = fr.from_id
 		JOIN users t ON t.id = fr.to_id`;
 	const incoming = (await db
-		.prepare(`${select} WHERE fr.to_id = ? AND fr.status = 'pending' ORDER BY fr.created_at DESC`)
+		.prepare(
+			`${select} WHERE fr.to_id = ? AND fr.status = 'pending' AND f.suspended_at IS NULL ORDER BY fr.created_at DESC`
+		)
 		.all(userId)) as FriendRequestView[];
 	const outgoing = (await db
-		.prepare(`${select} WHERE fr.from_id = ? AND fr.status = 'pending' ORDER BY fr.created_at DESC`)
+		.prepare(
+			`${select} WHERE fr.from_id = ? AND fr.status = 'pending' AND t.suspended_at IS NULL ORDER BY fr.created_at DESC`
+		)
 		.all(userId)) as FriendRequestView[];
 	return { incoming, outgoing };
 }
@@ -568,16 +599,19 @@ export async function setTop8(db: Db, userId: string, handlesRaw: string[]): Pro
 export async function listWallPosts(
 	db: Db,
 	profileId: string,
-	limit = 30
+	limit = 30,
+	viewerId?: string | null
 ): Promise<WallPostView[]> {
 	return (await db
 		.prepare(
 			`SELECT w.id, w.profile_id, w.author_id, w.body, w.created_at,
 			        u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url
 			 FROM wall_posts w JOIN users u ON u.id = w.author_id
-			 WHERE w.profile_id = ? ORDER BY w.created_at DESC LIMIT ?`
+			 WHERE w.profile_id = ? AND w.hidden_at IS NULL AND u.suspended_at IS NULL
+			   AND ${notBlockedSql('w.author_id')}
+			 ORDER BY w.created_at DESC LIMIT ?`
 		)
-		.all(profileId, limit)) as WallPostView[];
+		.all(profileId, viewerId ?? '', viewerId ?? '', limit)) as WallPostView[];
 }
 
 export async function createWallPost(
@@ -587,8 +621,9 @@ export async function createWallPost(
 	bodyRaw: unknown
 ): Promise<string> {
 	const body = validateBody(bodyRaw, 500);
-	const profile = await db.prepare('SELECT id FROM users WHERE id = ?').get(profileId);
+	const profile = await getProfileById(db, profileId);
 	if (!profile) throw new Error('Profile not found');
+	await assertNotBlocked(db, authorId, profileId);
 	const id = 'w_' + randomUUID();
 	await db
 		.prepare(
@@ -625,6 +660,7 @@ export async function listWallRevisions(
 export async function canEditWall(db: Db, profileId: string, editorId: string): Promise<boolean> {
 	if (!editorId) return false;
 	if (profileId === editorId) return true;
+	if (await isBlockedEitherWay(db, profileId, editorId)) return false;
 	return await areFriends(db, profileId, editorId);
 }
 
@@ -844,10 +880,18 @@ export async function listPeopleToKnow(
 			        (SELECT COALESCE(SUM(points), 0) FROM signal_events se WHERE se.user_id = u.id) AS signal
 			 FROM users u
 			 WHERE (?::text IS NULL OR u.id != ?::text)
+			   AND u.suspended_at IS NULL AND ${notBlockedSql('u.id')}
 			 ORDER BY friend ASC, RANDOM()
 			 LIMIT ?`
 		)
-		.all(viewerId ?? '', viewerId ?? null, viewerId ?? null, limit)) as {
+		.all(
+			viewerId ?? '',
+			viewerId ?? null,
+			viewerId ?? null,
+			viewerId ?? '',
+			viewerId ?? '',
+			limit
+		)) as {
 		handle: string;
 		friend: number;
 		signal: number;

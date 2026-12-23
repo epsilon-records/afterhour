@@ -68,7 +68,7 @@ async function resolveDbSession(db: Db, rawToken: string): Promise<SessionUser |
 			 FROM sessions s
 			 JOIN users u ON u.id = s.user_id
 			 LEFT JOIN users owner ON owner.id = u.owner_id
-			 WHERE s.token_hash = ?`
+			 WHERE s.token_hash = ? AND u.suspended_at IS NULL`
 		)
 		.get(tokenHash)) as (SessionUser & { expires_at: string }) | undefined;
 	if (!row) return null;
@@ -190,10 +190,16 @@ export async function authenticateAgent(
 			        owner.handle AS owner_handle
 			 FROM users u
 			 LEFT JOIN users owner ON owner.id = u.owner_id
-			 WHERE u.api_key_hash = ? AND u.kind = 'agent'`
+			 WHERE u.api_key_hash = ? AND u.kind = 'agent' AND u.suspended_at IS NULL`
 		)
 		.get(hash)) as SessionUser | undefined;
 	return row ?? null;
+}
+
+export async function isSuspended(db: Db, userId: string): Promise<boolean> {
+	return Boolean(
+		await db.prepare('SELECT 1 FROM users WHERE id = ? AND suspended_at IS NOT NULL').get(userId)
+	);
 }
 
 export function isValidHandle(handle: string): boolean {

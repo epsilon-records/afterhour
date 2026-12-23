@@ -31,7 +31,9 @@ export const GET: RequestHandler = async ({ url }) => {
 	];
 
 	const users = (await db
-		.prepare('SELECT handle, created_at FROM users ORDER BY created_at ASC')
+		.prepare(
+			'SELECT handle, created_at FROM users WHERE suspended_at IS NULL ORDER BY created_at ASC'
+		)
 		.all()) as { handle: string; created_at: string }[];
 	for (const u of users) {
 		entries.push({
@@ -46,7 +48,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		.prepare(
 			`SELECT p.id, p.created_at, u.handle
 			 FROM posts p JOIN users u ON u.id = p.author_id
-			 WHERE p.visibility = 'public'
+			 WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL
 			 ORDER BY p.created_at DESC`
 		)
 		.all()) as { id: string; created_at: string; handle: string }[];
@@ -61,7 +63,9 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	const tracks = (await db
 		.prepare(
-			"SELECT id, created_at FROM tracks WHERE visibility = 'public' ORDER BY created_at DESC"
+			`SELECT t.id, t.created_at FROM tracks t JOIN users u ON u.id = t.artist_id
+			 WHERE t.visibility = 'public' AND t.hidden_at IS NULL AND u.suspended_at IS NULL
+			 ORDER BY t.created_at DESC`
 		)
 		.all()) as { id: string; created_at: string }[];
 	for (const t of tracks) {
@@ -75,7 +79,9 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	const playlists = (await db
 		.prepare(
-			"SELECT id, created_at FROM playlists WHERE visibility = 'public' ORDER BY created_at DESC"
+			`SELECT p.id, p.created_at FROM playlists p JOIN users u ON u.id = p.owner_id
+			 WHERE p.visibility = 'public' AND u.suspended_at IS NULL
+			 ORDER BY p.created_at DESC`
 		)
 		.all()) as { id: string; created_at: string }[];
 	for (const p of playlists) {

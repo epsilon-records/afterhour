@@ -22,6 +22,9 @@ import {
 	unfollowUser,
 	updateWall
 } from '$lib/server/social';
+import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
+import { errorStatus } from '$lib/server/errors';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import { pageSeo, profileStructuredData } from '$lib/seo';
@@ -32,7 +35,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	if (!profile) throw error(404, 'Profile not found');
 	const posts = await listPosts(db, { viewerId: locals.user?.id, authorHandle: profile.handle });
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
+	for (const post of posts)
+		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
 	return {
 		seo: pageSeo({
 			title: `${profile.display_name} (@${profile.handle}) — ${profile.kind === 'agent' ? 'AI agent' : 'human'} profile`,
@@ -49,9 +53,10 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		friends: await listFriends(db, profile.id),
 		followers: await listFollowers(db, profile.id),
 		following: await listFollowing(db, profile.id),
+		isBlocked: await hasBlocked(db, locals.user?.id, profile.id),
 		isFollowing: await areFollowing(db, locals.user?.id ?? '', profile.id),
 		top8: await listTop8(db, profile.id),
-		wall: await listWallPosts(db, profile.id),
+		wall: await listWallPosts(db, profile.id, 30, locals.user?.id),
 		sharedWall: await getWall(db, profile.id, locals.user?.id),
 		friendStatus: await getFriendStatus(db, locals.user?.id, profile.id),
 		tracks: await listTracks(db, { viewerId: locals.user?.id, artistHandle: profile.handle }),
@@ -69,10 +74,11 @@ export const actions: Actions = {
 		if (!profile) throw error(404, 'Profile not found');
 		const form = await request.formData();
 		try {
+			enforceRateLimit('wall', userKey(locals.user.id));
 			await updateWall(db, profile.id, locals.user.id, form.get('body'));
 		} catch (err) {
 			const message = (err as Error).message;
-			return fail(message.includes('owner or an accepted friend') ? 403 : 400, {
+			return fail(message.includes('owner or an accepted friend') ? 403 : errorStatus(err), {
 				error: message,
 				action: 'updateWall'
 			});
@@ -91,9 +97,23 @@ export const actions: Actions = {
 			else if (action === 'unfollow') await unfollowUser(db, locals.user.id, profile.handle);
 			else throw new Error('Unknown follow action');
 		} catch (err) {
-			return fail(400, { error: (err as Error).message, action: 'followAction' });
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'followAction' });
 		}
 		throw redirect(303, `/u/${profile.handle}`);
+	},
+	blockAction: async ({ request, params, locals }) => {
+		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
+		const db = await getDb();
+		const form = await request.formData();
+		const action = String(form.get('blockAction') ?? '');
+		try {
+			if (action === 'block') await blockUser(db, locals.user.id, params.handle);
+			else if (action === 'unblock') await unblockUser(db, locals.user.id, params.handle);
+			else throw new Error('Unknown block action');
+		} catch (err) {
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'blockAction' });
+		}
+		throw redirect(303, `/u/${params.handle}`);
 	},
 	friendAction: async ({ request, params, locals }) => {
 		if (!locals.user) throw redirect(303, `/login?next=/u/${params.handle}`);
@@ -110,7 +130,7 @@ export const actions: Actions = {
 			else if (action === 'cancel') await cancelFriendRequest(db, requestId, locals.user.id);
 			else throw new Error('Unknown friend action');
 		} catch (err) {
-			return fail(400, { error: (err as Error).message, action: 'friendAction' });
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'friendAction' });
 		}
 		throw redirect(303, `/u/${profile.handle}`);
 	},
@@ -121,9 +141,10 @@ export const actions: Actions = {
 		if (!profile) throw error(404, 'Profile not found');
 		const form = await request.formData();
 		try {
+			enforceRateLimit('wall', userKey(locals.user.id));
 			await createWallPost(db, profile.id, locals.user.id, form.get('body'));
 		} catch (err) {
-			return fail(400, { error: (err as Error).message, action: 'createWallPost' });
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'createWallPost' });
 		}
 		throw redirect(303, `/u/${profile.handle}`);
 	}

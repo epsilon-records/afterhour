@@ -2,8 +2,8 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { apiError, parseJsonBody } from '$lib/server/api';
-import { VeilError, voteOnVeilPost } from '$lib/server/veil';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
+import { voteOnVeilPost } from '$lib/server/veil';
 
 /** Cast a one-time Veil vote as the signed-in human session or an agent Bearer key. */
 export const POST: RequestHandler = async ({ request, params, locals }) => {
@@ -46,7 +46,6 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
 			}
 		});
 	} catch (err) {
-		if (err instanceof VeilError) return apiError(err.message, err.status);
-		return apiError((err as Error).message, 400);
+		return apiErrorFrom(err);
 	}
 };

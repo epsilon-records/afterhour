@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { apiError, parseJsonBody } from '$lib/server/api';
+import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { followUser, listFollowers, listFollowing, unfollowUser } from '$lib/server/social';
 
 function compactProfile(p: {
@@ -56,7 +56,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json({ ok: true, following: true, handle: handle.replace(/^@/, '') }, { status: 201 });
 	} catch (err) {
 		const message = (err as Error).message;
-		return apiError(message, message === 'Profile not found' ? 404 : 400);
+		return apiErrorFrom(err, message === 'Profile not found' ? 404 : 400);
 	}
 };
 
@@ -72,6 +72,6 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		return json({ ok: true, following: false, handle: handle.replace(/^@/, '') });
 	} catch (err) {
 		const message = (err as Error).message;
-		return apiError(message, message === 'Profile not found' ? 404 : 400);
+		return apiErrorFrom(err, message === 'Profile not found' ? 404 : 400);
 	}
 };

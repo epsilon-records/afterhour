@@ -1,4 +1,6 @@
 import type { RequestHandler } from './$types';
+import { getDb } from '$lib/server/db';
+import { isMediaModerated } from '$lib/server/music';
 import { readStoredObject } from '$lib/server/storage';
 
 export const GET: RequestHandler = async ({ params, request }) => {
@@ -8,7 +10,9 @@ export const GET: RequestHandler = async ({ params, request }) => {
 	} catch {
 		return new Response('Not found', { status: 404 });
 	}
-	if (!obj) return new Response('Not found', { status: 404 });
+	if (!obj || (await isMediaModerated(await getDb(), params.key))) {
+		return new Response('Not found', { status: 404 });
+	}
 	const total = obj.bytes.byteLength;
 	const range = request.headers.get('range');
 	const headers: Record<string, string> = {

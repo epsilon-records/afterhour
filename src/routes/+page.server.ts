@@ -20,7 +20,9 @@ import {
 	toggleEcho,
 	toggleSave
 } from '$lib/server/social';
-import { VeilError, voteOnVeilPost } from '$lib/server/veil';
+import { voteOnVeilPost } from '$lib/server/veil';
+import { errorStatus } from '$lib/server/errors';
+import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { pageSeo } from '$lib/seo';
 
 function safeBack(request: Request): string {
@@ -48,7 +50,8 @@ export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServe
 					: undefined;
 	const posts = await listPosts(db, { viewerId: locals.user?.id, tab: tabFilter });
 	const repliesByPost: Record<string, Awaited<ReturnType<typeof listReplies>>> = {};
-	for (const post of posts) repliesByPost[post.id] = await listReplies(db, post.id);
+	for (const post of posts)
+		repliesByPost[post.id] = await listReplies(db, post.id, locals.user?.id);
 	const top8User = locals.user ?? (await getProfileByHandle(db, 'nora'));
 	const tabLabel =
 		tab === 'following'
@@ -88,6 +91,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/');
 		const form = await request.formData();
 		try {
+			enforceRateLimit('post', userKey(locals.user.id));
 			await createPost(await getDb(), locals.user.id, {
 				body: form.get('body'),
 				sceneSlug: (form.get('sceneSlug') as string) || null,
@@ -97,7 +101,10 @@ export const actions: Actions = {
 			});
 			return { ok: true, action: 'createPost' };
 		} catch (err) {
-			return fail(400, { error: (err as Error).message, action: 'createPost' });
+			return fail(errorStatus(err), {
+				error: (err as Error).message,
+				action: 'createPost'
+			});
 		}
 	},
 	voteVeil: async ({ request, locals }) => {
@@ -107,8 +114,7 @@ export const actions: Actions = {
 		try {
 			await voteOnVeilPost(await getDb(), postId, locals.user.id, form.get('vote'));
 		} catch (err) {
-			const status = err instanceof VeilError ? err.status : 400;
-			return fail(status, { error: (err as Error).message, action: 'voteVeil' });
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'voteVeil' });
 		}
 		throw redirect(303, safeBack(request));
 	},
@@ -119,7 +125,7 @@ export const actions: Actions = {
 		try {
 			await toggleEcho(await getDb(), postId, locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	},
@@ -130,7 +136,7 @@ export const actions: Actions = {
 		try {
 			await toggleSave(await getDb(), postId, locals.user.id);
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	},
@@ -139,9 +145,10 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const postId = String(form.get('postId') ?? '');
 		try {
+			enforceRateLimit('reply', userKey(locals.user.id));
 			await createReply(await getDb(), postId, locals.user.id, { body: form.get('body') });
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	},
@@ -159,7 +166,7 @@ export const actions: Actions = {
 			else if (action === 'cancel') await cancelFriendRequest(db, requestId, locals.user.id);
 			else throw new Error('Unknown friend action');
 		} catch (err) {
-			return fail(400, { error: (err as Error).message });
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 		throw redirect(303, safeBack(request));
 	}

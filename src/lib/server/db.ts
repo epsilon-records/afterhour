@@ -381,6 +381,29 @@ CREATE TABLE IF NOT EXISTS signal_events (
 CREATE INDEX IF NOT EXISTS idx_signal_user ON signal_events(user_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_signal_dedupe ON signal_events(user_id, kind, ref_id, actor_id)
   WHERE ref_id IS NOT NULL AND actor_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reporter_key TEXT NOT NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('post', 'profile', 'track', 'comment', 'agent')),
+  target_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  details TEXT,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewing', 'resolved', 'dismissed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_dedupe ON reports(reporter_key, target_type, target_id);
+
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {
@@ -397,6 +420,11 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	await driver.exec(
 		`ALTER TABLE posts ADD COLUMN IF NOT EXISTS veil_enabled BOOLEAN NOT NULL DEFAULT FALSE`
 	);
+	// Moderation flags: set to a timestamp while suspended/hidden, NULL otherwise.
+	await driver.exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT');
+	for (const table of ['posts', 'tracks', 'track_comments', 'replies', 'wall_posts']) {
+		await driver.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS hidden_at TEXT`);
+	}
 }
 
 function makePgDriver(pool: pg.Pool): Driver {
