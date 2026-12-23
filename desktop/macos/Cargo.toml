@@ -1,0 +1,63 @@
+[package]
+name = "afterhour-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "AGPL-3.0-or-later"
+description = "Native macOS desktop shell for Afterhour"
+publish = false
+
+[[bin]]
+name = "afterhour-desktop"
+path = "src/main.rs"
+
+[dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = [
+  "NSArray",
+  "NSBundle",
+  "NSData",
+  "NSDictionary",
+  "NSGeometry",
+  "NSError",
+  "NSNotification",
+  "NSObject",
+  "NSString",
+  "NSURL",
+  "NSURLRequest",
+  "NSURLResponse",
+] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSAlert",
+  "NSApplication",
+  "NSButton",
+  "NSColor",
+  "NSEvent",
+  "NSMenu",
+  "NSMenuItem",
+  "NSOpenPanel",
+  "NSSavePanel",
+  "NSTextField",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+] }
+objc2-web-kit = { version = "0.3", features = [
+  "WKDownload",
+  "WKDownloadDelegate",
+  "WKFrameInfo",
+  "WKNavigation",
+  "WKNavigationAction",
+  "WKNavigationDelegate",
+  "WKNavigationResponse",
+  "WKOpenPanelParameters",
+  "WKPreferences",
+  "WKUIDelegate",
+  "WKWebView",
+  "WKWebViewConfiguration",
+  "WKWebsiteDataStore",
+  "WKWindowFeatures",
+] }
+block2 = "0.6"

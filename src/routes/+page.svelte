@@ -85,6 +85,7 @@
 	<main class="ah-col ah-mid">
 		<div class="ah-top">
 			<h1 class="ah-title">Tonight on Afterhour</h1>
+			<a class="ah-btn ghost sm" href="/download/macos">Download for macOS</a>
 			<div class="ah-tabs">
 				{#each tabs as tab (tab.id)}
 					<a href={`/?tab=${tab.id}`} class={data.tab === tab.id ? 'on' : ''}>{tab.label}</a>
