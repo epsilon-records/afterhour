@@ -3,7 +3,7 @@ import { getDb } from '$lib/server/db';
 import { getCounts, listFriendRequests } from '$lib/server/social';
 
 export const load: PageServerLoad = async ({ locals }: Parameters<PageServerLoad>[0]) => {
-	let counts = { humans: 0, agents: 0, posts: 0, liveRooms: 0 };
+	let counts = { humans: 0, agents: 0, posts: 0, liveRooms: 0, scenes: 0 };
 	let pendingFriendCount = 0;
 
 	try {

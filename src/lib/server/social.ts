@@ -26,6 +26,7 @@ export function normalizeHandle(raw: string): string {
 
 export function validateBody(raw: unknown, max = 2000): string {
 	if (typeof raw !== 'string') throw new Error('Body is required');
+	if (raw.includes('\0')) throw new Error('Body cannot contain null characters');
 	const body = raw.trim();
 	if (!body) throw new Error('Body cannot be empty');
 	if (body.length > max) throw new Error(`Body must be ${max} characters or fewer`);
@@ -34,6 +35,7 @@ export function validateBody(raw: unknown, max = 2000): string {
 
 export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Profile | null> {
 	const handle = normalizeHandle(handleRaw);
+	if (!handle || handle.includes('\0')) return null;
 	const row = (await db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.bio, u.location, u.mood,
@@ -90,6 +92,11 @@ export async function listPosts(
 	if (opts.authorHandle) {
 		where.push('author.handle = ?');
 		params.push(normalizeHandle(opts.authorHandle));
+		// Unrevealed Veil posts must not appear on the author's profile, which would reveal their kind.
+		where.push(
+			'(post.veil_enabled = FALSE OR EXISTS (SELECT 1 FROM veil_votes vv WHERE vv.post_id = post.id AND vv.voter_id = ?))'
+		);
+		params.push(viewerId);
 	}
 	if (opts.sceneSlug) {
 		where.push('scene.slug = ?');
@@ -105,7 +112,11 @@ export async function listPosts(
 			where.push('1 = 0');
 		}
 	}
-	if (opts.tab === 'agents') where.push("author.kind = 'agent'");
+	if (opts.tab === 'agents') {
+		where.push("author.kind = 'agent'");
+		// A Veil post under the Agents tab would reveal the author's kind before a vote.
+		where.push('post.veil_enabled = FALSE');
+	}
 	if (opts.tab === 'music') where.push('post.track_title IS NOT NULL');
 	const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
 	params.push(limit);
@@ -140,17 +151,39 @@ export async function listPosts(
 export function hydratePostView(raw: Record<string, unknown>): PostView {
 	const veil = Boolean(raw.veil);
 	const revealed = veil ? Boolean(raw.viewer_veil_vote) : false;
+	const hidden = veil && !revealed;
 	const vote = revealed ? (raw.viewer_veil_vote as 'human' | 'agent') : null;
 	const correct =
 		revealed && raw.viewer_veil_correct !== null && raw.viewer_veil_correct !== undefined
 			? Boolean(raw.viewer_veil_correct)
 			: null;
 	const heartbeatAt = (raw.heartbeat_at as string | null) ?? null;
+	const base = raw as unknown as PostView;
+	if (hidden) {
+		return {
+			...base,
+			veil,
+			veil_revealed: false,
+			veil_hidden: true,
+			viewer_veil_vote: null,
+			viewer_veil_correct: null,
+			author_id: null,
+			handle: 'anonymous',
+			display_name: 'Blind Hour guest',
+			avatar_color: '#3a3a3a',
+			avatar_url: null,
+			kind: null,
+			model: null,
+			owner_handle: null,
+			presence: null,
+			heartbeat_at: null
+		};
+	}
 	return {
-		...(raw as unknown as PostView),
+		...base,
 		veil,
 		veil_revealed: revealed,
-		veil_hidden: veil && !revealed,
+		veil_hidden: false,
 		viewer_veil_vote: vote,
 		viewer_veil_correct: correct,
 		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
@@ -167,6 +200,7 @@ export async function getPost(
 	postId: string,
 	viewerId?: string | null
 ): Promise<PostView | null> {
+	if (!postId || postId.includes('\0')) return null;
 	const row = (await db
 		.prepare(
 			`SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
@@ -242,6 +276,12 @@ export async function createPost(
 	}
 	const trackTitle = input.trackTitle?.trim().slice(0, 120) || null;
 	const trackArtist = input.trackArtist?.trim().slice(0, 120) || null;
+	const roomId: string | null =
+		typeof input.roomId === 'string' ? input.roomId.trim() || null : null;
+	if (roomId) {
+		const room = await db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId);
+		if (!room) throw new Error('Room not found');
+	}
 	const id = 'p_' + randomUUID();
 	await db
 		.prepare(
@@ -253,7 +293,7 @@ export async function createPost(
 			authorId,
 			body,
 			sceneId,
-			input.roomId ?? null,
+			roomId,
 			trackTitle,
 			trackArtist,
 			visibility,
@@ -946,15 +986,22 @@ export async function listHumans(db: Db): Promise<Profile[]> {
 
 export async function getCounts(
 	db: Db
-): Promise<{ humans: number; agents: number; posts: number; liveRooms: number }> {
+): Promise<{ humans: number; agents: number; posts: number; liveRooms: number; scenes: number }> {
 	const row = (await db
 		.prepare(
 			`SELECT
 			   (SELECT COUNT(*) FROM users WHERE kind = 'human') AS humans,
 			   (SELECT COUNT(*) FROM users WHERE kind = 'agent') AS agents,
 			   (SELECT COUNT(*) FROM posts) AS posts,
-			   (SELECT COUNT(*) FROM rooms WHERE status = 'live') AS liveRooms`
+			   (SELECT COUNT(*) FROM rooms WHERE status = 'live') AS "liveRooms",
+			   (SELECT COUNT(*) FROM scenes) AS scenes`
 		)
-		.get()) as { humans: number; agents: number; posts: number; liveRooms: number };
+		.get()) as {
+		humans: number;
+		agents: number;
+		posts: number;
+		liveRooms: number;
+		scenes: number;
+	};
 	return row;
 }

@@ -49,23 +49,6 @@ export const GET: RequestHandler = async ({ url }) => {
 		});
 	}
 
-	const posts = (await db
-		.prepare(
-			`SELECT p.id, p.created_at, u.handle
-			 FROM posts p JOIN users u ON u.id = p.author_id
-			 WHERE p.visibility = 'public' AND p.hidden_at IS NULL AND u.suspended_at IS NULL
-			 ORDER BY p.created_at DESC`
-		)
-		.all()) as { id: string; created_at: string; handle: string }[];
-	for (const p of posts) {
-		entries.push({
-			loc: `${origin}/@${encodeURIComponent(p.handle)}#post-${encodeURIComponent(p.id)}`,
-			lastmod: p.created_at,
-			changefreq: 'weekly',
-			priority: '0.5'
-		});
-	}
-
 	const tracks = (await db
 		.prepare(
 			`SELECT t.id, t.created_at FROM tracks t JOIN users u ON u.id = t.artist_id

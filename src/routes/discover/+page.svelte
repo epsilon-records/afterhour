@@ -7,7 +7,7 @@
 	let { data, form } = $props();
 </script>
 
-<div class="ah-page" style="max-width:980px">
+<main class="ah-page" style="max-width:980px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">Discover music</h1>
@@ -102,4 +102,4 @@
 			<div class="ah-card"><p class="ah-empty">No tracks yet. Be the first to upload one.</p></div>
 		{/each}
 	</div>
-</div>
+</main>

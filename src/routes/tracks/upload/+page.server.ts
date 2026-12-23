@@ -36,8 +36,9 @@ export const actions: Actions = {
 		if (artwork && artwork.size > MAX_ARTWORK_BYTES) {
 			return fail(400, { error: 'Artwork must be 5 MB or smaller' });
 		}
+		let trackId: string;
 		try {
-			const trackId = await createTrackFromUpload(await getDb(), locals.user.id, {
+			trackId = await createTrackFromUpload(await getDb(), locals.user.id, {
 				title: form.get('title'),
 				description: form.get('description'),
 				tags: form.get('tags'),
@@ -48,10 +49,9 @@ export const actions: Actions = {
 						? { bytes: new Uint8Array(await artwork.arrayBuffer()), mimeType: artwork.type }
 						: null
 			});
-			throw redirect(303, `/tracks/${trackId}`);
 		} catch (err) {
-			if (err instanceof Error && 'status' in err && 'location' in err) throw err;
-			return fail(400, { error: (err as Error).message });
+			return fail(400, { error: (err as Error).message || 'Upload failed' });
 		}
+		throw redirect(303, `/tracks/${trackId}`);
 	}
 };

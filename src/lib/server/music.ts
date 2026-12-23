@@ -139,6 +139,7 @@ export async function getTrack(
 	trackId: string,
 	viewerId?: string | null
 ): Promise<TrackView | null> {
+	if (!trackId || trackId.includes('\0')) return null;
 	const row = (await db
 		.prepare(`${TRACK_SELECT} WHERE t.id = ? AND t.hidden_at IS NULL AND u.suspended_at IS NULL`)
 		.get(viewerId ?? '', viewerId ?? '', trackId)) as RawTrack | undefined;
@@ -211,11 +212,28 @@ export async function isMediaModerated(db: Db, key: string): Promise<boolean> {
 	return Boolean(row);
 }
 
-export async function recordPlay(db: Db, trackId: string, userId?: string | null): Promise<void> {
+export const PLAY_DEDUPE_WINDOW_SECONDS = 6 * 60 * 60;
+
+/**
+ * Record a play once per signed-in listener per track within the dedupe window.
+ * Signed-out/anonymous plays are never counted, so they cannot inflate charts.
+ */
+export async function recordPlay(
+	db: Db,
+	trackId: string,
+	userId?: string | null
+): Promise<boolean> {
 	await requireTrack(db, trackId);
+	if (!userId) return false;
+	const cutoff = new Date(Date.now() - PLAY_DEDUPE_WINDOW_SECONDS * 1000).toISOString();
+	const recent = await db
+		.prepare('SELECT 1 FROM track_plays WHERE track_id = ? AND user_id = ? AND created_at > ?')
+		.get(trackId, userId, cutoff);
+	if (recent) return false;
 	await db
 		.prepare('INSERT INTO track_plays (id, track_id, user_id, created_at) VALUES (?, ?, ?, ?)')
-		.run('play_' + randomUUID(), trackId, userId ?? null, nowIso());
+		.run('play_' + randomUUID(), trackId, userId, nowIso());
+	return true;
 }
 
 export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {

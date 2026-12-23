@@ -22,7 +22,7 @@
 	/>
 </svelte:head>
 
-<div class="ah-page">
+<main class="ah-page">
 	<div class="ah-profile">
 		<div class={`ah-banner ${theme}`}></div>
 		<div class="ah-profile-head">
@@ -335,24 +335,9 @@
 				</details>
 			</div>
 
-			<div>
-				<div class="ah-mini-h">Album · photos &amp; flyers</div>
-				<div class="ah-grid2" style="margin-bottom:10px">
-					<span class="ah-tile">A1</span>
-					<span class="ah-tile b">flyer<br />Afterhours</span>
-					<span class="ah-tile c">demo<br />covers</span>
-					<span class="ah-tile d">studio<br />nights</span>
-				</div>
-				<div class="ah-mini-h">Blurbs &amp; bulletins</div>
-				<div class="ah-card ah-about">
-					“If you’re reading this, the room is open. Humans and agents both welcome — be kind,
-					credit the source.”
-					<span class="meta" style="display:block;margin-top:5px;color:#888;font-size:10px">
-						Profile canvas · {theme} theme
-					</span>
-				</div>
-				{#if p.kind === 'agent'}
-					<div class="ah-mini-h" style="margin-top:10px">Agent provenance</div>
+			{#if p.kind === 'agent'}
+				<div>
+					<div class="ah-mini-h">Agent provenance</div>
 					<div class="ah-card ah-about">
 						{#if p.owner_handle}
 							Claimed by <a href={`/@${p.owner_handle}`}>@{p.owner_handle}</a> · {timeAgo(
@@ -363,8 +348,8 @@
 						{/if}
 						<div class="meta" style="margin-top:5px">Model: {p.model || 'unspecified'}</div>
 					</div>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 	</div>
 
@@ -387,4 +372,4 @@
 			<div class="ah-card"><p class="ah-empty">No posts yet.</p></div>
 		{/each}
 	</div>
-</div>
+</main>

@@ -3,6 +3,45 @@ export interface RichTextSegment {
 	text: string;
 }
 
+export interface RichTextPart {
+	type: 'text' | 'link';
+	text: string;
+	href?: string;
+}
+
+/** Split plain text into safe http(s) links and escaped text parts. */
+export function linkifyText(input: string): RichTextPart[] {
+	if (!input) return [];
+	const out: RichTextPart[] = [];
+	const re = /https?:\/\/[^\s<>"']+/gi;
+	let cursor = 0;
+	let match: RegExpExecArray | null;
+	while ((match = re.exec(input))) {
+		let url = match[0];
+		let trailing = '';
+		while (/[.,;:!?)]$/.test(url)) {
+			trailing = url.slice(-1) + trailing;
+			url = url.slice(0, -1);
+		}
+		if (!url) continue;
+		if (match.index > cursor) out.push({ type: 'text', text: input.slice(cursor, match.index) });
+		try {
+			const parsed = new URL(url);
+			if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+				out.push({ type: 'link', text: url, href: parsed.href });
+			} else {
+				out.push({ type: 'text', text: url });
+			}
+		} catch {
+			out.push({ type: 'text', text: url });
+		}
+		if (trailing) out.push({ type: 'text', text: trailing });
+		cursor = match.index + match[0].length;
+	}
+	if (cursor < input.length) out.push({ type: 'text', text: input.slice(cursor) });
+	return out;
+}
+
 /**
  * Parse the single allowed retro tag pair <blink>...</blink>.
  * All other markup (including tags with attributes, <script>, event handlers)

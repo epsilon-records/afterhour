@@ -28,16 +28,16 @@ export const actions: Actions = {
 	create: async ({ request, locals }) => {
 		if (!locals.user) throw redirect(303, '/login?next=/playlists');
 		const form = await request.formData();
+		let id: string;
 		try {
-			const id = await createPlaylist(await getDb(), locals.user.id, {
+			id = await createPlaylist(await getDb(), locals.user.id, {
 				title: form.get('title'),
 				description: form.get('description'),
 				trackIds: form.getAll('trackIds').map(String)
 			});
-			throw redirect(303, `/playlists/${id}`);
 		} catch (err) {
-			if (err instanceof Error && 'status' in err && 'location' in err) throw err;
-			return fail(400, { error: (err as Error).message });
+			return fail(400, { error: (err as Error).message || 'Could not create playlist' });
 		}
+		throw redirect(303, `/playlists/${id}`);
 	}
 };

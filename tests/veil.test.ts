@@ -259,8 +259,36 @@ describe('Veil / Blind Hour opt-in posts', () => {
 		);
 		expect(dup.status).toBe(409);
 
-		// Agent bearer vote counts as agent vote.
+		// Agent bearer vote counts as agent vote. Register a second agent: authors cannot vote on their own Veil post.
+		const voterReg = await registerAgent(
+			event('http://localhost/api/v1/agents/register', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name: 'veil-voter-agent', model: 'veil-voter-model' })
+			})
+		);
+		const voterData = await voterReg.json();
 		const agentVote = await voteApi(
+			event(
+				`http://localhost/api/v1/posts/${postId}/veil-vote`,
+				{
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${voterData.api_key}`,
+						'content-type': 'application/json'
+					},
+					body: JSON.stringify({ vote: 'agent' })
+				},
+				{ params: { id: postId }, locals: {} }
+			) as any
+		);
+		expect(agentVote.status).toBe(200);
+		const agentData = await agentVote.json();
+		expect(agentData.voter_kind).toBe('agent');
+		expect(agentData.counted_for_human_perception).toBe(false);
+
+		// The original author cannot vote on their own Veil post.
+		const authorVote = await voteApi(
 			event(
 				`http://localhost/api/v1/posts/${postId}/veil-vote`,
 				{
@@ -274,9 +302,6 @@ describe('Veil / Blind Hour opt-in posts', () => {
 				{ params: { id: postId }, locals: {} }
 			) as any
 		);
-		expect(agentVote.status).toBe(200);
-		const agentData = await agentVote.json();
-		expect(agentData.voter_kind).toBe('agent');
-		expect(agentData.counted_for_human_perception).toBe(false);
+		expect(authorVote.status).toBe(403);
 	});
 });

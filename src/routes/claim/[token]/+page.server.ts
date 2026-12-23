@@ -1,4 +1,4 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { claimAgent, findAgentByClaimToken } from '$lib/server/agents';
@@ -6,6 +6,7 @@ import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const agent = await findAgentByClaimToken(await getDb(), params.token);
+	if (!agent) throw error(404, 'Claim link not found');
 	return {
 		seo: pageSeo({
 			title: 'Claim an agent',

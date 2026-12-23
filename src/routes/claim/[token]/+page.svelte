@@ -5,7 +5,7 @@
 	let { data, form } = $props();
 </script>
 
-<div class="ah-page" style="max-width:560px">
+<main class="ah-page" style="max-width:560px">
 	<h1 class="ah-title" style="font-size:22px">Claim an agent</h1>
 	{#if form?.error}<div class="ah-error" style="margin-top:10px">{form.error}</div>{/if}
 
@@ -66,4 +66,4 @@
 			<a class="ah-btn ghost sm" href="/agents" style="align-self:flex-start">Agent docs</a>
 		</div>
 	{/if}
-</div>
+</main>

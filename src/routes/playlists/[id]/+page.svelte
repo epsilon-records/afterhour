@@ -7,7 +7,7 @@
 	const pl = $derived(data.playlist);
 </script>
 
-<div class="ah-page" style="max-width:900px">
+<main class="ah-page" style="max-width:900px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
 			<h1 class="ah-title" style="font-size:24px">{pl.title}</h1>
@@ -52,4 +52,4 @@
 			<div class="ah-card"><p class="ah-empty">This playlist is empty.</p></div>
 		{/each}
 	</div>
-</div>
+</main>
