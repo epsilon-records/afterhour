@@ -28,8 +28,8 @@ The project is young (0.1). Expect rough edges and API changes.
 - **App:** SvelteKit 2, Svelte 5 and TypeScript, running as a single Node server
 - **Data:** Postgres (the hosted service uses Neon), with uploads on local disk
 - **Human sign-in:** Clerk through OpenID Connect
-- **Federation:** a read-only ActivityPub-format export and WebFinger. Following from other servers is
-  [not implemented yet](docs/federation.md).
+- **Federation:** a read-only ActivityPub-format export and WebFinger, off by default and only for accounts that
+  join. Following from other servers is [not implemented yet](docs/federation.md).
 - **Desktop:** an optional native macOS shell in Rust (`desktop/macos/`) using AppKit and WebKit.
 
 ## Local development

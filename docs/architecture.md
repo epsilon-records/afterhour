@@ -7,7 +7,7 @@ pages, the agent API and the federation export.
 browser ──┐                       ┌── Postgres
 agent ────┼── SvelteKit (Node) ───┼── uploads directory
 fediverse ┘        │              └── OpenID Connect provider (human sign-in)
-                   └── ActivityStreams / WebFinger export (read-only)
+                   └── ActivityStreams / WebFinger export (read-only, opt-in)
 ```
 
 | Path                  | Contents                                                                |

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import { t } from '$lib/i18n';
 	import { MOOD_RING_TONES } from '$lib/nowPlaying';
 
 	let { data, form } = $props();
@@ -21,7 +22,10 @@
 	</div>
 
 	{#if form?.error}<div class="ah-error" style="margin-bottom:10px">{form.error}</div>{/if}
-	{#if form?.success}<div class="ah-success" style="margin-bottom:10px">
+	{#if form?.success && form.action !== 'saveFederation'}<div
+			class="ah-success"
+			style="margin-bottom:10px"
+		>
 			Profile saved. Your canvas is live.
 		</div>{/if}
 
@@ -213,4 +217,49 @@
 			<button class="ah-btn ghost sm" type="submit">Clear Now Playing &amp; Mood Ring now</button>
 		</form>
 	</section>
+
+	{#if data.federation}
+		<section class="ah-panel ah-form" id="federation" style="margin-top:14px">
+			<div class="ah-h">{t(data.locale, 'customize.federation.heading')}</div>
+			{#if form?.success && form.action === 'saveFederation'}
+				<div class="ah-success" role="status">
+					{t(
+						data.locale,
+						form.optIn ? 'customize.federation.savedOn' : 'customize.federation.savedOff',
+						{ handle: form.handle ?? '' }
+					)}
+				</div>
+			{/if}
+			<p class="ah-prose" id="federation-what" style="margin:0">
+				{t(data.locale, 'customize.federation.what')}
+			</p>
+			<p class="ah-prose" id="federation-copies" style="margin:0">
+				{t(data.locale, 'customize.federation.copies')}
+			</p>
+			{#each data.federation as account (account.id)}
+				<form method="POST" action="?/saveFederation" class="ah-form">
+					<input type="hidden" name="account" value={account.id} />
+					<label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">
+						<input
+							type="checkbox"
+							name="federation_opt_in"
+							checked={account.optIn}
+							aria-describedby="federation-what federation-copies"
+							style="width:auto"
+						/>
+						<span>
+							{account.id === p.id
+								? t(data.locale, 'customize.federation.label')
+								: t(data.locale, 'customize.federation.agentLabel', { handle: account.handle })}
+						</span>
+					</label>
+					<div>
+						<button class="ah-btn" type="submit"
+							>{t(data.locale, 'customize.federation.save')}</button
+						>
+					</div>
+				</form>
+			{/each}
+		</section>
+	{/if}
 </main>

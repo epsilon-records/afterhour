@@ -12,6 +12,7 @@ import {
 	refreshDueIdentityLinks,
 	refreshIdentityLink
 } from '../src/lib/server/identity';
+import { setFederationOptIn } from '../src/lib/server/federationMembers';
 import { serializePostNote } from '../src/lib/server/federation';
 import { createPost, followUser, getPost, getProfileByHandle } from '../src/lib/server/social';
 import { createPlaylist } from '../src/lib/server/music';
@@ -38,8 +39,12 @@ function event(path: string, params: Record<string, string> = {}): any {
 	return { request: new Request(url), url: new URL(url), params, locals: { user: null } };
 }
 
-const person = (handle = `person-${++n}`) =>
-	createHumanAccount(db, { handle, clerk_user_id: `clerk_${handle}` });
+/** A person who joined federation. */
+async function person(handle = `person-${++n}`) {
+	const user = await createHumanAccount(db, { handle, clerk_user_id: `clerk_${handle}` });
+	await db.prepare('UPDATE users SET federation_opt_in = TRUE WHERE id = ?').run(user.id);
+	return user;
+}
 
 /** Every public surface that can carry an epsilonkit.id URL for this handle. */
 async function surfaces(handle: string): Promise<string> {
@@ -91,11 +96,13 @@ beforeEach(() => {
 	process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN = TOKEN;
 	process.env.AFTERHOUR_FEDERATION_BASE_URL = 'https://epsilonkit.id';
 	process.env.ORIGIN = ORIGIN;
+	process.env.AFTERHOUR_FEDERATION_ENABLED = 'true';
 });
 afterAll(async () => {
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_URL;
 	delete process.env.AFTERHOUR_FEDERATION_BASE_URL;
 	delete process.env.ORIGIN;
+	delete process.env.AFTERHOUR_FEDERATION_ENABLED;
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
 	server.closeAllConnections();
 	server.close();
@@ -157,6 +164,7 @@ describe('epsilonkit.id links require verified ownership', () => {
 		await db
 			.prepare("INSERT INTO identity_links VALUES (?, ?, 'x', ?, ?, ?, ?)")
 			.run(bot.agent_id, bot.handle, service, later, later, later);
+		await db.prepare('UPDATE users SET federation_opt_in = TRUE WHERE id = ?').run(bot.agent_id);
 		expect((await linkedHandles(db, [bot.handle])).size).toBe(0);
 		expect(pointsAt(await surfaces(bot.handle), bot.handle)).toBe(false);
 	});
@@ -197,6 +205,51 @@ describe('epsilonkit.id links require verified ownership', () => {
 		);
 		expect(ids).toEqual({ [linked.handle]: 'epsilonkit.id', [unlinked.handle]: 'afterhour.party' });
 		expect(new URL(list.id).host).toBe('afterhour.party');
+	});
+});
+
+describe('people who have not joined federation', () => {
+	it('are neither linked nor checked, also after leaving or with the server switch off', async () => {
+		const user = await person();
+		await refreshIdentityLink(db, user.id);
+		const linked = async () => (await linkedHandles(db, [user.handle])).size;
+		const page = async () => (await profileLoad(event('/p', { handle: user.handle }))) as any;
+		expect(await linked()).toBe(1);
+
+		await setFederationOptIn(db, user.id, false);
+		expect(await linked()).toBe(0);
+		expect(await page()).toMatchObject({ identityUrl: null, federated: false });
+		// The empty collection of an unknown author repeats the name that was asked for.
+		expect(
+			(await surfaces(user.handle)).replaceAll(`Public posts by @${user.handle}`, '')
+		).not.toContain(user.handle);
+		requests = [];
+		expect(await refreshIdentityLink(db, user.id)).toBeNull();
+		const later = Date.now() + 48 * 60 * 60 * 1000;
+		await refreshDueIdentityLinks(db, later);
+		expect(requests.map((r) => r.body.username)).not.toContain(user.handle);
+
+		await setFederationOptIn(db, user.id, true);
+		await refreshIdentityLink(db, user.id);
+		expect(await linked()).toBe(1);
+		delete process.env.AFTERHOUR_FEDERATION_ENABLED;
+		requests = [];
+		expect(await linked()).toBe(0);
+		expect(await page()).toMatchObject({ identityUrl: null, federated: false });
+		expect(await refreshIdentityLink(db, user.id)).toBeNull();
+		expect(await refreshDueIdentityLinks(db, later)).toBe(0);
+		expect(requests).toEqual([]);
+	});
+
+	it('get the same answer on the other domain as an unknown name', async () => {
+		const user = await person();
+		await refreshIdentityLink(db, user.id);
+		await setFederationOptIn(db, user.id, false);
+		const ask = async (name: string) => {
+			const res = await webfinger(event(`/w?resource=acct:${name}@epsilonkit.id`));
+			return [res.status, await res.text()];
+		};
+		expect(await ask(user.handle)).toEqual(await ask('nobody-at-all'));
 	});
 });
 

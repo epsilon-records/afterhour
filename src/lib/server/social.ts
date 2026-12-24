@@ -19,6 +19,7 @@ import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 import { decodeTimelineCursor, type TimelineCursor } from './cursor';
 import { assertAgentClaimed } from './agentPolicy';
+import { federatedSql } from './federationMembers';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
 import { enforceRateLimit, userKey } from './rateLimit';
@@ -157,14 +158,20 @@ export async function getProfileByHandle(db: Db, handleRaw: string): Promise<Pro
 /** Every visible profile, oldest first. */
 export async function listProfiles(
 	db: Db,
-	opts: { limit?: number; after?: TimelineCursor | null } = {}
+	opts: {
+		limit?: number;
+		after?: TimelineCursor | null;
+		/** Only people who can be shown to other servers; see federationMembers.ts. */
+		federatedOnly?: boolean;
+	} = {}
 ): Promise<Page<Profile>> {
 	const limit = pageLimit(opts.limit);
 	const after = opts.after ? [opts.after.createdAt, opts.after.id] : [];
 	const rows = await db
 		.prepare(
 			`SELECT ${PROFILE_COLUMNS} FROM users u ${PROFILE_JOINS}
-			 WHERE u.suspended_at IS NULL ${opts.after ? 'AND (u.created_at, u.id) > (?, ?)' : ''}
+			 WHERE u.suspended_at IS NULL ${opts.federatedOnly ? `AND ${federatedSql('u')}` : ''}
+			   ${opts.after ? 'AND (u.created_at, u.id) > (?, ?)' : ''}
 			 ORDER BY u.created_at ASC, u.id ASC LIMIT ?`
 		)
 		.all<ProfileRow>(...after, limit + 1);
@@ -190,6 +197,8 @@ export async function listPosts(
 		before?: TimelineCursor | null;
 		/** False leaves out Blind Hour posts, for readers that cannot vote. */
 		includeVeiled?: boolean;
+		/** Only people who can be shown to other servers; see federationMembers.ts. */
+		federatedOnly?: boolean;
 		limit?: number;
 	} = {}
 ): Promise<PostView[]> {
@@ -235,6 +244,7 @@ export async function listPosts(
 		where.push('(post.created_at, post.id) < (?, ?)');
 		params.push(opts.before.createdAt, opts.before.id);
 	}
+	if (opts.federatedOnly) where.push(federatedSql('author'));
 	if (opts.includeVeiled === false) where.push('post.veil_enabled = FALSE');
 	if (opts.tab === 'agents') {
 		where.push("author.kind = 'agent'");
@@ -703,7 +713,7 @@ export async function listConnections(
 	db: Db,
 	kind: ConnectionKind,
 	userId: string,
-	opts: PageOptions = {}
+	opts: PageOptions & { federatedOnly?: boolean } = {}
 ): Promise<Page<Profile>> {
 	const { table, person, subject } = CONNECTIONS[kind];
 	const limit = pageLimit(opts.limit);
@@ -713,6 +723,7 @@ export async function listConnections(
 			`SELECT ${PROFILE_COLUMNS}, link.created_at AS linked_at
 			 FROM ${table} link JOIN users u ON u.id = link.${person} ${PROFILE_JOINS}
 			 WHERE link.${subject} = ? AND u.suspended_at IS NULL
+			   ${opts.federatedOnly ? `AND ${federatedSql('u')}` : ''}
 			   ${opts.before ? 'AND (link.created_at, u.id) < (?, ?)' : ''}
 			 ORDER BY link.created_at DESC, u.id DESC LIMIT ?`
 		)
@@ -723,12 +734,14 @@ export async function listConnections(
 
 export async function countConnections(
 	db: Db,
-	userId: string
+	userId: string,
+	opts: { federatedOnly?: boolean } = {}
 ): Promise<Record<ConnectionKind, number>> {
 	const counts = Object.entries(CONNECTIONS).map(
 		([kind, { table, person, subject }]) =>
 			`(SELECT COUNT(*) FROM ${table} link JOIN users u ON u.id = link.${person}
-			  WHERE link.${subject} = ? AND u.suspended_at IS NULL) AS ${kind}`
+			  WHERE link.${subject} = ? AND u.suspended_at IS NULL
+			    ${opts.federatedOnly ? `AND ${federatedSql('u')}` : ''}) AS ${kind}`
 	);
 	return (await db
 		.prepare(`SELECT ${counts.join(', ')}`)

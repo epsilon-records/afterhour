@@ -38,7 +38,9 @@ export const RATE_LIMITS = {
 	/** Host playback controls (play/pause/seek/next/start/end). */
 	room_control: { max: 60, windowSeconds: 60 },
 	/** Opt-in Now Playing / Mood Ring updates. */
-	now_playing: { max: 30, windowSeconds: 60 }
+	now_playing: { max: 30, windowSeconds: 60 },
+	/** Turning on following from other servers. Turning it off is never limited. */
+	federation_join: { max: 10, windowSeconds: 600 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

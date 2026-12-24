@@ -5,12 +5,15 @@ import { linkedHandles } from '$lib/server/identity';
 import { nextPageUrl, pageParams } from '$lib/server/paging';
 import {
 	ACTIVITY_JSON_CONTENT_TYPE,
+	federationOffResponse,
 	listPublicProfiles,
 	serializeActor,
 	serializeCollection
 } from '$lib/server/federation';
 
 export const GET: RequestHandler = async ({ url }) => {
+	const off = federationOffResponse();
+	if (off) return off;
 	const db = await getDb();
 	const { items: profiles, next, total } = await listPublicProfiles(db, pageParams(url));
 	const linked = await linkedHandles(

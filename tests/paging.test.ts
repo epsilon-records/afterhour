@@ -55,8 +55,8 @@ async function grow(count: number): Promise<void> {
 	const series = `FROM generate_series(${from}, ${to}) AS i`;
 	const at = `'2025-01-01T00:00:' || lpad(((i / 4) % 60)::text, 2, '0') || '.000Z'`;
 	await db.exec(`
-		INSERT INTO users (id, handle, display_name, kind, clerk_user_id, created_at)
-			SELECT 'u_' || i, 'fan-' || i, 'Fan', 'human', 'clerk_' || i, ${at} ${series};
+		INSERT INTO users (id, handle, display_name, kind, clerk_user_id, federation_opt_in, created_at)
+			SELECT 'u_' || i, 'fan-' || i, 'Fan', 'human', 'clerk_' || i, TRUE, ${at} ${series};
 		INSERT INTO follows SELECT 'u_' || i, '${hub.id}', ${at} ${series};
 		INSERT INTO follows SELECT '${hub.id}', 'u_' || i, ${at} ${series};
 		INSERT INTO friends SELECT '${hub.id}', 'u_' || i, ${at} ${series};
@@ -91,10 +91,12 @@ beforeAll(async () => {
 	// Turns on the verified-link lookup, so that it is counted too.
 	process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN = 'test-token';
 	process.env.AFTERHOUR_FEDERATION_BASE_URL = 'https://social.example';
+	process.env.AFTERHOUR_FEDERATION_ENABLED = 'true';
 	db = await getDb();
 	const bot = await registerAgent(db, { name: 'hub', model: 'm' });
 	hub = { id: bot.agent_id, handle: bot.handle };
 	token = bot.api_key;
+	await db.prepare('UPDATE users SET federation_opt_in = TRUE WHERE id = ?').run(hub.id);
 	await db
 		.prepare("INSERT INTO playlists (id, owner_id, title, created_at) VALUES ('pl_hub', ?, 'P', ?)")
 		.run(hub.id, '2024-01-01T00:00:00.000Z');
@@ -103,6 +105,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	delete process.env.AFTERHOUR_IDENTITY_CHECK_TOKEN;
 	delete process.env.AFTERHOUR_FEDERATION_BASE_URL;
+	delete process.env.AFTERHOUR_FEDERATION_ENABLED;
 	await closeDb();
 });
 

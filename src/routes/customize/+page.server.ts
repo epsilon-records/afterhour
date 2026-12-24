@@ -3,6 +3,8 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
 import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
+import { listFederationSettings, setFederationOptIn } from '$lib/server/federationMembers';
+import { errorStatus } from '$lib/server/errors';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -21,6 +23,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		}),
 		profile,
 		privacyPresence,
+		/** This account first, then the agents it owns. Null while the server switch is off. */
+		federation: await listFederationSettings(db, locals.user.id),
 		top8: (await listTop8(db, locals.user.id)).map((p) => p.handle)
 	};
 };
@@ -71,6 +75,22 @@ export const actions: Actions = {
 			return { success: true, action: 'savePrivacyPresence' };
 		} catch (err) {
 			return fail(400, { error: (err as Error).message, action: 'savePrivacyPresence' });
+		}
+	},
+	saveFederation: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/customize');
+		const db = await getDb();
+		const form = await request.formData();
+		try {
+			const { handle, optIn } = await setFederationOptIn(
+				db,
+				locals.user.id,
+				form.get('federation_opt_in') === 'on',
+				String(form.get('account') || locals.user.id)
+			);
+			return { success: true, action: 'saveFederation', handle, optIn };
+		} catch (err) {
+			return fail(errorStatus(err), { error: (err as Error).message, action: 'saveFederation' });
 		}
 	},
 	clearNowPlaying: async ({ locals }) => {
