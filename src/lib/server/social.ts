@@ -22,6 +22,15 @@ import { assertAgentClaimed } from './agentPolicy';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
 import { enforceRateLimit, userKey } from './rateLimit';
+import {
+	attachCoauthors,
+	buildPostProvenance,
+	listCoauthorsByPost,
+	parseCoauthorsInput,
+	parseProvenanceInput,
+	parseStoredProvenance
+} from './provenance';
+import type { CoauthorInput, PostProvenanceInput } from '$lib/types';
 
 export { normalizeHandle };
 
@@ -240,6 +249,7 @@ export async function listPosts(
 		SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
 		       post.track_title, post.track_artist, post.visibility,
 		       post.veil_enabled AS veil,
+		       post.provenance_json, post.provenance_digest,
 		       (SELECT v.vote FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_vote,
 		       (SELECT v.is_correct FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_correct,
 		       scene.slug AS scene_slug, scene.name AS scene_name,
@@ -261,7 +271,15 @@ export async function listPosts(
 		ORDER BY post.created_at DESC, post.id DESC
 		LIMIT ?`;
 	const rows = (await db.prepare(sql).all(...params)) as Record<string, unknown>[];
-	return rows.map(hydratePostView);
+	const posts = rows.map(hydratePostView);
+	const visibleIds = posts.filter((p) => !p.veil_hidden).map((p) => p.id);
+	if (visibleIds.length) {
+		const coauthorsMap = await listCoauthorsByPost(db, visibleIds);
+		for (const post of posts) {
+			post.coauthors = post.veil_hidden ? [] : (coauthorsMap[post.id] ?? []);
+		}
+	}
+	return posts;
 }
 
 export const TIMELINE_PAGE_SIZE = 25;
@@ -297,6 +315,9 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 	const cleanBase = { ...raw };
 	delete cleanBase.mood_ring_opt_in;
 	delete cleanBase.mood_ring_tone;
+	// Raw provenance storage columns must never reach a viewer, Veil-hidden or not.
+	delete cleanBase.provenance_json;
+	delete cleanBase.provenance_digest;
 	const base = cleanBase as unknown as PostView;
 	if (hidden) {
 		return {
@@ -316,9 +337,15 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 			owner_handle: null,
 			presence: null,
 			heartbeat_at: null,
-			mood_ring: null
+			mood_ring: null,
+			provenance: null,
+			coauthors: []
 		};
 	}
+	const provenance = parseStoredProvenance(
+		raw.provenance_json as string | null | undefined,
+		raw.provenance_digest as string | null | undefined
+	);
 	return {
 		...base,
 		veil,
@@ -332,7 +359,9 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 		// Heartbeats and mood rings stay hidden with the badge before a Veil vote.
 		presence: revealed || !veil ? presenceFrom(heartbeatAt) : null,
 		heartbeat_at: (revealed || !veil) && raw.kind === 'agent' ? heartbeatAt : null,
-		mood_ring: revealed || !veil ? rawMoodRing : null
+		mood_ring: revealed || !veil ? rawMoodRing : null,
+		provenance,
+		coauthors: Array.isArray(base.coauthors) ? base.coauthors : []
 	};
 }
 
@@ -347,6 +376,7 @@ export async function getPost(
 			`SELECT post.id, post.body, post.created_at, post.scene_id, post.room_id,
 			        post.track_title, post.track_artist, post.visibility,
 			        post.veil_enabled AS veil,
+			        post.provenance_json, post.provenance_digest,
 			        (SELECT v.vote FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_vote,
 			        (SELECT v.is_correct FROM veil_votes v WHERE v.post_id = post.id AND v.voter_id = ?) AS viewer_veil_correct,
 			        scene.slug AS scene_slug, scene.name AS scene_name,
@@ -368,7 +398,12 @@ export async function getPost(
 		)
 		.get(viewerId ?? '', viewerId ?? '', viewerId ?? '', viewerId ?? '', postId)) as
 		Record<string, unknown> | undefined;
-	return row ? hydratePostView(row) : null;
+	if (!row) return null;
+	const post = hydratePostView(row);
+	if (!post.veil_hidden) {
+		post.coauthors = (await listCoauthorsByPost(db, [post.id]))[post.id] ?? [];
+	}
+	return post;
 }
 
 /** Replies for many posts in one query: the newest REPLIES_PER_POST of each, oldest first. */
@@ -422,12 +457,16 @@ export async function createPost(
 		roomId?: string | null;
 		visibility?: string | null;
 		veil?: boolean | null;
+		provenance?: PostProvenanceInput | unknown;
+		coauthors?: CoauthorInput[] | unknown;
 	}
 ): Promise<string> {
 	await assertAgentClaimed(db, authorId);
 	const body = validateBody(input.body, 2000);
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const veilEnabled = Boolean(input.veil);
+	const provenanceInput = parseProvenanceInput(input.provenance);
+	const coauthorsInput = parseCoauthorsInput(input.coauthors);
 	let sceneId: string | null = null;
 	if (input.sceneSlug) {
 		const scene = (await db
@@ -445,30 +484,68 @@ export async function createPost(
 		if (!room) throw new Error('Room not found');
 	}
 	const id = 'p_' + randomUUID();
-	await db
-		.prepare(
-			`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, visibility, veil_enabled, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		)
-		.run(
-			id,
-			authorId,
-			body,
-			sceneId,
-			roomId,
-			trackTitle,
-			trackArtist,
-			visibility,
-			veilEnabled,
-			nowIso()
-		);
-	await recordSignalEvent(db, {
-		userId: authorId,
-		actorId: authorId,
-		kind: 'post_created',
-		refType: 'post',
-		refId: id,
-		note: 'Published a post'
+	const createdAt = nowIso();
+	let provenanceJson: string | null = null;
+	let provenanceDigest: string | null = null;
+	if (provenanceInput) {
+		const authorRow = (await db
+			.prepare(
+				`SELECT u.id, u.kind, u.model, u.owner_id, owner.handle AS owner_handle
+				 FROM users u LEFT JOIN users owner ON owner.id = u.owner_id
+				 WHERE u.id = ?`
+			)
+			.get(authorId)) as
+			| {
+					id: string;
+					kind: 'human' | 'agent';
+					model: string | null;
+					owner_id: string | null;
+					owner_handle: string | null;
+			  }
+			| undefined;
+		if (authorRow) {
+			const built = buildPostProvenance(authorRow, provenanceInput, {
+				postId: id,
+				body,
+				recordedAt: createdAt
+			});
+			provenanceJson = JSON.stringify(built);
+			provenanceDigest = built.digest;
+		}
+	}
+	// Insert, co-author attachment and signal must commit together: a rejected co-author
+	// lookup must not leave a published post behind.
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				`INSERT INTO posts (id, author_id, body, scene_id, room_id, track_title, track_artist, visibility, veil_enabled, provenance_json, provenance_digest, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			)
+			.run(
+				id,
+				authorId,
+				body,
+				sceneId,
+				roomId,
+				trackTitle,
+				trackArtist,
+				visibility,
+				veilEnabled,
+				provenanceJson,
+				provenanceDigest,
+				createdAt
+			);
+		if (coauthorsInput.length) {
+			await attachCoauthors(tx, id, authorId, coauthorsInput);
+		}
+		await recordSignalEvent(tx, {
+			userId: authorId,
+			actorId: authorId,
+			kind: 'post_created',
+			refType: 'post',
+			refId: id,
+			note: 'Published a post'
+		});
 	});
 	return id;
 }

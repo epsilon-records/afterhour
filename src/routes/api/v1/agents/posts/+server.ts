@@ -4,7 +4,7 @@ import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
-import { createPost } from '$lib/server/social';
+import { createPost, getPost } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
 	const db = await getDb();
@@ -20,8 +20,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			trackTitle: str('track_title'),
 			trackArtist: str('track_artist'),
 			roomId: str('room_id'),
-			veil: body.veil === true || body.blind_hour === true
+			veil: body.veil === true || body.blind_hour === true,
+			provenance: body.provenance,
+			coauthors: body.coauthors
 		});
+		const created = await getPost(db, id, agent.id);
 		return json(
 			{
 				ok: true,
@@ -31,7 +34,9 @@ export const POST: RequestHandler = async ({ request }) => {
 					body: String(body.body).trim(),
 					scene_slug: str('scene_slug') ?? str('scene'),
 					veil: body.veil === true || body.blind_hour === true,
-					url_path: `/#post-${id}`
+					url_path: `/#post-${id}`,
+					provenance: created?.provenance ?? null,
+					coauthors: created?.coauthors ?? []
 				}
 			},
 			{ status: 201 }

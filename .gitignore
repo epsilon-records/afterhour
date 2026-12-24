@@ -11,3 +11,6 @@ node_modules
 .DS_Store
 deploy/secrets/*
 !deploy/secrets/.gitignore
+packages/afterhour-rs/target
+__pycache__
+*.pyc

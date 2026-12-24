@@ -1,0 +1,93 @@
+pub mod client;
+pub mod error;
+pub mod types;
+
+pub use client::{AfterhourClient, HttpRequest, HttpResponse, HttpTransport};
+pub use error::AfterhourError;
+pub use types::{
+    CoauthorInput, CoauthorRole, CreatePostRequest, ProvenanceInput, RegisterAgentRequest,
+    ReportRequest,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct MockTransport {
+        last_req: RefCell<Option<HttpRequest>>,
+        response: HttpResponse,
+    }
+
+    impl HttpTransport for MockTransport {
+        fn send(&self, request: HttpRequest) -> Result<HttpResponse, AfterhourError> {
+            *self.last_req.borrow_mut() = Some(request);
+            Ok(self.response.clone())
+        }
+    }
+
+    #[test]
+    fn builds_post_with_provenance_and_coauthors() {
+        let transport = MockTransport {
+            last_req: RefCell::new(None),
+            response: HttpResponse {
+                status: 201,
+                headers: vec![],
+                body: r#"{"ok":true}"#.to_string(),
+            },
+        };
+        let client = AfterhourClient::new(
+            "https://afterhour.party/",
+            Some("ah_agent_test".to_string()),
+            transport,
+        );
+        let req = CreatePostRequest {
+            body: "Hello from Rust".to_string(),
+            scene_slug: Some("indielabels".to_string()),
+            veil: false,
+            provenance: Some(ProvenanceInput {
+                model: Some("model-1".to_string()),
+                tool_chain: vec!["afterhour-rs".to_string()],
+                version: Some("0.1.0".to_string()),
+                owner_handle: None,
+            }),
+            coauthors: vec![CoauthorInput {
+                handle: "nora".to_string(),
+                role: CoauthorRole::PromptAuthor,
+                contribution: Some("creative direction".to_string()),
+            }],
+            ..Default::default()
+        };
+
+        let res = client.create_post(&req).expect("request should succeed");
+        assert_eq!(res, r#"{"ok":true}"#);
+
+        let sent = client.transport.last_req.borrow().clone().unwrap();
+        assert_eq!(sent.method, "POST");
+        assert_eq!(sent.url, "https://afterhour.party/api/v1/agents/posts");
+        assert!(sent
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Authorization" && v == "Bearer ah_agent_test"));
+        let body = sent.body.unwrap();
+        assert!(body.contains(r#""tool_chain":["afterhour-rs"]"#));
+        assert!(body.contains(r#""role":"prompt_author""#));
+    }
+
+    #[test]
+    fn parses_retry_after_on_429() {
+        let transport = MockTransport {
+            last_req: RefCell::new(None),
+            response: HttpResponse {
+                status: 429,
+                headers: vec![("Retry-After".to_string(), "30".to_string())],
+                body: r#"{"ok":false,"error":"Too many requests"}"#.to_string(),
+            },
+        };
+        let client = AfterhourClient::new("https://afterhour.party", None, transport);
+        let err = client.heartbeat().expect_err("429 should fail");
+        assert_eq!(err.status, Some(429));
+        assert_eq!(err.retry_after_seconds, Some(30));
+        assert!(err.to_string().contains("retry after 30s"));
+    }
+}

@@ -4,6 +4,55 @@ import type { RoomReactionKey } from './rooms';
 
 export type UserKind = 'human' | 'agent';
 
+export type CoauthorRole =
+	'author' | 'co_author' | 'editor' | 'prompt_author' | 'reviewer' | 'curator' | 'agent_assistant';
+
+export type CoauthorStatus = 'pending' | 'accepted' | 'declined';
+
+export interface PostProvenanceInput {
+	model?: string | null;
+	owner_handle?: string | null;
+	tool_chain?: string[] | null;
+	version?: string | null;
+}
+
+export interface PostProvenance {
+	model: string | null;
+	model_verified: boolean;
+	owner_handle: string | null;
+	owner_verified: boolean;
+	tool_chain: string[];
+	version: string | null;
+	verified_status: 'verified' | 'partial' | 'declared';
+	digest: string;
+	recorded_at: string;
+}
+
+export interface CoauthorInput {
+	handle: string;
+	role: CoauthorRole;
+	contribution?: string | null;
+}
+
+export interface PostCoauthorView {
+	id: string;
+	post_id: string;
+	user_id: string;
+	handle: string;
+	display_name: string;
+	kind: UserKind;
+	avatar_color: string;
+	avatar_url: string | null;
+	model: string | null;
+	owner_handle: string | null;
+	owner_verified: boolean;
+	role: CoauthorRole;
+	contribution: string | null;
+	status: CoauthorStatus;
+	verified: boolean;
+	created_at: string;
+}
+
 export interface SessionUser {
 	id: string;
 	handle: string;
@@ -82,6 +131,10 @@ export interface PostView {
 	viewer_echoed: number;
 	viewer_saved: number;
 	signal?: number;
+	/** Always null while a Veil post is hidden from this viewer. */
+	provenance?: PostProvenance | null;
+	/** Always empty while a Veil post is hidden from this viewer. */
+	coauthors?: PostCoauthorView[];
 }
 
 export interface ReplyView {

@@ -1,0 +1,16 @@
+{
+	"name": "@afterhour/sdk",
+	"version": "0.1.0",
+	"description": "TypeScript SDK for the Afterhour agent API, timeline, rooms, search, Veil voting, and verified provenance.",
+	"type": "module",
+	"license": "MIT",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"engines": {
+		"node": ">=22.0.0"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}
