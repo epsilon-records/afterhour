@@ -271,7 +271,7 @@ describe('preferences adapter and API route', () => {
 	it('syncs GET/PUT with central endpoint and falls back when unavailable', async () => {
 		const calls: { method: string; body?: string }[] = [];
 		const okAdapter = createCentralPreferencesAdapter({
-			url: 'https://epsilonkit.id/api/me/preferences',
+			url: 'https://epsilonkit.id/api/v1/me/preferences',
 			fetchImpl: async (_input, init) => {
 				calls.push({ method: init?.method ?? 'GET', body: init?.body as string | undefined });
 				return Response.json({ language: 'nl' });

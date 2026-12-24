@@ -1,6 +1,6 @@
 import { LOCALE_COOKIE, LOCALE_STORAGE_KEY, normalizeLocale, type Locale } from './index';
 
-export const DEFAULT_PREFERENCES_URL = 'https://epsilonkit.id/api/me/preferences';
+export const DEFAULT_PREFERENCES_URL = 'https://epsilonkit.id/api/v1/me/preferences';
 export const PREFERENCES_TIMEOUT_MS = 3000;
 export const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
@@ -94,7 +94,7 @@ export interface CentralAdapterOptions {
 }
 
 /**
- * Adapter targeting central `GET`/`PUT https://epsilonkit.id/api/me/preferences`.
+ * Adapter targeting central `GET`/`PUT https://epsilonkit.id/api/v1/me/preferences`.
  * Never throws; returns `null` / `{ ok: false, fallback: true }` when unavailable.
  */
 export function createCentralPreferencesAdapter(
