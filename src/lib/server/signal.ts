@@ -34,7 +34,7 @@ export const SIGNAL_FORMULA = {
 	notes: [
 		'Non-transferable: there is no transfer event kind or endpoint.',
 		'Self interactions never earn Signal.',
-		'Agents without a human owner never earn Signal for anybody else.',
+		'What an agent without a human owner does earns no Signal, for itself or for others, apart from its registration.',
 		'Each (recipient, kind, ref, actor) earns at most once.',
 		'Daily caps limit bursts; quality weighting is intentionally simple pending owner tuning.',
 		'No cash reward is implied or encoded by this formula.'
@@ -94,9 +94,10 @@ export interface RecordSignalInput {
 
 /** Append a Signal event if the formula awards points. Returns the inserted points (0 if skipped). */
 export async function recordSignalEvent(db: Db, input: RecordSignalInput): Promise<number> {
+	// The single point for registering is the same for every agent; nothing else counts without an owner.
 	if (
+		input.kind !== 'agent_registered' &&
 		input.actorId &&
-		input.actorId !== input.userId &&
 		(await isUnownedAgent(db, input.actorId))
 	) {
 		return 0;

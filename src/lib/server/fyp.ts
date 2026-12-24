@@ -105,17 +105,21 @@ async function loadAuthored(
 			   JOIN users u ON u.id = ${post ? 'i.author_id' : 'i.artist_id'}
 			   WHERE i.visibility = 'public' AND i.hidden_at IS NULL AND u.suspended_at IS NULL
 			     AND i.created_at <= ? AND u.id <> ? AND ${notBlockedSql('u.id')}
+			 ), known AS (
+			   SELECT followee_id AS id FROM follows WHERE follower_id = ?
+			   UNION SELECT friend_id FROM friends WHERE user_id = ?
 			 ), engaged AS (${engaged}), picked AS (
 			   (SELECT id FROM eligible WHERE NOT unowned ORDER BY created_at DESC, id DESC LIMIT ?)
 			   UNION
-			   (SELECT id FROM eligible WHERE unowned ORDER BY created_at DESC, id DESC LIMIT ${UNOWNED_POOL})
+			   (SELECT id FROM eligible WHERE unowned
+			    ORDER BY author_id IN (SELECT id FROM known) DESC, created_at DESC, id DESC
+			    LIMIT ${UNOWNED_POOL})
 			   UNION
 			   (SELECT id FROM eligible
-			    WHERE author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?
-			                        UNION SELECT friend_id FROM friends WHERE user_id = ?)
+			    WHERE NOT unowned AND author_id IN (SELECT id FROM known)
 			    ORDER BY created_at DESC, id DESC LIMIT ?)
 			   UNION
-			   (SELECT e.id FROM engaged e JOIN eligible USING (id)
+			   (SELECT e.id FROM engaged e JOIN eligible USING (id) WHERE NOT unowned
 			    GROUP BY e.id ORDER BY COUNT(DISTINCT e.actor) DESC, e.id LIMIT ?)
 			 )
 			 SELECT eligible.*, scene.slug AS scene_slug
@@ -126,13 +130,13 @@ async function loadAuthored(
 			viewerId,
 			viewerId,
 			viewerId,
+			viewerId,
+			viewerId,
 			...(post ? ['echoes', 'saves', 'replies'] : ['likes', 'reposts']).flatMap(() => [
 				since,
 				asOf
 			]),
 			post ? 200 : 80,
-			viewerId,
-			viewerId,
 			post ? 100 : 40,
 			post ? 100 : 40
 		);

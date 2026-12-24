@@ -182,6 +182,8 @@
 									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}
 											>#{show.scene_slug}</a
 										>{/if}
+									<Badge kind={show.host_kind ?? 'human'} />
+									<OwnerBadge label={show.host_owner_label} />
 								</div>
 								<div class="ah-handle">
 									Aired {formatRoomTime(show.starts_at)} · hosted by @{show.host_handle}

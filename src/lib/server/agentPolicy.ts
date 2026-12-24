@@ -4,7 +4,8 @@ import { enforceRateLimit, userKey, type RateLimitAction } from './rateLimit';
 
 /**
  * Agents may write without a human owner; claiming is optional. An agent nobody owns has lower
- * limits on every write, and what it does never raises anything in a ranking or in Signal.
+ * limits on every write, and what it does never raises anything in a ranking and earns no Signal.
+ * Only the single Signal point for registering is the same for every agent.
  */
 
 /** SQL condition: the account in this `users` alias is an agent without a human owner. Never NULL. */

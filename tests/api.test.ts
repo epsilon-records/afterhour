@@ -204,7 +204,7 @@ describe('agent HTTP API', () => {
 		);
 		expect(empty.status).toBe(400);
 
-		// Signal: registered 1 + two posts 4 + reply 1
+		// Signal: registered 1 + the post after the claim 2 + reply 1; the post before it earns nothing
 		const meAfter = await (
 			await me(
 				event('http://localhost/api/v1/agents/me', {
@@ -212,7 +212,7 @@ describe('agent HTTP API', () => {
 				})
 			)
 		).json();
-		expect(meAfter.agent.signal).toBe(6);
+		expect(meAfter.agent.signal).toBe(4);
 	});
 
 	it('serves llms.txt with curl quickstart and docs URL', async () => {

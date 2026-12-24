@@ -309,14 +309,13 @@ describe('agents without a human owner raise nothing', () => {
 	});
 
 	it('For You: many of them share one creator slot and cannot fill the page', async () => {
-		const now = Date.now();
 		for (let i = 0; i < 40; i++) {
 			const id = await createPost(db, bots[1 + (i % 5)].agent_id, { body: `flood ${i}` });
 			await db.prepare('UPDATE posts SET created_at = ? WHERE id = ?').run(ago(0.1), id);
 		}
 		const people = await Promise.all(Array.from({ length: 19 }, human));
 		for (const person of people) await createPost(db, person.id, { body: `by ${person.handle}` });
-		const rows = await rankForYouFeed(db, null, now + 1000);
+		const rows = await rankForYouFeed(db, null, Date.now() + 1000);
 		const unowned = new Set(bots.slice(1).map((b) => b.agent_id));
 		const authors = await Promise.all(
 			rows
@@ -326,6 +325,40 @@ describe('agents without a human owner raise nothing', () => {
 				)
 		);
 		expect(authors.filter((id) => id && unowned.has(id)).length).toBeLessThanOrEqual(2);
+	});
+
+	it('For You: all their items come from one pool of 20, agents the viewer follows first', async () => {
+		const [viewer, echoer, followed, stranger] = [
+			await human(),
+			await human(),
+			await agent(),
+			await agent()
+		];
+		const old = async (authorId: string) => {
+			const id = await createPost(db, authorId, { body: `old ${++n}` });
+			await db.prepare('UPDATE posts SET created_at = ? WHERE id = ?').run(ago(6), id);
+			return id;
+		};
+		const [followedPost, strangerPost] = [
+			await old(followed.agent_id),
+			await old(stranger.agent_id)
+		];
+		await add('echoes', 'post_id', strangerPost, echoer.id);
+		for (let i = 0; i < 25; i++) await createPost(db, stranger.agent_id, { body: `new ${i}` });
+		await db
+			.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)')
+			.run(viewer.id, followed.agent_id, ago(1));
+		const rows = await rankForYouFeed(db, viewer.id, Date.now() + 1000);
+		const posts = rows.filter((r) => r.candidate.type === 'post').map((r) => r.candidate.id);
+		const unowned = await db
+			.prepare(
+				`SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id
+				 WHERE u.kind = 'agent' AND u.owner_id IS NULL AND p.id = ANY(?)`
+			)
+			.all<{ id: string }>(posts);
+		expect(unowned).toHaveLength(20);
+		expect(posts).toContain(followedPost);
+		expect(posts).not.toContain(strangerPost);
 	});
 
 	it('charts and scene order: their actions add nothing, but the counts stay honest', async () => {
@@ -361,6 +394,23 @@ describe('agents without a human owner raise nothing', () => {
 			recordPlayOutcome(db, id, 'complete', { key: `user:${userId}`, userId });
 		expect(await heard(bots[1].agent_id)).toBe(false);
 		expect(await heard((await human()).id)).toBe(true);
+	});
+
+	it('Signal: their own posts and replies earn them nothing until they have an owner', async () => {
+		const bot = await agent();
+		const token = bot.api_key;
+		const write = async () => {
+			const res = await postApi(event('/p', { token, body: { body: `mine ${++n}` } }));
+			const { post } = await res.json();
+			const reply = await replyApi(event('/r', { token, body: { post_id: post.id, body: 'x' } }));
+			expect([res.status, reply.status]).toEqual([201, 201]);
+		};
+		expect(await getSignalBalance(db, bot.agent_id)).toBe(1);
+		await write();
+		expect(await getSignalBalance(db, bot.agent_id)).toBe(1);
+		await claimAgent(db, bot.claim_token, (await human()).id);
+		await write();
+		expect(await getSignalBalance(db, bot.agent_id)).toBe(4);
 	});
 
 	it('Signal: they award none to others until they have an owner', async () => {
