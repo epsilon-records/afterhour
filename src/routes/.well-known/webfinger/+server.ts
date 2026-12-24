@@ -3,8 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { linkedHandles } from '$lib/server/identity';
 import { normalizeHandle } from '$lib/server/handles';
-import { getProfileByHandle } from '$lib/server/social';
-import { buildWebFinger, federationConfig } from '$lib/server/federation';
+import { buildWebFinger, federationConfig, getPublicProfile } from '$lib/server/federation';
 
 export const GET: RequestHandler = async ({ url }) => {
 	const { domain: ownDomain, canonicalDomain } = federationConfig();
@@ -19,7 +18,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		return json({ error: 'Unknown domain' }, { status: 404 });
 	}
 	const db = await getDb();
-	const profile = await getProfileByHandle(db, handle);
+	const profile = await getPublicProfile(db, handle);
 	if (!profile) return json({ error: 'Account not found' }, { status: 404 });
 	const linked = await linkedHandles(db, [profile.handle]);
 	// Without a verified link, that name on the other domain may belong to somebody else.
@@ -29,7 +28,8 @@ export const GET: RequestHandler = async ({ url }) => {
 	return json(buildWebFinger(profile.handle, { origin: url.origin, linked }), {
 		headers: {
 			'content-type': 'application/jrd+json; charset=utf-8',
-			'cache-control': 'public, max-age=300',
+			// Leaving takes effect at once, so no shared cache may keep an answer.
+			'cache-control': 'no-store',
 			'access-control-allow-origin': '*'
 		}
 	});

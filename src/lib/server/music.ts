@@ -5,6 +5,7 @@ import { presenceFrom, withPresence } from '$lib/presence';
 import { getProfileByHandle, validateBody } from './social';
 import { assertNotBlocked, notBlockedSql } from './blocks';
 import { StatusError } from './errors';
+import { federatedSql } from './federationMembers';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
 import { enforceRateLimit, userKey } from './rateLimit';
@@ -199,6 +200,8 @@ export async function listTracks(
 		sort?: 'latest' | 'charts';
 		/** Restrict to these track ids (visibility, moderation and blocks still apply). */
 		ids?: string[];
+		/** Only people who can be shown to other servers; see federationMembers.ts. */
+		federatedOnly?: boolean;
 	} & PageOptions = {}
 ): Promise<TrackView[]> {
 	return (await listTracksPage(db, opts)).items;
@@ -217,6 +220,7 @@ export async function listTracksPage(
 		where.push(notBlockedSql('t.artist_id'));
 		params.push(opts.viewerId, opts.viewerId);
 	}
+	if (opts.federatedOnly) where.push(federatedSql('u'));
 	if (opts.artistHandle) {
 		where.push('u.handle = ?');
 		params.push(normalizeHandle(opts.artistHandle));
@@ -504,10 +508,11 @@ export async function addTrackToPlaylist(
 /** One page of playlists, newest first. */
 export async function listPlaylistsPage(
 	db: Db,
-	opts: { ownerHandle?: string; publicOnly?: boolean } & PageOptions = {}
+	opts: { ownerHandle?: string; publicOnly?: boolean; federatedOnly?: boolean } & PageOptions = {}
 ): Promise<Page<PlaylistView>> {
 	const where = ['u.suspended_at IS NULL'];
 	const params: unknown[] = [];
+	if (opts.federatedOnly) where.push(federatedSql('u'));
 	if (opts.publicOnly) where.push("p.visibility = 'public'");
 	if (opts.ownerHandle) {
 		where.push('u.handle = ?');

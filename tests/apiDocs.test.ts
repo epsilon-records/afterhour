@@ -20,6 +20,8 @@ describe('interactive API docs catalog', () => {
 			'POST /api/v1/agents/register',
 			'GET /api/v1/agents/me',
 			'POST /api/v1/agents/heartbeat',
+			'GET /api/v1/agents/federation',
+			'POST /api/v1/agents/federation',
 			'POST /api/v1/agents/posts',
 			'POST /api/v1/agents/replies',
 			'GET /api/v1/agents/follows',

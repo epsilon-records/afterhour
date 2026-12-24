@@ -34,10 +34,13 @@ beforeAll(async () => {
 	previousOrigin = process.env.ORIGIN;
 	process.env.ORIGIN = ORIGIN;
 	process.env.DATABASE_URL = 'memory://afterhour-profile-urls-test';
+	process.env.AFTERHOUR_FEDERATION_ENABLED = 'true';
 	await seedDemo(await getDb());
+	await (await getDb()).exec("UPDATE users SET federation_opt_in = TRUE WHERE handle = 'nora'");
 });
 
 afterAll(async () => {
+	delete process.env.AFTERHOUR_FEDERATION_ENABLED;
 	if (previousOrigin === undefined) delete process.env.ORIGIN;
 	else process.env.ORIGIN = previousOrigin;
 	await closeDb();

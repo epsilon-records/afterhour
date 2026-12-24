@@ -552,6 +552,11 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	for (const columnDef of privacyAdditions) {
 		await driver.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${columnDef}`);
 	}
+	// Opt-in to being followed from other servers. A constant default does not rewrite the table, and
+	// a release without this column can keep running next to this one.
+	await driver.exec(
+		'ALTER TABLE users ADD COLUMN IF NOT EXISTS federation_opt_in BOOLEAN NOT NULL DEFAULT FALSE'
+	);
 }
 
 function makePgDriver(pool: pg.Pool): Driver {

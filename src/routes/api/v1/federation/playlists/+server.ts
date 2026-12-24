@@ -5,12 +5,15 @@ import { linkedHandles } from '$lib/server/identity';
 import { nextPageUrl, pageParams } from '$lib/server/paging';
 import {
 	ACTIVITY_JSON_CONTENT_TYPE,
+	federationOffResponse,
 	listPublicPlaylists,
 	serializeCollection,
 	serializePlaylist
 } from '$lib/server/federation';
 
 export const GET: RequestHandler = async ({ url }) => {
+	const off = federationOffResponse();
+	if (off) return off;
 	const db = await getDb();
 	const ownerHandle = url.searchParams.get('owner') || url.searchParams.get('handle') || undefined;
 	const {

@@ -9,6 +9,8 @@ import {
 	listProfiles
 } from './social';
 import { getPlaylist, getTrack, listPlaylistsPage, listTracksPage } from './music';
+import { json } from '@sveltejs/kit';
+import { federatedHandles, federatedSql, federationEnabled } from './federationMembers';
 import { normalizeHandle } from './handles';
 import { DEFAULT_PAGE_SIZE, type Page, type PageOptions } from './paging';
 
@@ -308,7 +310,7 @@ export function serializeFollowCollection(
 	const { domain } = federationConfig();
 	return serializeCollection(
 		profiles.map((profile) => ({
-			type: 'Person',
+			type: profile.kind === 'agent' ? 'Service' : 'Person',
 			id: canonicalActorId(profile.handle, options),
 			preferredUsername: profile.handle,
 			name: profile.display_name,
@@ -355,9 +357,15 @@ export function buildWebFinger(
 }
 
 export async function getPublicProfile(db: Db, handleRaw: string): Promise<Profile | null> {
-	const profile = await getProfileByHandle(db, handleRaw);
-	if (!profile) return null;
-	return profile;
+	// Checked first, so a person who has not joined takes the same path as an unknown name.
+	const handle = normalizeHandle(handleRaw);
+	if (!(await federatedHandles(db, [handle])).has(handle)) return null;
+	return getProfileByHandle(db, handle);
+}
+
+/** The answer of every federation collection while the server switch is off, otherwise null. */
+export function federationOffResponse(): Response | null {
+	return federationEnabled() ? null : json({ error: 'Not found' }, { status: 404 });
 }
 
 /** One page of a public collection plus the size of the whole. */
@@ -368,17 +376,34 @@ async function count(db: Db, sql: string, ...params: unknown[]): Promise<number>
 		.total;
 }
 
-/** Count of public, visible rows by unsuspended owners, optionally for one owner. */
+const OWNER_COLUMN = { posts: 'author_id', tracks: 'artist_id', playlists: 'owner_id' } as const;
+
+/** Whether this item exists and belongs to somebody who joined federation. */
+async function hasFederatedOwner(
+	db: Db,
+	table: keyof typeof OWNER_COLUMN,
+	id: string
+): Promise<boolean> {
+	if (!id || id.includes('\0') || !federationEnabled()) return false;
+	const row = await db
+		.prepare(
+			`SELECT 1 AS found FROM ${table} item JOIN users u ON u.id = item.${OWNER_COLUMN[table]}
+			 WHERE item.id = ? AND ${federatedSql('u')}`
+		)
+		.get(id);
+	return Boolean(row);
+}
+
+/** Count of public, visible rows by people who joined federation, optionally for one owner. */
 async function countPublic(
 	db: Db,
-	table: 'posts' | 'tracks' | 'playlists',
+	table: keyof typeof OWNER_COLUMN,
 	ownerHandle?: string
 ): Promise<number> {
-	const owner = { posts: 'author_id', tracks: 'artist_id', playlists: 'owner_id' }[table];
 	return count(
 		db,
-		`FROM ${table} item JOIN users u ON u.id = item.${owner}
-		 WHERE item.visibility = 'public' AND u.suspended_at IS NULL
+		`FROM ${table} item JOIN users u ON u.id = item.${OWNER_COLUMN[table]}
+		 WHERE item.visibility = 'public' AND ${federatedSql('u')}
 		   ${table === 'playlists' ? '' : 'AND item.hidden_at IS NULL'}
 		   ${table === 'posts' ? 'AND item.veil_enabled = FALSE' : ''}
 		   ${ownerHandle ? 'AND u.handle = ?' : ''}`,
@@ -391,8 +416,12 @@ export async function listPublicProfiles(
 	opts: PageOptions = {}
 ): Promise<CollectionPage<Profile>> {
 	return {
-		...(await listProfiles(db, { limit: opts.limit, after: opts.before })),
-		total: await count(db, 'FROM users WHERE suspended_at IS NULL')
+		...(await listProfiles(db, {
+			limit: opts.limit,
+			after: opts.before,
+			federatedOnly: true
+		})),
+		total: await count(db, `FROM users u WHERE ${federatedSql('u')}`)
 	};
 }
 
@@ -405,7 +434,8 @@ export async function listPublicPosts(
 		limit: DEFAULT_PAGE_SIZE,
 		...opts,
 		viewerId: null,
-		includeVeiled: false
+		includeVeiled: false,
+		federatedOnly: true
 	});
 	return {
 		items: posts,
@@ -415,6 +445,7 @@ export async function listPublicPosts(
 }
 
 export async function getPublicPost(db: Db, id: string): Promise<PostView | null> {
+	if (!(await hasFederatedOwner(db, 'posts', id))) return null;
 	const post = await getPost(db, id, null);
 	if (!post || post.visibility !== 'public') return null;
 	if (post.veil && !post.veil_revealed) return null;
@@ -426,12 +457,13 @@ export async function listPublicTracks(
 	opts: { artistHandle?: string } & PageOptions = {}
 ): Promise<CollectionPage<TrackView>> {
 	return {
-		...(await listTracksPage(db, { ...opts, viewerId: null })),
+		...(await listTracksPage(db, { ...opts, viewerId: null, federatedOnly: true })),
 		total: await countPublic(db, 'tracks', opts.artistHandle)
 	};
 }
 
 export async function getPublicTrack(db: Db, id: string): Promise<TrackView | null> {
+	if (!(await hasFederatedOwner(db, 'tracks', id))) return null;
 	const track = await getTrack(db, id, null);
 	if (!track || track.visibility !== 'public') return null;
 	return track;
@@ -442,15 +474,22 @@ export async function listPublicPlaylists(
 	opts: { ownerHandle?: string } & PageOptions = {}
 ): Promise<CollectionPage<PlaylistView>> {
 	return {
-		...(await listPlaylistsPage(db, { ...opts, publicOnly: true })),
+		...(await listPlaylistsPage(db, { ...opts, publicOnly: true, federatedOnly: true })),
 		total: await countPublic(db, 'playlists', opts.ownerHandle)
 	};
 }
 
 export async function getPublicPlaylist(db: Db, id: string): Promise<PlaylistView | null> {
+	if (!(await hasFederatedOwner(db, 'playlists', id))) return null;
 	const playlist = await getPlaylist(db, id, null);
 	if (!playlist || playlist.visibility !== 'public') return null;
-	return playlist;
+	// Other people's tracks appear, and are counted, only when those people joined as well.
+	const tracks = playlist.tracks ?? [];
+	const joined = await federatedHandles(
+		db,
+		tracks.map((track) => track.artist_handle)
+	);
+	return { ...playlist, tracks: tracks.filter((track) => joined.has(track.artist_handle)) };
 }
 
 export async function listPublicConnections(
@@ -460,7 +499,7 @@ export async function listPublicConnections(
 	opts: PageOptions = {}
 ): Promise<CollectionPage<Profile>> {
 	return {
-		...(await listConnections(db, kind, userId, opts)),
-		total: (await countConnections(db, userId))[kind]
+		...(await listConnections(db, kind, userId, { ...opts, federatedOnly: true })),
+		total: (await countConnections(db, userId, { federatedOnly: true }))[kind]
 	};
 }

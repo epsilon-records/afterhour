@@ -1,6 +1,7 @@
 import type { Db } from './db';
 import { getDb } from './db';
 import { federationConfig } from './federation';
+import { federatedSql } from './federationMembers';
 
 /**
  * Handles here and usernames on the canonical federation service are registered separately, so an
@@ -64,8 +65,8 @@ export async function checkProfileOwner(username: string, ownerId: string): Prom
 }
 
 /**
- * Check one account now and store the result, unless a check that started later already did. Agents
- * and accounts without a sign-in id are skipped.
+ * Check one account now and store the result, unless a check that started later already did. Only
+ * people who joined federation and have a sign-in id are checked.
  */
 export async function refreshIdentityLink(
 	db: Db,
@@ -75,8 +76,8 @@ export async function refreshIdentityLink(
 	if (!checkToken()) return null;
 	const user = await db
 		.prepare(
-			`SELECT handle, clerk_user_id FROM users
-			 WHERE id = ? AND kind = 'human' AND clerk_user_id IS NOT NULL`
+			`SELECT u.handle, u.clerk_user_id FROM users u
+			 WHERE u.id = ? AND ${federatedSql('u')} AND u.kind = 'human' AND u.clerk_user_id IS NOT NULL`
 		)
 		.get<{ handle: string; clerk_user_id: string }>(userId);
 	if (!user) return null;
@@ -113,7 +114,7 @@ export async function refreshDueIdentityLinks(db: Db, now = Date.now()): Promise
 	const due = await db
 		.prepare(
 			`SELECT u.id FROM users u LEFT JOIN identity_links l ON l.user_id = u.id
-			 WHERE u.kind = 'human' AND u.clerk_user_id IS NOT NULL AND u.suspended_at IS NULL
+			 WHERE ${federatedSql('u')} AND u.kind = 'human' AND u.clerk_user_id IS NOT NULL
 			   AND (l.user_id IS NULL OR l.next_check_at <= ?
 			        OR l.username <> u.handle OR l.clerk_user_id <> u.clerk_user_id
 			        OR l.service <> ?)
@@ -130,7 +131,10 @@ export async function refreshDueIdentityLinks(db: Db, now = Date.now()): Promise
 	return checked;
 }
 
-/** Which of these handles have a current, verified link. Reads stored results only. */
+/**
+ * Which of these handles have a current, verified link. Reads stored results only. People who have
+ * not joined federation have none.
+ */
 export async function linkedHandles(
 	db: Db,
 	handles: string[],
@@ -142,7 +146,8 @@ export async function linkedHandles(
 			`SELECT u.handle FROM users u
 			 JOIN identity_links l ON l.user_id = u.id
 			   AND l.username = u.handle AND l.clerk_user_id = u.clerk_user_id
-			 WHERE u.handle = ANY(?::text[]) AND u.kind = 'human' AND l.service = ? AND l.verified_at > ?`
+			 WHERE u.handle = ANY(?::text[]) AND ${federatedSql('u')} AND u.kind = 'human'
+			   AND l.service = ? AND l.verified_at > ?`
 		)
 		.all<{ handle: string }>(
 			[...new Set(handles)],

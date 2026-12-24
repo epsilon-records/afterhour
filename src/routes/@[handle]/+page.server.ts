@@ -23,6 +23,7 @@ import {
 } from '$lib/server/social';
 import { blockUser, hasBlocked, unblockUser } from '$lib/server/blocks';
 import { canonicalActorProfileUrl } from '$lib/server/federation';
+import { federatedHandles } from '$lib/server/federationMembers';
 import { errorStatus } from '$lib/server/errors';
 import { linkedHandles } from '$lib/server/identity';
 import { DEFAULT_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
@@ -68,7 +69,9 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		posts,
 		repliesByPost,
 		nextHref: nextPageHref(url, nextCursor),
-		/** The person's profile on the identity service, only when ownership is verified. */
+		/** Whether to point other servers at this person's ActivityStreams document. */
+		federated: (await federatedHandles(db, [profile.handle])).has(profile.handle),
+		/** The person's profile on the identity service, only when they joined and ownership is verified. */
 		identityUrl: linked.has(profile.handle)
 			? canonicalActorProfileUrl(profile.handle, { linked })
 			: null,

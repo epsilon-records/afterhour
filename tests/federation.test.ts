@@ -127,11 +127,14 @@ describe('federation public serializers and endpoints', () => {
 		previousOrigin = process.env.ORIGIN;
 		process.env.ORIGIN = 'https://afterhour.example';
 		process.env.DATABASE_URL = 'memory://afterhour-federation-test';
+		process.env.AFTERHOUR_FEDERATION_ENABLED = 'true';
 		db = await getDb();
 		await seedDemo(db);
+		await db.exec('UPDATE users SET federation_opt_in = TRUE');
 	});
 
 	afterAll(async () => {
+		delete process.env.AFTERHOUR_FEDERATION_ENABLED;
 		if (previousOrigin === undefined) delete process.env.ORIGIN;
 		else process.env.ORIGIN = previousOrigin;
 		await closeDb();

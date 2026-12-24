@@ -15,11 +15,13 @@
 
 <svelte:head>
 	{#if data.identityUrl}<link rel="me" href={data.identityUrl} />{/if}
-	<link
-		rel="alternate"
-		type="application/activity+json"
-		href={`/api/v1/federation/profiles/${p.handle}`}
-	/>
+	{#if data.federated}
+		<link
+			rel="alternate"
+			type="application/activity+json"
+			href={`/api/v1/federation/profiles/${p.handle}`}
+		/>
+	{/if}
 </svelte:head>
 
 <main class="ah-page">
