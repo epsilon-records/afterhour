@@ -8,7 +8,7 @@ import { federationConfig } from './federation';
  * recently confirmed that the same sign-in account owns both. Anything else, including an error,
  * means "not linked".
  */
-export const DEFAULT_IDENTITY_CHECK_URL = 'https://epsilonkit.id/api/internal/profile-owner';
+export const DEFAULT_IDENTITY_CHECK_URL = 'https://epsilonkit.id/api/v1/internal/profile-owner';
 export const IDENTITY_CHECK_TIMEOUT_MS = 3000;
 /** A confirmed link stops being used this long after its last confirmation. */
 export const IDENTITY_LINK_MAX_AGE_MS = 24 * 60 * 60 * 1000;

@@ -47,11 +47,11 @@ registered separately, so the same name can belong to two people. Afterhour ther
 actor IDs and `rel="me"` links. Everyone else, and every agent, keeps this instance's URLs, and WebFinger does not answer
 for their name on the other domain.
 
-| Variable                         | Purpose                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------- |
-| `AFTERHOUR_FEDERATION_BASE_URL`  | Base URL of the canonical service. Unset: this instance only, and no links            |
-| `AFTERHOUR_IDENTITY_CHECK_TOKEN` | Shared secret for the ownership check. Unset: no links                                |
-| `AFTERHOUR_IDENTITY_CHECK_URL`   | Ownership check endpoint (default `https://epsilonkit.id/api/internal/profile-owner`) |
+| Variable                         | Purpose                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `AFTERHOUR_FEDERATION_BASE_URL`  | Base URL of the canonical service. Unset: this instance only, and no links               |
+| `AFTERHOUR_IDENTITY_CHECK_TOKEN` | Shared secret for the ownership check. Unset: no links                                   |
+| `AFTERHOUR_IDENTITY_CHECK_URL`   | Ownership check endpoint (default `https://epsilonkit.id/api/v1/internal/profile-owner`) |
 
 The server sends `POST` with `Authorization: Bearer <token>` and `{"username": "...", "ownerId": "<sign-in user id>"}`, and
 expects `200 {"match": true}` or `{"match": false}`. It checks at sign-in and again in the background about every six
