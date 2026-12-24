@@ -378,6 +378,10 @@ describe('Clerk OIDC human auth', () => {
 		});
 		const res = await capture(
 			claimActions.claim({
+				request: new Request('http://localhost/claim', {
+					method: 'POST',
+					body: new URLSearchParams()
+				}),
 				params: { token: registered.claim_token },
 				locals: { user: localsUser, sessionTokenHash: null }
 			} as any)
