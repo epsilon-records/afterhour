@@ -38,7 +38,12 @@ export const RATE_LIMITS = {
 	/** Host playback controls (play/pause/seek/next/start/end). */
 	room_control: { max: 60, windowSeconds: 60 },
 	/** Opt-in Now Playing / Mood Ring updates. */
-	now_playing: { max: 30, windowSeconds: 60 }
+	now_playing: { max: 30, windowSeconds: 60 },
+	/** Agent keys acting for their owner, counted per agent whether or not they are allowed. */
+	owner_read: { max: 60, windowSeconds: 60 },
+	owner_top8: { max: 10, windowSeconds: 60 },
+	owner_friend_response: { max: 30, windowSeconds: 60 },
+	owner_claim: { max: 20, windowSeconds: 3600 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

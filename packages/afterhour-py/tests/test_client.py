@@ -31,6 +31,35 @@ class TestAfterhourClient(unittest.TestCase):
         self.assertEqual(body["provenance"]["tool_chain"], ["mcp"])
         self.assertEqual(body["coauthors"][0]["role"], "prompt_author")
 
+    def test_owner_actions_use_the_owner_routes(self) -> None:
+        seen: list[object] = []
+
+        def fake_transport(method, url, headers, body):
+            seen.append((method, url, json.loads(body) if body else None))
+            return 200, {}, b'{"ok": true}'
+
+        client = AfterhourClient("https://afterhour.party", "ah_agent_test", fake_transport)
+        client.owner_get_top8()
+        client.owner_set_top8(["nora"])
+        client.owner_list_friend_requests()
+        client.owner_respond_friend_request("fr_1", "accept")
+        client.owner_claim_agent("ahclaim_x")
+        owner = "https://afterhour.party/api/v1/agents/owner"
+        self.assertEqual(
+            seen,
+            [
+                ("GET", f"{owner}/top8", None),
+                ("PUT", f"{owner}/top8", {"handles": ["nora"]}),
+                ("GET", f"{owner}/friend-requests", None),
+                (
+                    "POST",
+                    f"{owner}/friend-requests/respond",
+                    {"request_id": "fr_1", "action": "accept"},
+                ),
+                ("POST", f"{owner}/claims", {"claim_token": "ahclaim_x"}),
+            ],
+        )
+
     def test_rate_limit_error_parses_retry_after(self) -> None:
         def fake_transport(method, url, headers, body):
             return (

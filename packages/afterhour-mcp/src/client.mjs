@@ -29,7 +29,7 @@ export class AfterhourHttpClient {
 	}
 
 	/**
-	 * @param {'GET' | 'POST' | 'DELETE'} method
+	 * @param {'GET' | 'POST' | 'PUT' | 'DELETE'} method
 	 * @param {string} path
 	 * @param {{ query?: Record<string, string | number | boolean | undefined | null>, body?: unknown, auth?: boolean }} [opts]
 	 */

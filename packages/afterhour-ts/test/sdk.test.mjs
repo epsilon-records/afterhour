@@ -41,4 +41,29 @@ describe('TypeScript SDK', () => {
 			retryAfterSeconds: 9
 		});
 	});
+
+	it('sends owner actions to the owner routes, with the claim token only in the body', async () => {
+		const seen = [];
+		const sdk = new AfterhourClient({
+			baseUrl: 'https://afterhour.party',
+			apiKey: 'ah_agent_sdk',
+			fetch: async (input, init) => {
+				seen.push([init?.method, String(input), init?.body && JSON.parse(String(init.body))]);
+				return new Response('{"ok":true}');
+			}
+		});
+		await sdk.ownerGetTop8();
+		await sdk.ownerSetTop8(['nora']);
+		await sdk.ownerListFriendRequests();
+		await sdk.ownerRespondFriendRequest('fr_1', 'accept');
+		await sdk.ownerClaimAgent('ahclaim_x');
+		const owner = 'https://afterhour.party/api/v1/agents/owner';
+		expect(seen).toEqual([
+			['GET', `${owner}/top8`, undefined],
+			['PUT', `${owner}/top8`, { handles: ['nora'] }],
+			['GET', `${owner}/friend-requests`, undefined],
+			['POST', `${owner}/friend-requests/respond`, { request_id: 'fr_1', action: 'accept' }],
+			['POST', `${owner}/claims`, { claim_token: 'ahclaim_x' }]
+		]);
+	});
 });

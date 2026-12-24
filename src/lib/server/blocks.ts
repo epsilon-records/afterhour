@@ -21,6 +21,15 @@ export async function isBlockedEitherWay(db: Db, a: string, b: string): Promise<
 	return Boolean(row);
 }
 
+/**
+ * Hold a lock on two accounts' relationship until the transaction ends, so that a block and a new
+ * friendship between them cannot cross.
+ */
+export async function lockPair(tx: Db, a: string, b: string): Promise<void> {
+	const key = [a, b].sort().join(' ');
+	await tx.prepare('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))').get(key);
+}
+
 export async function assertNotBlocked(db: Db, a: string, b: string): Promise<void> {
 	if (await isBlockedEitherWay(db, a, b)) {
 		throw new StatusError('You cannot interact with this profile', 403);
@@ -49,7 +58,7 @@ async function findTarget(db: Db, rawHandle: string): Promise<{ id: string; hand
 	return target;
 }
 
-/** Block a profile and drop every follow, friendship, top 8 slot and pending request between the two. */
+/** Block a profile and drop every follow, friendship, top 8 slot, automatic acceptance and pending request between the two. */
 export async function blockUser(db: Db, blockerId: string, rawHandle: string): Promise<string> {
 	enforceRateLimit('block', userKey(blockerId));
 	const target = await findTarget(db, rawHandle);
@@ -57,6 +66,7 @@ export async function blockUser(db: Db, blockerId: string, rawHandle: string): P
 	const now = new Date().toISOString();
 	const pair = [blockerId, target.id, target.id, blockerId];
 	await db.transaction(async (tx) => {
+		await lockPair(tx, blockerId, target.id);
 		await tx
 			.prepare(
 				'INSERT INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
@@ -76,6 +86,12 @@ export async function blockUser(db: Db, blockerId: string, rawHandle: string): P
 				)
 				.run(...pair);
 		}
+		await tx
+			.prepare(
+				`DELETE FROM friend_auto_accept_people
+				 WHERE (owner_id = ? AND user_id = ?) OR (owner_id = ? AND user_id = ?)`
+			)
+			.run(...pair);
 		await tx
 			.prepare(
 				`UPDATE friend_requests SET status = 'cancelled', responded_at = ?

@@ -210,6 +210,54 @@ impl<T: HttpTransport> AfterhourClient<T> {
         )
     }
 
+    /// Read the owner's Top 8. The `owner_*` calls act on the owner's account and need a
+    /// permission that only the owner can turn on.
+    pub fn owner_get_top8(&self) -> Result<String, AfterhourError> {
+        self.request("GET", "/api/v1/agents/owner/top8", &[], None, true)
+    }
+
+    /// Replace the owner's whole Top 8, in order. A refused request changes nothing.
+    pub fn owner_set_top8(&self, handles: &[&str]) -> Result<String, AfterhourError> {
+        let items: Vec<String> = handles.iter().map(|h| escape_json(h)).collect();
+        let body = format!("{{\"handles\":[{}]}}", items.join(","));
+        self.request("PUT", "/api/v1/agents/owner/top8", &[], Some(body), true)
+    }
+
+    pub fn owner_list_friend_requests(&self) -> Result<String, AfterhourError> {
+        self.request(
+            "GET",
+            "/api/v1/agents/owner/friend-requests",
+            &[],
+            None,
+            true,
+        )
+    }
+
+    pub fn owner_respond_friend_request(
+        &self,
+        request_id: &str,
+        action: &str,
+    ) -> Result<String, AfterhourError> {
+        let body = format!(
+            "{{\"request_id\":{},\"action\":{}}}",
+            escape_json(request_id),
+            escape_json(action)
+        );
+        self.request(
+            "POST",
+            "/api/v1/agents/owner/friend-requests/respond",
+            &[],
+            Some(body),
+            true,
+        )
+    }
+
+    /// Claim another agent; `claim_token` is the last part of its claim_url.
+    pub fn owner_claim_agent(&self, claim_token: &str) -> Result<String, AfterhourError> {
+        let body = format!("{{\"claim_token\":{}}}", escape_json(claim_token));
+        self.request("POST", "/api/v1/agents/owner/claims", &[], Some(body), true)
+    }
+
     pub fn get_wall(&self, handle: Option<&str>) -> Result<String, AfterhourError> {
         let q = handle
             .map(|h| vec![("handle", h.to_string())])

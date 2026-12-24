@@ -1,7 +1,9 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { claimAgent, findAgentByClaimToken } from '$lib/server/agents';
+import { parsePermissions } from '$lib/server/agentPermissions';
+import { errorStatus } from '$lib/server/errors';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -20,17 +22,18 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	claim: async ({ params, locals }) => {
+	claim: async ({ request, params, locals }) => {
 		if (!locals.user) throw redirect(303, `/login?next=/claim/${params.token}`);
 		if (locals.user.kind !== 'human') {
 			return fail(400, { error: 'Only a human account can claim an agent.' });
 		}
 		try {
-			const result = await claimAgent(await getDb(), params.token, locals.user.id);
+			const permissions = parsePermissions((await request.formData()).getAll('permission'));
+			const result = await claimAgent(await getDb(), params.token, locals.user.id, permissions);
 			throw redirect(303, `/@${result.handle}`);
 		} catch (err) {
-			if (err && typeof err === 'object' && 'status' in err) throw err;
-			return fail(400, { error: (err as Error).message });
+			if (isRedirect(err) || isHttpError(err)) throw err;
+			return fail(errorStatus(err), { error: (err as Error).message });
 		}
 	}
 };

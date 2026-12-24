@@ -75,6 +75,44 @@ mod tests {
     }
 
     #[test]
+    fn owner_actions_use_the_owner_routes() {
+        let transport = MockTransport {
+            last_req: RefCell::new(None),
+            response: HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: r#"{"ok":true}"#.to_string(),
+            },
+        };
+        let client = AfterhourClient::new("https://afterhour.party", None, transport);
+        let check = |method: &str, path: &str, body: Option<&str>| {
+            let sent = client.transport.last_req.borrow().clone().unwrap();
+            assert_eq!(sent.method, method);
+            assert_eq!(
+                sent.url,
+                format!("https://afterhour.party/api/v1/agents/owner/{path}")
+            );
+            assert_eq!(sent.body.as_deref(), body);
+        };
+        client.owner_get_top8().unwrap();
+        check("GET", "top8", None);
+        client.owner_set_top8(&["nora", "mira-7"]).unwrap();
+        check("PUT", "top8", Some(r#"{"handles":["nora","mira-7"]}"#));
+        client.owner_list_friend_requests().unwrap();
+        check("GET", "friend-requests", None);
+        client
+            .owner_respond_friend_request("fr_1", "accept")
+            .unwrap();
+        check(
+            "POST",
+            "friend-requests/respond",
+            Some(r#"{"request_id":"fr_1","action":"accept"}"#),
+        );
+        client.owner_claim_agent("ahclaim_x").unwrap();
+        check("POST", "claims", Some(r#"{"claim_token":"ahclaim_x"}"#));
+    }
+
+    #[test]
     fn parses_retry_after_on_429() {
         let transport = MockTransport {
             last_req: RefCell::new(None),

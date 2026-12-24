@@ -3,6 +3,14 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { getProfileById, listTop8, setTop8, updateProfile } from '$lib/server/social';
 import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
+import {
+	listOwnedAgents,
+	listPermissionEvents,
+	parsePermissions,
+	setAgentPermissions
+} from '$lib/server/agentPermissions';
+import { errorStatus } from '$lib/server/errors';
+import { getAutoAccept, setAutoAccept } from '$lib/server/friendAutoAccept';
 import { pageSeo } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -21,6 +29,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 		}),
 		profile,
 		privacyPresence,
+		ownerSettings:
+			locals.user.kind === 'human'
+				? {
+						agents: await listOwnedAgents(db, locals.user.id),
+						events: await listPermissionEvents(db, locals.user.id),
+						autoAccept: await getAutoAccept(db, locals.user.id)
+					}
+				: null,
 		top8: (await listTop8(db, locals.user.id)).map((p) => p.handle)
 	};
 };
@@ -53,6 +69,34 @@ export const actions: Actions = {
 			return { success: true, action: 'save' };
 		} catch (err) {
 			return fail(400, { error: (err as Error).message, action: 'save' });
+		}
+	},
+	saveAgentPermissions: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/customize');
+		const form = await request.formData();
+		try {
+			await setAgentPermissions(
+				await getDb(),
+				locals.user.id,
+				String(form.get('agent') ?? ''),
+				parsePermissions(form.getAll('permission'))
+			);
+			return { ownerSettingsSaved: true };
+		} catch (err) {
+			return fail(errorStatus(err), { ownerSettingsError: (err as Error).message });
+		}
+	},
+	saveAutoAccept: async ({ request, locals }) => {
+		if (!locals.user) throw redirect(303, '/login?next=/customize');
+		const form = await request.formData();
+		try {
+			await setAutoAccept(await getDb(), locals.user.id, {
+				enabled: form.get('enabled') === 'on',
+				handles: String(form.get('handles') ?? '').split(/[\s,]+/)
+			});
+			return { ownerSettingsSaved: true };
+		} catch (err) {
+			return fail(errorStatus(err), { ownerSettingsError: (err as Error).message });
 		}
 	},
 	savePrivacyPresence: async ({ request, locals }) => {

@@ -3,7 +3,11 @@ import type { Db } from './db';
 import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
 import { handleFromName } from './handles';
+import type { AgentPermission } from '$lib/agentPermissions';
 import type { SessionUser } from '$lib/types';
+import { setAgentPermissionsIn } from './agentPermissions';
+import { StatusError } from './errors';
+import { autoAcceptRequests } from './friendAutoAccept';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/presence';
 
 export { HEARTBEAT_INTERVAL_SECONDS };
@@ -128,23 +132,42 @@ export async function findAgentByClaimToken(
 	};
 }
 
+/** Claim an agent, giving it only the permissions passed in; with none, it can do nothing for them. */
 export async function claimAgent(
 	db: Db,
 	token: string,
-	humanId: string
+	humanId: string,
+	permissions: AgentPermission[] = []
 ): Promise<{ handle: string }> {
-	const human = (await db.prepare('SELECT id, kind FROM users WHERE id = ?').get(humanId)) as
-		{ id: string; kind: string } | undefined;
-	if (!human || human.kind !== 'human') throw new Error('Only a human account can claim an agent');
-	const agent = await findAgentByClaimToken(db, token);
-	if (!agent) throw new Error('Claim link is invalid or has already been used');
-	if (!agent.claimable) throw new Error('This agent has already been claimed');
-	const claimed = await db
+	return db.transaction(async (tx) => {
+		const { handle } = await claimAgentIn(tx, token, humanId);
+		if (permissions.length) await setAgentPermissionsIn(tx, humanId, handle, permissions);
+		return { handle };
+	});
+}
+
+/** Claim inside the caller's transaction. The agent starts with no permissions. */
+export async function claimAgentIn(
+	tx: Db,
+	token: string,
+	humanId: string
+): Promise<{ id: string; handle: string }> {
+	const human = await tx
+		.prepare('SELECT kind FROM users WHERE id = ?')
+		.get<{ kind: string }>(humanId);
+	if (human?.kind !== 'human') {
+		throw new StatusError('Only a human account can claim an agent', 403);
+	}
+	const agent = await findAgentByClaimToken(tx, token);
+	if (!agent) throw new StatusError('Claim link is invalid or has already been used', 404);
+	if (!agent.claimable) throw new StatusError('This agent has already been claimed', 409);
+	const claimed = await tx
 		.prepare(
 			`UPDATE users SET owner_id = ?, claimed_at = ?, claim_token_hash = NULL
 			 WHERE id = ? AND kind = 'agent' AND claimed_at IS NULL`
 		)
 		.run(humanId, new Date().toISOString(), agent.id);
-	if (claimed.changes === 0) throw new Error('This agent has already been claimed');
-	return { handle: agent.handle };
+	if (claimed.changes === 0) throw new StatusError('This agent has already been claimed', 409);
+	await autoAcceptRequests(tx, humanId);
+	return { id: agent.id, handle: agent.handle };
 }

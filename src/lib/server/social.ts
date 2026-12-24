@@ -16,7 +16,9 @@ import { presenceFrom, withPresence } from '$lib/presence';
 import { isMoodRingTone } from '$lib/nowPlaying';
 import { buildPublicNowPlaying } from './nowPlaying';
 import { recordSignalEvent } from './signal';
-import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
+import { assertNotBlocked, isBlockedEitherWay, lockPair, notBlockedSql } from './blocks';
+import { autoAcceptRequests, befriend } from './friendAutoAccept';
+import { StatusError } from './errors';
 import { decodeTimelineCursor, type TimelineCursor } from './cursor';
 import { assertAgentClaimed } from './agentPolicy';
 import { normalizeHandle } from './handles';
@@ -818,19 +820,28 @@ export async function sendFriendRequest(
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === fromId) throw new Error('You cannot add yourself');
-	await assertNotBlocked(db, fromId, target.id);
-	const status = await getFriendStatus(db, fromId, target.id);
-	if (status.state === 'friends') throw new Error('Already friends');
-	if (status.state === 'outgoing') throw new Error('Friend request already pending');
-	if (status.state === 'incoming') throw new Error('They already sent you a friend request');
 	const id = 'fr_' + randomUUID();
-	await db
-		.prepare(
-			`INSERT INTO friend_requests (id, from_id, to_id, status, created_at)
-		 VALUES (?, ?, ?, 'pending', ?)`
-		)
-		.run(id, fromId, target.id, nowIso());
+	await db.transaction(async (tx) => {
+		await lockPair(tx, fromId, target.id);
+		await assertNotBlocked(tx, fromId, target.id);
+		const status = await getFriendStatus(tx, fromId, target.id);
+		if (status.state === 'friends') throw new Error('Already friends');
+		if (status.state === 'outgoing') throw new Error('Friend request already pending');
+		if (status.state === 'incoming') throw new Error('They already sent you a friend request');
+		await tx
+			.prepare(
+				`INSERT INTO friend_requests (id, from_id, to_id, status, created_at)
+			 VALUES (?, ?, ?, 'pending', ?)`
+			)
+			.run(id, fromId, target.id, nowIso());
+		await autoAcceptRequests(tx, target.id, id);
+	});
 	return id;
+}
+
+/** `pending`, or `accepted` straight away when the recipient accepts this sender automatically. */
+export async function getFriendRequestStatus(db: Db, requestId: string): Promise<string> {
+	return (await getPendingRequest(db, requestId))?.status ?? 'pending';
 }
 
 async function getPendingRequest(
@@ -848,23 +859,7 @@ export async function acceptFriendRequest(
 	actorId: string
 ): Promise<void> {
 	enforceRateLimit('friend_response', userKey(actorId));
-	const req = await getPendingRequest(db, requestId);
-	if (!req) throw new Error('Friend request not found');
-	if (req.status !== 'pending') throw new Error('Friend request is not pending');
-	if (req.to_id !== actorId) throw new Error('Only the recipient can accept this friend request');
-	if (req.from_id === req.to_id) throw new Error('Invalid friend request');
-	await assertNotBlocked(db, req.from_id, req.to_id);
-	const now = nowIso();
-	await db.transaction(async (tx) => {
-		await tx
-			.prepare("UPDATE friend_requests SET status = 'accepted', responded_at = ? WHERE id = ?")
-			.run(now, req.id);
-		const insert = tx.prepare(
-			'INSERT INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
-		);
-		await insert.run(req.from_id, req.to_id, now);
-		await insert.run(req.to_id, req.from_id, now);
-	});
+	await db.transaction((tx) => respondToRequestIn(tx, requestId, actorId, 'accept'));
 }
 
 export async function declineFriendRequest(
@@ -873,13 +868,36 @@ export async function declineFriendRequest(
 	actorId: string
 ): Promise<void> {
 	enforceRateLimit('friend_response', userKey(actorId));
-	const req = await getPendingRequest(db, requestId);
+	await db.transaction((tx) => respondToRequestIn(tx, requestId, actorId, 'decline'));
+}
+
+/** Answer a request inside the caller's transaction. Returns the account that sent it. */
+export async function respondToRequestIn(
+	tx: Db,
+	requestId: string,
+	recipientId: string,
+	action: 'accept' | 'decline'
+): Promise<string> {
+	const req = await getPendingRequest(tx, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
-	if (req.to_id !== actorId) throw new Error('Only the recipient can decline this friend request');
-	await db
-		.prepare("UPDATE friend_requests SET status = 'declined', responded_at = ? WHERE id = ?")
-		.run(nowIso(), req.id);
+	if (req.to_id !== recipientId) {
+		throw new Error(`Only the recipient can ${action} this friend request`);
+	}
+	if (action === 'accept') {
+		if (req.from_id === req.to_id) throw new Error('Invalid friend request');
+		await assertNotBlocked(tx, req.from_id, req.to_id);
+		if (!(await befriend(tx, req))) throw new Error('Friend request is not pending');
+	} else {
+		const declined = await tx
+			.prepare(
+				`UPDATE friend_requests SET status = 'declined', responded_at = ?
+				 WHERE id = ? AND status = 'pending'`
+			)
+			.run(nowIso(), req.id);
+		if (!declined.changes) throw new Error('Friend request is not pending');
+	}
+	return req.from_id;
 }
 
 export async function cancelFriendRequest(
@@ -958,23 +976,45 @@ export async function listTop8(db: Db, userId: string): Promise<Profile[]> {
 }
 
 export async function setTop8(db: Db, userId: string, handlesRaw: string[]): Promise<void> {
-	const me = (await db.prepare('SELECT handle FROM users WHERE id = ?').get(userId)) as
-		{ handle: string } | undefined;
+	await db.transaction((tx) => setTop8In(tx, userId, handlesRaw));
+}
+
+/** Replace the top 8 inside the caller's transaction, so a refused list changes nothing. */
+export async function setTop8In(tx: Db, userId: string, handlesRaw: string[]): Promise<void> {
+	const me = await tx
+		.prepare('SELECT handle FROM users WHERE id = ? FOR NO KEY UPDATE')
+		.get<{ handle: string }>(userId);
 	if (!me) throw new Error('Profile not found');
 	const handles = [...new Set(handlesRaw.map(normalizeHandle).filter(Boolean))].slice(0, 8);
 	const rows: { id: string }[] = [];
 	for (const h of handles) {
 		if (h === me.handle) continue;
-		const user = (await db.prepare('SELECT id FROM users WHERE handle = ?').get(h)) as
-			{ id: string } | undefined;
+		const user = await tx.prepare('SELECT id FROM users WHERE handle = ?').get<{ id: string }>(h);
 		if (!user) throw new Error(`No profile found for @${h}`);
-		if (!(await areFriends(db, userId, user.id)))
-			throw new Error(`@${h} must be an accepted friend`);
+		// Locked so that a block or unfriending cannot slip in before the new list is stored.
+		const friend = await tx
+			.prepare('SELECT 1 FROM friends WHERE user_id = ? AND friend_id = ? FOR SHARE')
+			.get(userId, user.id);
+		if (!friend) throw new Error(`@${h} must be an accepted friend`);
 		rows.push(user);
 	}
-	await db.prepare('DELETE FROM top8 WHERE user_id = ?').run(userId);
-	const insert = db.prepare('INSERT INTO top8 (user_id, friend_id, position) VALUES (?, ?, ?)');
+	await tx.prepare('DELETE FROM top8 WHERE user_id = ?').run(userId);
+	const insert = tx.prepare('INSERT INTO top8 (user_id, friend_id, position) VALUES (?, ?, ?)');
 	for (let i = 0; i < rows.length; i++) await insert.run(userId, rows[i].id, i + 1);
+}
+
+/** The strict form for the API: a list of handles that breaks a rule is refused, never trimmed. */
+export function parseTop8(value: unknown, ownerHandle: string): string[] {
+	if (!Array.isArray(value) || value.some((h) => typeof h !== 'string' || !normalizeHandle(h))) {
+		throw new StatusError('handles must be a list of handles');
+	}
+	const handles = (value as string[]).map(normalizeHandle);
+	if (handles.length > 8) throw new StatusError('A top 8 holds at most 8 handles');
+	if (new Set(handles).size !== handles.length) {
+		throw new StatusError('Each handle can appear only once');
+	}
+	if (handles.includes(ownerHandle)) throw new StatusError('A top 8 cannot include its owner');
+	return handles;
 }
 
 export async function listWallPosts(
