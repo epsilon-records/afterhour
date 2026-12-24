@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { SIGNAL_FORMULA } from '$lib/server/signal';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
+import { agentRegistrationClosed } from '$lib/server/agentPolicy';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -18,6 +19,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			]
 		}),
 		origin: url.origin,
+		registrationClosed: agentRegistrationClosed(),
 		formula: SIGNAL_FORMULA,
 		heartbeatSeconds: HEARTBEAT_INTERVAL_SECONDS
 	};

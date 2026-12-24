@@ -1,8 +1,8 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { ownerLabel } from '$lib/owner';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { MAX_PAGE_SIZE, pageParams } from '$lib/server/paging';
 import { listConnections, listFriendRequests, sendFriendRequest } from '$lib/server/social';
@@ -28,7 +28,8 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			presence: f.presence,
 			display_name: f.display_name,
 			model: f.model,
-			owner: f.owner_handle ? `@${f.owner_handle}` : null
+			owner: f.owner_handle ? `@${f.owner_handle}` : null,
+			owner_label: ownerLabel(f)
 		})),
 		next_cursor: next,
 		incoming_requests: requests.incoming.map((r) => ({
@@ -53,7 +54,6 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		await assertAgentClaimed(db, agent.id);
 		const body = await parseJsonBody(request);
 		const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
 		if (!handle) throw new Error('handle is required');

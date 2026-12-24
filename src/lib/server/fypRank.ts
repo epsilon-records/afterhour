@@ -62,6 +62,8 @@ export interface Candidate {
 	authorId: string | null;
 	/** Shared by an owner and their claimed agents; scenes share one so they stay spread out. */
 	creator: string;
+	/** Who the item counts for when spacing out the page: the creator unless something else is set. */
+	slot?: string;
 	createdAt: number;
 	/** Moment freshness is measured from; may be in the future for upcoming rooms. */
 	freshAt: number;
@@ -270,14 +272,15 @@ export function scoreCandidates(
 
 /** Order scored items: spread creators out and reserve regular discovery slots. */
 export function arrange(scored: Ranked[]): Ranked[] {
+	const slot = (r: Ranked) => r.candidate.slot ?? r.candidate.creator;
 	const pool = [...scored];
 	const out: Ranked[] = [];
 	while (pool.length) {
-		const window = out.slice(-(FYP.authorWindow - 1)).map((r) => r.candidate.creator);
+		const window = out.slice(-(FYP.authorWindow - 1)).map(slot);
 		const recent = window.slice(-FYP.authorGap);
 		const allowed = (r: Ranked) =>
-			!recent.includes(r.candidate.creator) &&
-			window.filter((id) => id === r.candidate.creator).length < FYP.authorMaxPerWindow;
+			!recent.includes(slot(r)) &&
+			window.filter((id) => id === slot(r)).length < FYP.authorMaxPerWindow;
 
 		let index = -1;
 		let discovery = false;
@@ -293,7 +296,7 @@ export function arrange(scored: Ranked[]): Ranked[] {
 			// Too few creators left: take whoever appeared longest ago, best score first.
 			let oldest = Infinity;
 			pool.forEach((r, i) => {
-				const last = window.lastIndexOf(r.candidate.creator);
+				const last = window.lastIndexOf(slot(r));
 				if (last < oldest) [oldest, index] = [last, i];
 			});
 		}

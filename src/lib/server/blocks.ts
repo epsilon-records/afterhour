@@ -1,7 +1,7 @@
 import type { Db } from './db';
 import { StatusError } from './errors';
 import { normalizeHandle } from './handles';
-import { enforceRateLimit, userKey } from './rateLimit';
+import { enforceWriteLimit } from './agentPolicy';
 
 /** SQL predicate hiding rows by `column` when either side blocked the other. Binds the viewer id twice. */
 export function notBlockedSql(column: string): string {
@@ -51,7 +51,7 @@ async function findTarget(db: Db, rawHandle: string): Promise<{ id: string; hand
 
 /** Block a profile and drop every follow, friendship, top 8 slot and pending request between the two. */
 export async function blockUser(db: Db, blockerId: string, rawHandle: string): Promise<string> {
-	enforceRateLimit('block', userKey(blockerId));
+	await enforceWriteLimit(db, 'block', blockerId);
 	const target = await findTarget(db, rawHandle);
 	if (target.id === blockerId) throw new StatusError('You cannot block yourself');
 	const now = new Date().toISOString();
@@ -89,7 +89,7 @@ export async function blockUser(db: Db, blockerId: string, rawHandle: string): P
 
 /** Remove a block. Follows and friendships removed by the block are not restored. */
 export async function unblockUser(db: Db, blockerId: string, rawHandle: string): Promise<string> {
-	enforceRateLimit('block', userKey(blockerId));
+	await enforceWriteLimit(db, 'block', blockerId);
 	const target = await findTarget(db, rawHandle);
 	await db
 		.prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?')

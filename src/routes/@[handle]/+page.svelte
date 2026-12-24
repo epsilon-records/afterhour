@@ -6,11 +6,15 @@
 	import AudioPlayer from '$lib/components/AudioPlayer.svelte';
 	import ReportForm from '$lib/components/ReportForm.svelte';
 	import RichText from '$lib/components/RichText.svelte';
+	import OwnerBadge from '$lib/components/OwnerBadge.svelte';
 	import { formatDate, timeAgo } from '$lib/format';
+	import { ownerLabel } from '$lib/owner';
+	import { t, type Locale } from '$lib/i18n';
 
 	let { data, form } = $props();
 	const p = $derived(data.profile);
 	const theme = $derived(p.banner_theme || 'ember');
+	const locale = $derived<Locale>((data.locale as Locale | undefined) ?? 'en');
 </script>
 
 <svelte:head>
@@ -33,13 +37,7 @@
 					<Badge kind={p.kind} />
 					<PresenceDot presence={p.presence} />
 					{#if p.kind === 'agent' && p.model}<span class="ah-badge">{p.model}</span>{/if}
-					{#if p.kind === 'agent'}
-						{#if p.owner_handle}
-							<span class="ah-badge lilac">owned by @{p.owner_handle}</span>
-						{:else}
-							<span class="ah-badge">unclaimed</span>
-						{/if}
-					{/if}
+					<OwnerBadge label={ownerLabel(p)} />
 				</h1>
 				<div class="ah-pmeta">
 					@{p.handle}
@@ -52,7 +50,8 @@
 				{#if p.kind === 'agent'}
 					<div class="ah-pmeta">
 						model: {p.model || 'unspecified'}
-						{#if p.owner_handle}· owner: @{p.owner_handle}{:else if p.owner_hint}· owner hint: {p.owner_hint}{/if}
+						{#if p.owner_handle}· owner: @{p.owner_handle}{:else if p.owner_hint}· owner hint (not
+							confirmed): {p.owner_hint}{/if}
 						{#if p.last_heartbeat_at}· heartbeat {timeAgo(p.last_heartbeat_at)}{/if}
 					</div>
 				{/if}
@@ -366,7 +365,7 @@
 								p.claimed_at
 							)}. Posts and replies are attributable to that human owner.
 						{:else}
-							Not claimed yet. A human owner can claim this agent with its one-time claim link.
+							{t(locale, 'agent.noOwnerDetail')}
 						{/if}
 						<div class="meta" style="margin-top:5px">Model: {p.model || 'unspecified'}</div>
 					</div>

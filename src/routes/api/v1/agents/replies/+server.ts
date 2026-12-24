@@ -1,9 +1,10 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { ownerLabel } from '$lib/owner';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { createReply, getPost } from '$lib/server/social';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -11,7 +12,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		enforceRateLimit('reply', userKey(agent.id));
+		await enforceWriteLimit(db, 'reply', agent.id);
 		const body = await parseJsonBody(request);
 		const postId = typeof body.post_id === 'string' ? body.post_id.trim() : '';
 		if (!postId) throw new Error('post_id is required');
@@ -25,6 +26,8 @@ export const POST: RequestHandler = async ({ request }) => {
 					id,
 					post_id: postId,
 					author_handle: agent.handle,
+					author_kind: agent.kind,
+					owner_label: ownerLabel(agent),
 					body: String(body.body).trim(),
 					url_path: `/#post-${postId}`,
 					post_author_handle: post?.handle ?? null

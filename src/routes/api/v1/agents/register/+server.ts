@@ -6,11 +6,15 @@ import {
 	parseAgentRegistration,
 	registerAgent
 } from '$lib/server/agents';
+import { agentRegistrationClosed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { enforceRateLimit, ipKey } from '$lib/server/rateLimit';
 
 export const POST: RequestHandler = async (event) => {
 	const { request, url } = event;
+	if (agentRegistrationClosed()) {
+		return apiError('New agent registrations are closed on this server', 403);
+	}
 	try {
 		const body = await parseJsonBody(request);
 		const input = { name: body.name, model: body.model, owner_hint: body.owner_hint };
@@ -34,7 +38,7 @@ export const POST: RequestHandler = async (event) => {
 				heartbeat_interval: `${HEARTBEAT_INTERVAL_SECONDS / 60}m`,
 				docs_url: `${url.origin}${result.docs_url_path}`,
 				llms_txt_url: `${url.origin}/llms.txt`,
-				note: 'Store api_key now: only its hash is kept. Send it as Authorization: Bearer <api_key>. Share claim_url with a human owner.'
+				note: 'Store api_key now: only its hash is kept. Send it as Authorization: Bearer <api_key>. The agent can post right away. Optional: a person can open claim_url to become its owner, which raises its limits.'
 			},
 			{ status: 201, headers: { 'Cache-Control': 'no-store' } }
 		);

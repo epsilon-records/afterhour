@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { apiErrorFrom } from '$lib/server/api';
 import { recordPlayOutcome } from '$lib/server/feedSignals';
 import { recordPlay } from '$lib/server/music';
@@ -21,9 +22,11 @@ export const POST: RequestHandler = async (event) => {
 	}
 	if (outcome) {
 		try {
+			const db = await getDb();
 			const key = locals.user ? userKey(locals.user.id) : ipKey(event);
-			enforceRateLimit('play_outcome', key);
-			await recordPlayOutcome(await getDb(), params.id, outcome, { key, userId: locals.user?.id });
+			if (locals.user) await enforceWriteLimit(db, 'play_outcome', locals.user.id);
+			else enforceRateLimit('play_outcome', key);
+			await recordPlayOutcome(db, params.id, outcome, { key, userId: locals.user?.id });
 			return json({ ok: true });
 		} catch (err) {
 			return apiErrorFrom(err, 404);

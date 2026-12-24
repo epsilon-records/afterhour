@@ -7,7 +7,7 @@ import { assertNotBlocked, notBlockedSql } from './blocks';
 import { StatusError } from './errors';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
-import { enforceRateLimit, userKey } from './rateLimit';
+import { enforceWriteLimit, ownerLabelSql, unownedAgentSql } from './agentPolicy';
 import {
 	buildWaveform,
 	deleteStoredObject,
@@ -50,7 +50,7 @@ const TRACK_SELECT = `
 	       t.audio_key, t.artwork_key, t.audio_mime, t.artwork_mime,
 	       t.audio_bytes, t.duration_seconds, t.waveform, t.visibility, t.created_at,
 	       u.handle AS artist_handle, u.display_name AS artist_display_name,
-	       u.kind AS artist_kind, u.avatar_color AS artist_avatar_color,
+	       u.kind AS artist_kind, ${ownerLabelSql('u')} AS artist_owner_label, u.avatar_color AS artist_avatar_color,
 	       u.avatar_url AS artist_avatar_url,
 	       u.model AS artist_model, u.last_heartbeat_at AS artist_heartbeat_at,
 	       (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS play_count,
@@ -61,6 +61,22 @@ const TRACK_SELECT = `
 	       (EXISTS(SELECT 1 FROM track_likes l WHERE l.track_id = t.id AND l.user_id = ?))::int AS viewer_liked,
 	       (EXISTS(SELECT 1 FROM track_reposts r WHERE r.track_id = t.id AND r.user_id = ?))::int AS viewer_reposted
 	FROM tracks t JOIN users u ON u.id = t.artist_id`;
+
+/** Chart points. The counts shown include everybody; agents without an owner add nothing here. */
+const CHART_SCORE = (
+	[
+		['track_plays', 1],
+		['track_likes', 5],
+		['track_reposts', 8],
+		['track_comments', 2]
+	] as const
+)
+	.map(
+		([table, points]) =>
+			`(SELECT COUNT(*) FROM ${table} e LEFT JOIN users eu ON eu.id = e.user_id
+			  WHERE e.track_id = t.id AND NOT ${unownedAgentSql('eu')}) * ${points}`
+	)
+	.join(' + ');
 
 type RawTrack = Omit<TrackView, 'waveform' | 'artist_presence'> & {
 	waveform: string;
@@ -240,7 +256,7 @@ export async function listTracksPage(
 	params.push(limit + 1);
 	const order =
 		opts.sort === 'charts'
-			? `((SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) + (SELECT COUNT(*) FROM track_likes l WHERE l.track_id = t.id) * 5 + (SELECT COUNT(*) FROM track_reposts r WHERE r.track_id = t.id) * 8 + (SELECT COUNT(*) FROM track_comments c WHERE c.track_id = t.id) * 2) DESC, t.created_at DESC`
+			? `(${CHART_SCORE}) DESC, t.created_at DESC`
 			: 't.created_at DESC, t.id DESC';
 	const sql = `${TRACK_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${order} LIMIT ?`;
 	const rows = ((await db.prepare(sql).all(...params)) as RawTrack[]).map(hydrateTrack);
@@ -287,7 +303,7 @@ export async function recordPlay(
 	userId?: string | null,
 	now = Date.now()
 ): Promise<boolean> {
-	if (userId) enforceRateLimit('play', userKey(userId));
+	if (userId) await enforceWriteLimit(db, 'play', userId);
 	await requireTrack(db, trackId);
 	if (!userId) return false;
 	const windowMs = PLAY_DEDUPE_WINDOW_SECONDS * 1000;
@@ -312,7 +328,7 @@ export async function recordPlay(
 }
 
 export async function toggleTrackLike(db: Db, trackId: string, userId: string): Promise<boolean> {
-	enforceRateLimit('like', userKey(userId));
+	await enforceWriteLimit(db, 'like', userId);
 	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_likes WHERE track_id = ? AND user_id = ?')
@@ -331,7 +347,7 @@ export async function toggleTrackLike(db: Db, trackId: string, userId: string): 
 }
 
 export async function toggleTrackRepost(db: Db, trackId: string, userId: string): Promise<boolean> {
-	enforceRateLimit('repost', userKey(userId));
+	await enforceWriteLimit(db, 'repost', userId);
 	const track = await requireTrack(db, trackId);
 	const existing = await db
 		.prepare('SELECT 1 FROM track_reposts WHERE track_id = ? AND user_id = ?')
@@ -429,7 +445,7 @@ export async function createPlaylist(
 	ownerId: string,
 	input: { title: unknown; description?: unknown; trackIds?: unknown; visibility?: unknown }
 ): Promise<string> {
-	enforceRateLimit('playlist', userKey(ownerId));
+	await enforceWriteLimit(db, 'playlist', ownerId);
 	const owner = await db.prepare('SELECT id FROM users WHERE id = ?').get(ownerId);
 	if (!owner) throw new Error('Profile not found');
 	if (typeof input.title !== 'string') throw new Error('Playlist title is required');
@@ -473,7 +489,7 @@ export async function addTrackToPlaylist(
 	actorId: string,
 	trackId: string
 ): Promise<void> {
-	enforceRateLimit('playlist', userKey(actorId));
+	await enforceWriteLimit(db, 'playlist', actorId);
 	const playlist = (await db
 		.prepare('SELECT owner_id FROM playlists WHERE id = ?')
 		.get(playlistId)) as { owner_id: string } | undefined;

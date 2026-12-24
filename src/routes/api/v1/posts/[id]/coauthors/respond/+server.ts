@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, parseJsonBody, resolveActor } from '$lib/server/api';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { respondToCoauthorInvite } from '$lib/server/provenance';
 
 export const POST: RequestHandler = async (event) => {
@@ -10,6 +11,7 @@ export const POST: RequestHandler = async (event) => {
 		const actor = await resolveActor(db, event);
 		if (!actor) return apiError('Authentication required', 401);
 
+		await enforceWriteLimit(db, 'coauthor', actor.id);
 		const body = await parseJsonBody(event.request);
 		const action = body.action as 'accept' | 'decline';
 		const coauthor = await respondToCoauthorInvite(db, event.params.id, actor.id, action);

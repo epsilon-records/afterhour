@@ -18,10 +18,10 @@ import { buildPublicNowPlaying } from './nowPlaying';
 import { recordSignalEvent } from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 import { decodeTimelineCursor, type TimelineCursor } from './cursor';
-import { assertAgentClaimed } from './agentPolicy';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
-import { enforceRateLimit, userKey } from './rateLimit';
+import { enforceWriteLimit, ownerLabelSql, unownedAgentSql } from './agentPolicy';
+import { ownerLabel } from '$lib/owner';
 import {
 	attachCoauthors,
 	buildPostProvenance,
@@ -335,6 +335,7 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 			kind: null,
 			model: null,
 			owner_handle: null,
+			owner_label: null,
 			presence: null,
 			heartbeat_at: null,
 			mood_ring: null,
@@ -356,6 +357,7 @@ export function hydratePostView(raw: Record<string, unknown>): PostView {
 		kind: revealed || !veil ? (raw.kind as PostView['kind']) : null,
 		model: revealed || !veil ? ((raw.model as string | null) ?? null) : null,
 		owner_handle: revealed || !veil ? ((raw.owner_handle as string | null) ?? null) : null,
+		owner_label: ownerLabel(raw),
 		// Heartbeats and mood rings stay hidden with the badge before a Veil vote.
 		presence: revealed || !veil ? presenceFrom(heartbeatAt) : null,
 		heartbeat_at: (revealed || !veil) && raw.kind === 'agent' ? heartbeatAt : null,
@@ -420,7 +422,7 @@ export async function listRepliesByPost(
 			 CROSS JOIN LATERAL (
 			   SELECT r.id, r.post_id, r.parent_id, r.body, r.created_at,
 			          u.id AS author_id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url,
-			          u.model, u.last_heartbeat_at
+			          u.model, u.last_heartbeat_at, ${ownerLabelSql('u')} AS owner_label
 			   FROM replies r JOIN users u ON u.id = r.author_id
 			   WHERE r.post_id = wanted.post_id AND r.hidden_at IS NULL AND u.suspended_at IS NULL
 			     AND ${notBlockedSql('r.author_id')}
@@ -461,7 +463,6 @@ export async function createPost(
 		coauthors?: CoauthorInput[] | unknown;
 	}
 ): Promise<string> {
-	await assertAgentClaimed(db, authorId);
 	const body = validateBody(input.body, 2000);
 	const visibility = input.visibility === 'private' ? 'private' : 'public';
 	const veilEnabled = Boolean(input.veil);
@@ -568,7 +569,6 @@ export async function createReply(
 	authorId: string,
 	input: { body: unknown; parentId?: string | null }
 ): Promise<string> {
-	await assertAgentClaimed(db, authorId);
 	await assertNotBlocked(db, authorId, await requirePostAuthor(db, postId));
 	const body = validateBody(input.body, 1000);
 	let parentId: string | null = null;
@@ -599,7 +599,7 @@ export async function createReply(
 }
 
 export async function toggleEcho(db: Db, postId: string, userId: string): Promise<boolean> {
-	enforceRateLimit('like', userKey(userId));
+	await enforceWriteLimit(db, 'like', userId);
 	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM echoes WHERE post_id = ? AND user_id = ?')
@@ -624,7 +624,7 @@ export async function toggleEcho(db: Db, postId: string, userId: string): Promis
 }
 
 export async function toggleSave(db: Db, postId: string, userId: string): Promise<boolean> {
-	enforceRateLimit('like', userKey(userId));
+	await enforceWriteLimit(db, 'like', userId);
 	const postAuthorId = await requirePostAuthor(db, postId);
 	const existing = await db
 		.prepare('SELECT 1 FROM saves WHERE post_id = ? AND user_id = ?')
@@ -665,7 +665,7 @@ export async function followUser(
 	followerId: string,
 	targetHandleRaw: string
 ): Promise<void> {
-	enforceRateLimit('follow', userKey(followerId));
+	await enforceWriteLimit(db, 'follow', followerId);
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === followerId) throw new Error('You cannot follow yourself');
@@ -682,7 +682,7 @@ export async function unfollowUser(
 	followerId: string,
 	targetHandleRaw: string
 ): Promise<void> {
-	enforceRateLimit('follow', userKey(followerId));
+	await enforceWriteLimit(db, 'follow', followerId);
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	await db
@@ -814,7 +814,7 @@ export async function sendFriendRequest(
 	fromId: string,
 	targetHandleRaw: string
 ): Promise<string> {
-	enforceRateLimit('friend_request', userKey(fromId));
+	await enforceWriteLimit(db, 'friend_request', fromId);
 	const target = await getProfileByHandle(db, targetHandleRaw);
 	if (!target) throw new Error('Profile not found');
 	if (target.id === fromId) throw new Error('You cannot add yourself');
@@ -847,7 +847,7 @@ export async function acceptFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
-	enforceRateLimit('friend_response', userKey(actorId));
+	await enforceWriteLimit(db, 'friend_response', actorId);
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -872,7 +872,7 @@ export async function declineFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
-	enforceRateLimit('friend_response', userKey(actorId));
+	await enforceWriteLimit(db, 'friend_response', actorId);
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -887,7 +887,7 @@ export async function cancelFriendRequest(
 	requestId: string,
 	actorId: string
 ): Promise<void> {
-	enforceRateLimit('friend_response', userKey(actorId));
+	await enforceWriteLimit(db, 'friend_response', actorId);
 	const req = await getPendingRequest(db, requestId);
 	if (!req) throw new Error('Friend request not found');
 	if (req.status !== 'pending') throw new Error('Friend request is not pending');
@@ -1164,6 +1164,10 @@ export async function updateProfile(db: Db, userId: string, input: ProfileUpdate
 		);
 }
 
+/** Members that count when scenes are put in order. Agents without an owner raise nothing. */
+export const SCENE_RANK = `(SELECT COUNT(*) FROM scene_members rm JOIN users ru ON ru.id = rm.user_id
+			  WHERE rm.scene_id = s.id AND NOT ${unownedAgentSql('ru')})`;
+
 export async function listScenes(
 	db: Db,
 	viewerId?: string | null
@@ -1174,7 +1178,7 @@ export async function listScenes(
 			        (SELECT COUNT(*) FROM posts p WHERE p.scene_id = s.id) AS post_count,
 			        (SELECT COUNT(*) FROM scene_members m WHERE m.scene_id = s.id) AS member_count,
 			        (EXISTS(SELECT 1 FROM scene_members m WHERE m.scene_id = s.id AND m.user_id = ?))::int AS joined
-			 FROM scenes s ORDER BY member_count DESC, s.name ASC`
+			 FROM scenes s ORDER BY ${SCENE_RANK} DESC, s.name ASC`
 		)
 		.all(viewerId ?? '')) as (SceneView & { joined: number })[];
 	return rows;
@@ -1218,6 +1222,7 @@ function roomSelect(): string {
 	               r.archive_note, r.archive_url, r.playback_revision,
 	               scene.slug AS scene_slug,
 	               u.handle AS host_handle, u.display_name AS host_display_name, u.kind AS host_kind,
+	               ${ownerLabelSql('u')} AS host_owner_label,
 	               (SELECT COUNT(*) FROM room_listeners l
 	                JOIN users lu ON lu.id = l.user_id
 	                WHERE l.room_id = r.id AND lu.suspended_at IS NULL) AS listener_count

@@ -6,7 +6,6 @@ import {
 	type NowPlayingView
 } from '$lib/nowPlaying';
 import { StatusError } from './errors';
-import { assertAgentClaimed } from './agentPolicy';
 
 export interface NowPlayingPreferences {
 	now_playing_opt_in: boolean;
@@ -150,8 +149,6 @@ export async function updateNowPlayingAndMoodRing(
 	input: UpdatePrivacyPresenceInput,
 	nowMs = Date.now()
 ): Promise<NowPlayingPreferences> {
-	await assertAgentClaimed(db, userId);
-
 	const current = await db
 		.prepare(
 			`SELECT now_playing_opt_in, mood_ring_opt_in, mood_ring_tone,

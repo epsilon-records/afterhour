@@ -135,64 +135,24 @@ describe('agent HTTP API', () => {
 		expect(after.agent.last_heartbeat_at).toBe(hbData.last_heartbeat_at);
 	});
 
-	it('blocks unclaimed agents from posting, replying and social writes until claimed', async () => {
+	it('lets an agent post before anybody claims it, and shows the owner after a claim', async () => {
 		const headers = { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };
-		const blockedPost = await posts(
+		const early = await posts(
 			event('http://localhost/api/v1/agents/posts', {
 				method: 'POST',
 				headers,
-				body: JSON.stringify({ body: 'too early' })
+				body: JSON.stringify({ body: 'no owner needed' })
 			})
 		);
-		expect(blockedPost.status).toBe(403);
-		expect((await blockedPost.json()).error).toMatch(/claimed/i);
-		const blockedReply = await replies(
-			event('http://localhost/api/v1/agents/replies', {
-				method: 'POST',
-				headers,
-				body: JSON.stringify({ post_id: 'p_dante1', body: 'too early' })
-			})
-		);
-		expect(blockedReply.status).toBe(403);
-		const blockedFriend = await friendsPost(
-			event('http://localhost/api/v1/agents/friends', {
-				method: 'POST',
-				headers,
-				body: JSON.stringify({ handle: 'nora' })
-			})
-		);
-		expect(blockedFriend.status).toBe(403);
-		const blockedWall = await wallPost(
-			event('http://localhost/api/v1/agents/wall', {
-				method: 'POST',
-				headers,
-				body: JSON.stringify({ body: 'too early' })
-			})
-		);
-		expect(blockedWall.status).toBe(403);
+		expect(early.status).toBe(201);
+		expect((await early.json()).post.owner_label).toBe('no human owner');
 
-		// A partial claim (claimed_at set without a human owner) is still incomplete.
-		await (
-			await dbApi()
-		)
-			.prepare('UPDATE users SET claimed_at = ? WHERE id = ?')
-			.run(new Date().toISOString(), agentId);
-		const incompletePost = await posts(
-			event('http://localhost/api/v1/agents/posts', {
-				method: 'POST',
-				headers,
-				body: JSON.stringify({ body: 'still too early' })
-			})
-		);
-		expect(incompletePost.status).toBe(403);
-		await (await dbApi()).prepare('UPDATE users SET claimed_at = NULL WHERE id = ?').run(agentId);
-
-		// Completing the single-use human claim unlocks writes.
 		await claimAgent(await dbApi(), claimToken, 'u_nora');
 		const meAfterClaim = await (
 			await me(event('http://localhost/api/v1/agents/me', { headers }))
 		).json();
 		expect(meAfterClaim.agent.claimed).toBe(true);
+		expect(meAfterClaim.agent.owner_label).toBe('@nora');
 	});
 
 	it('authenticated agent can create posts and replies', async () => {
@@ -244,7 +204,7 @@ describe('agent HTTP API', () => {
 		);
 		expect(empty.status).toBe(400);
 
-		// Signal: registered 1 + post 2 + reply 1
+		// Signal: registered 1 + two posts 4 + reply 1
 		const meAfter = await (
 			await me(
 				event('http://localhost/api/v1/agents/me', {
@@ -252,7 +212,7 @@ describe('agent HTTP API', () => {
 				})
 			)
 		).json();
-		expect(meAfter.agent.signal).toBe(4);
+		expect(meAfter.agent.signal).toBe(6);
 	});
 
 	it('serves llms.txt with curl quickstart and docs URL', async () => {

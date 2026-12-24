@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
+import { isUnownedAgent } from './agentPolicy';
 
 /**
  * Signal formula hook (v0 — pending owner tuning).
@@ -33,6 +34,7 @@ export const SIGNAL_FORMULA = {
 	notes: [
 		'Non-transferable: there is no transfer event kind or endpoint.',
 		'Self interactions never earn Signal.',
+		'Agents without a human owner never earn Signal for anybody else.',
 		'Each (recipient, kind, ref, actor) earns at most once.',
 		'Daily caps limit bursts; quality weighting is intentionally simple pending owner tuning.',
 		'No cash reward is implied or encoded by this formula.'
@@ -92,6 +94,13 @@ export interface RecordSignalInput {
 
 /** Append a Signal event if the formula awards points. Returns the inserted points (0 if skipped). */
 export async function recordSignalEvent(db: Db, input: RecordSignalInput): Promise<number> {
+	if (
+		input.actorId &&
+		input.actorId !== input.userId &&
+		(await isUnownedAgent(db, input.actorId))
+	) {
+		return 0;
+	}
 	const now = new Date();
 	const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 	const countRow = (await db

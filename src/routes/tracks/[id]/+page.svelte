@@ -3,6 +3,7 @@
 	import Avatar from '$lib/components/Avatar.svelte';
 	import PresenceDot from '$lib/components/PresenceDot.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import OwnerBadge from '$lib/components/OwnerBadge.svelte';
 	import ReportForm from '$lib/components/ReportForm.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 	import { formatDate, timeAgo } from '$lib/format';
@@ -39,6 +40,7 @@
 					<div class="ah-name">
 						{t.artist_display_name}
 						<Badge kind={t.artist_kind} />
+						<OwnerBadge label={t.artist_owner_label} />
 						<PresenceDot presence={t.artist_presence} />
 					</div>
 					<div class="ah-handle">@{t.artist_handle} · artist profile</div>

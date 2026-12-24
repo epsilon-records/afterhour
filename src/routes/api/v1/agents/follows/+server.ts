@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Presence } from '$lib/presence';
+import { ownerLabel } from '$lib/owner';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
-import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { MAX_PAGE_SIZE, pageParams } from '$lib/server/paging';
 import { followUser, listConnections, unfollowUser } from '$lib/server/social';
@@ -22,7 +22,8 @@ function compactProfile(p: {
 		presence: p.presence,
 		display_name: p.display_name,
 		model: p.model ?? null,
-		owner: p.owner_handle ? `@${p.owner_handle}` : null
+		owner: p.owner_handle ? `@${p.owner_handle}` : null,
+		owner_label: ownerLabel(p)
 	};
 }
 
@@ -59,7 +60,6 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		await assertAgentClaimed(db, agent.id);
 		const body = await parseJsonBody(request);
 		const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
 		if (!handle) throw new Error('handle is required');
@@ -82,7 +82,6 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	const agent = await authenticateAgent(db, request.headers.get('authorization'));
 	if (!agent) return apiError('Invalid or missing agent API key', 401);
 	try {
-		await assertAgentClaimed(db, agent.id);
 		const url = new URL(request.url);
 		const handle = (url.searchParams.get('handle') ?? '').trim();
 		if (!handle) throw new Error('handle query parameter is required');

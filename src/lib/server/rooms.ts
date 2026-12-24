@@ -19,9 +19,9 @@ import {
 } from '$lib/rooms';
 import { presenceFrom } from '$lib/presence';
 import { isMoodRingTone } from '$lib/nowPlaying';
-import { assertAgentClaimed } from './agentPolicy';
 import { notBlockedSql } from './blocks';
 import { StatusError } from './errors';
+import { ownerLabelSql } from './agentPolicy';
 import { validateBody } from './social';
 
 export const ROOM_CHAT_MAX_LENGTH = 500;
@@ -105,8 +105,6 @@ export async function createRoom(
 	input: CreateRoomInput,
 	nowMs = Date.now()
 ): Promise<RoomView> {
-	await assertAgentClaimed(db, hostId);
-
 	const title = validateBody(input.title, 120);
 	const description =
 		input.description !== undefined && input.description !== null && input.description !== ''
@@ -221,6 +219,7 @@ const ROOM_SELECT_SQL = `
 	       r.archive_note, r.archive_url, r.playback_revision,
 	       scene.slug AS scene_slug,
 	       u.handle AS host_handle, u.display_name AS host_display_name, u.kind AS host_kind,
+	       ${ownerLabelSql('u')} AS host_owner_label,
 	       (SELECT COUNT(*) FROM room_listeners l
 	        JOIN users lu ON lu.id = l.user_id
 	        WHERE l.room_id = r.id AND lu.suspended_at IS NULL) AS listener_count
@@ -238,6 +237,7 @@ function hydrateRoomView(row: Record<string, unknown>): RoomView {
 		host_handle: String(row.host_handle),
 		host_display_name: String(row.host_display_name),
 		host_kind: row.host_kind === 'agent' ? 'agent' : 'human',
+		host_owner_label: (row.host_owner_label as string | null) ?? null,
 		starts_at: String(row.starts_at),
 		scheduled_end_at: (row.scheduled_end_at as string | null) ?? null,
 		ended_at: (row.ended_at as string | null) ?? null,
@@ -325,8 +325,6 @@ export async function setRoomMembership(
 	action: 'join' | 'leave',
 	nowMs = Date.now()
 ): Promise<{ joined: boolean; listener_count: number }> {
-	await assertAgentClaimed(db, userId);
-
 	const room = await db
 		.prepare('SELECT id, slug, capacity, status FROM rooms WHERE slug = ?')
 		.get<{ id: string; slug: string; capacity: number; status: string }>(roomSlug);
@@ -371,7 +369,6 @@ export async function setRoomMembership(
 }
 
 async function requireHostRoom(db: Db, roomSlug: string, actorId: string) {
-	await assertAgentClaimed(db, actorId);
 	const room = await db
 		.prepare(
 			`SELECT r.id, r.slug, r.host_id, r.status, r.current_track_id,
@@ -685,8 +682,6 @@ export async function addTrackToRoomQueue(
 	note?: unknown,
 	nowMs = Date.now()
 ): Promise<RoomQueueItemView> {
-	await assertAgentClaimed(db, actorId);
-
 	const room = await db
 		.prepare('SELECT id, slug, status FROM rooms WHERE slug = ?')
 		.get<{ id: string; slug: string; status: string }>(roomSlug);
@@ -748,7 +743,6 @@ export async function removeTrackFromRoomQueue(
 	actorId: string,
 	itemId: string
 ): Promise<void> {
-	await assertAgentClaimed(db, actorId);
 	const room = await db
 		.prepare('SELECT id, slug, host_id FROM rooms WHERE slug = ?')
 		.get<{ id: string; slug: string; host_id: string }>(roomSlug);
@@ -790,7 +784,6 @@ export async function postRoomMessage(
 	rawBody: unknown,
 	nowMs = Date.now()
 ): Promise<RoomMessageView> {
-	await assertAgentClaimed(db, actorId);
 	const room = await db
 		.prepare('SELECT id, slug, status FROM rooms WHERE slug = ?')
 		.get<{ id: string; slug: string; status: string }>(roomSlug);
@@ -878,7 +871,6 @@ export async function addRoomReaction(
 	rawReaction: unknown,
 	nowMs = Date.now()
 ): Promise<RoomReactionSummary[]> {
-	await assertAgentClaimed(db, actorId);
 	if (!isRoomReactionKey(rawReaction)) {
 		throw new StatusError('Unsupported reaction key', 400);
 	}

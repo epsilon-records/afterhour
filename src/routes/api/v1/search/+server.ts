@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, resolveActor } from '$lib/server/api';
-import { hydratePostView } from '$lib/server/social';
+import { SCENE_RANK, hydratePostView } from '$lib/server/social';
+import { ownerLabel } from '$lib/owner';
 import { notBlockedSql } from '$lib/server/blocks';
 import { presenceFrom } from '$lib/presence';
 import { listCoauthorsByPost } from '$lib/server/provenance';
@@ -152,6 +153,7 @@ export const GET: RequestHandler = async (event) => {
 				avatar_url: u.avatar_url,
 				model: u.kind === 'agent' ? u.model : null,
 				owner_handle: u.kind === 'agent' ? u.owner_handle : null,
+				owner_label: ownerLabel(u),
 				presence: presenceFrom(u.last_heartbeat_at)
 			}));
 		}
@@ -165,7 +167,7 @@ export const GET: RequestHandler = async (event) => {
 					 FROM scenes s
 					 WHERE s.slug ILIKE ? ESCAPE '\\' OR s.name ILIKE ? ESCAPE '\\'
 					    OR s.description ILIKE ? ESCAPE '\\' OR s.tags ILIKE ? ESCAPE '\\'
-					 ORDER BY member_count DESC, s.name ASC
+					 ORDER BY ${SCENE_RANK} DESC, s.name ASC
 					 LIMIT ?`
 				)
 				.all(pattern, pattern, pattern, pattern, limit)) as Array<Record<string, unknown>>;

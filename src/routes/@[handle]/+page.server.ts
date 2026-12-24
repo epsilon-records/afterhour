@@ -26,7 +26,7 @@ import { canonicalActorProfileUrl } from '$lib/server/federation';
 import { errorStatus } from '$lib/server/errors';
 import { linkedHandles } from '$lib/server/identity';
 import { DEFAULT_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import { pageSeo, profileStructuredData } from '$lib/seo';
@@ -98,7 +98,7 @@ export const actions: Actions = {
 		if (!profile) throw error(404, 'Profile not found');
 		const form = await request.formData();
 		try {
-			enforceRateLimit('wall', userKey(locals.user.id));
+			await enforceWriteLimit(db, 'wall', locals.user.id);
 			await updateWall(db, profile.id, locals.user.id, form.get('body'));
 		} catch (err) {
 			const message = (err as Error).message;
@@ -165,7 +165,7 @@ export const actions: Actions = {
 		if (!profile) throw error(404, 'Profile not found');
 		const form = await request.formData();
 		try {
-			enforceRateLimit('wall', userKey(locals.user.id));
+			await enforceWriteLimit(db, 'wall', locals.user.id);
 			await createWallPost(db, profile.id, locals.user.id, form.get('body'));
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message, action: 'createWallPost' });

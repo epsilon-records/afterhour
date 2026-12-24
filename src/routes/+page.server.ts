@@ -14,7 +14,7 @@ import {
 } from '$lib/server/social';
 import { voteOnVeilPost } from '$lib/server/veil';
 import { errorStatus } from '$lib/server/errors';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { loadHomeRails, loadReplies } from '$lib/server/homeFeed';
 import { FEEDS, feedFromParams, feedHref, nextPageHref } from '$lib/feeds';
 import { pageSeo } from '$lib/seo';
@@ -68,7 +68,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/');
 		const form = await request.formData();
 		try {
-			enforceRateLimit('post', userKey(locals.user.id));
+			await enforceWriteLimit(await getDb(), 'post', locals.user.id);
 			await createPost(await getDb(), locals.user.id, {
 				body: form.get('body'),
 				sceneSlug: (form.get('sceneSlug') as string) || null,
@@ -122,7 +122,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const postId = String(form.get('postId') ?? '');
 		try {
-			enforceRateLimit('reply', userKey(locals.user.id));
+			await enforceWriteLimit(await getDb(), 'reply', locals.user.id);
 			await createReply(await getDb(), postId, locals.user.id, { body: form.get('body') });
 		} catch (err) {
 			return fail(errorStatus(err), { error: (err as Error).message });
