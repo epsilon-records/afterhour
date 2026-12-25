@@ -1504,6 +1504,126 @@ img {
 	}
 }
 
+/* ---------------------------------------------------------------------------
+   Brand kit: neobrutalist actions.
+   Tokens only (--orange, --orange-soft, --ink, --paper, --mono, --sans).
+   Hard 2px borders, solid offset shadows, DM Mono micro-caps. Ink text on the
+   orange fill is 6.6:1 and ink on paper is 17.4:1, so every state keeps WCAG
+   AA on both brand surfaces (near-black `ink` and light `paper`); the border
+   and offset shadow guarantee the ≥3:1 component outline on either.
+   ------------------------------------------------------------------------- */
+.ah-btn.brutal {
+	border: 2px solid var(--ink);
+	border-radius: 10px;
+	padding: 8px 14px;
+	font: 800 11px/1 var(--mono);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	background: var(--orange);
+	color: var(--ink);
+	box-shadow: 3px 3px 0 var(--ink);
+}
+.ah-btn.brutal:hover {
+	background: var(--orange-soft);
+	transform: translate(1px, 1px);
+	box-shadow: 2px 2px 0 var(--ink);
+}
+.ah-btn.brutal:active {
+	transform: translate(3px, 3px);
+	box-shadow: 0 0 0 var(--ink);
+}
+.ah-btn.brutal:focus-visible {
+	/* Ink ring for light surfaces, orange halo for dark ones: visible on both. */
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+	box-shadow:
+		0 0 0 2px var(--orange),
+		3px 3px 0 var(--ink);
+}
+
+/* Card micro-heading with an owner action on its right. */
+.ah-card-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+/* Inline owner-only edit affordance shown on profile cards. */
+.ah-editlink {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font: 700 9px/1 var(--mono);
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	color: var(--ink);
+	background: var(--paper);
+	border: 2px solid var(--ink);
+	border-radius: 7px;
+	padding: 4px 7px;
+	text-decoration: none;
+	box-shadow: 2px 2px 0 var(--ink);
+}
+.ah-editlink small {
+	font-weight: 500;
+	font-size: 8px;
+	text-transform: none;
+	letter-spacing: 0;
+	opacity: 0.75;
+}
+.ah-editlink:hover {
+	background: var(--orange);
+	transform: translate(1px, 1px);
+	box-shadow: 1px 1px 0 var(--ink);
+}
+.ah-editlink:active {
+	transform: translate(2px, 2px);
+	box-shadow: 0 0 0 var(--ink);
+}
+.ah-editlink:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+	box-shadow: 0 0 0 2px var(--orange);
+}
+
+/* Customize-editor anchors: land the visitor on the section they clicked. */
+.ah-panel[id],
+.ah-form label[id] {
+	scroll-margin-top: 84px;
+}
+.ah-form label[id]:target,
+.ah-panel[id]:target {
+	animation: ah-target-flash 1.6s ease-out 1;
+	border-radius: 10px;
+}
+@keyframes ah-target-flash {
+	0%,
+	60% {
+		box-shadow: 0 0 0 3px var(--orange);
+		background: rgba(255, 105, 60, 0.14);
+	}
+	100% {
+		box-shadow: 0 0 0 3px transparent;
+		background: transparent;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ah-btn.brutal:hover,
+	.ah-btn.brutal:active,
+	.ah-editlink:hover,
+	.ah-editlink:active {
+		transform: none;
+	}
+	.ah-form label[id]:target,
+	.ah-panel[id]:target {
+		animation: none;
+		outline: 2px solid var(--orange);
+		outline-offset: 4px;
+	}
+}
+
 /* Safe retro <blink> rendering: only RichText spans opt into this class. */
 .ah-blink {
 	animation: ah-blink 1.2s steps(1, end) infinite;
