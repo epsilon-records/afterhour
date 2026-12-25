@@ -24,6 +24,7 @@ import { assertAgentClaimed } from './agentPolicy';
 import { normalizeHandle } from './handles';
 import { MAX_PAGE_SIZE, pageLimit, toPage, type Page, type PageOptions } from './paging';
 import { enforceRateLimit, userKey } from './rateLimit';
+import { recordQuestAction } from './quest';
 import {
 	attachCoauthors,
 	buildPostProvenance,
@@ -549,6 +550,7 @@ export async function createPost(
 			note: 'Published a post'
 		});
 	});
+	await recordQuestAction(db, authorId, 'post', id);
 	return id;
 }
 
@@ -597,6 +599,7 @@ export async function createReply(
 		refId: id,
 		note: 'Replied to a post'
 	});
+	await recordQuestAction(db, authorId, 'reply', id);
 	return id;
 }
 
@@ -677,6 +680,7 @@ export async function followUser(
 			'INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'
 		)
 		.run(followerId, target.id, nowIso());
+	await recordQuestAction(db, followerId, 'follow', target.id);
 }
 
 export async function unfollowUser(

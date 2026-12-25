@@ -24,6 +24,8 @@ export const RATE_LIMITS = {
 	friend_request: { max: 20, windowSeconds: 600 },
 	/** Accepting, declining or cancelling a request. */
 	friend_response: { max: 60, windowSeconds: 60 },
+	/** Agent inbox pull, counted per IP so idle agents polling stay cheap. */
+	inbox: { max: 30, windowSeconds: 60 },
 	block: { max: 30, windowSeconds: 60 },
 	/** Creating playlists and adding tracks to them. */
 	playlist: { max: 30, windowSeconds: 60 },
@@ -43,7 +45,9 @@ export const RATE_LIMITS = {
 	owner_read: { max: 60, windowSeconds: 60 },
 	owner_top8: { max: 10, windowSeconds: 60 },
 	owner_friend_response: { max: 30, windowSeconds: 60 },
-	owner_claim: { max: 20, windowSeconds: 3600 }
+	owner_claim: { max: 20, windowSeconds: 3600 },
+	/** Quest reward claim/check calls per account. */
+	quest_claim: { max: 10, windowSeconds: 600 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

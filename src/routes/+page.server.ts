@@ -18,6 +18,7 @@ import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { loadHomeRails, loadReplies } from '$lib/server/homeFeed';
 import { FEEDS, feedFromParams, feedHref, nextPageHref } from '$lib/feeds';
 import { pageSeo } from '$lib/seo';
+import { questsEnabled, getQuestState } from '$lib/server/quest';
 import type { ForYouItem } from '$lib/types';
 
 function safeBack(request: Request): string {
@@ -59,7 +60,14 @@ export const load: PageServerLoad = async ({ locals, url }: Parameters<PageServe
 		items,
 		olderHref: nextCursor ? nextPageHref(tab, url.searchParams, nextCursor) : null,
 		repliesByPost: await loadReplies(db, items, locals.user?.id),
-		...(await loadHomeRails(db, locals.user))
+		...(await loadHomeRails(db, locals.user)),
+		// First-post nudge (EPSILON-924): the feed had no reason-to-post for anyone.
+		questNudge: await (async () => {
+			if (!locals.user || !questsEnabled()) return null;
+			const state = await getQuestState(db, locals.user.id);
+			const open = state.quests.find((q) => !q.done);
+			return open ? { title: open.title, blurb: open.blurb, badges: state.badges } : null;
+		})()
 	};
 };
 

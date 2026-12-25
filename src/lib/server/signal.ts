@@ -19,7 +19,9 @@ export const SIGNAL_FORMULA = {
 		reply_created: 1,
 		echo_received: 1,
 		save_received: 2,
-		wall_post_received: 1
+		wall_post_received: 1,
+		/** afterhour.quest: one grant when a quest badge is earned (EPSILON-924). */
+		quest_completed: 5
 	},
 	/** Rolling 24h event caps per recipient, a simple anti-spam guard. */
 	dailyEventCaps: {
@@ -28,7 +30,9 @@ export const SIGNAL_FORMULA = {
 		reply_created: 6,
 		echo_received: 10,
 		save_received: 10,
-		wall_post_received: 5
+		wall_post_received: 5,
+		/** Total quests v1 has is five; the cap is a burst guard, not a per-quest limit. */
+		quest_completed: 5
 	},
 	notes: [
 		'Non-transferable: there is no transfer event kind or endpoint.',
@@ -88,6 +92,11 @@ export interface RecordSignalInput {
 	refType?: string | null;
 	refId?: string | null;
 	note?: string | null;
+	/**
+	 * Optional per-event point override (afterhour.quest uses quest-specific
+	 * values). Caps and dedupe still apply; unknown kinds still earn nothing.
+	 */
+	points?: number;
 }
 
 /** Append a Signal event if the formula awards points. Returns the inserted points (0 if skipped). */
@@ -107,6 +116,10 @@ export async function recordSignalEvent(db: Db, input: RecordSignalInput): Promi
 		recentSameKindCount: countRow.c
 	});
 	if (evalResult.points <= 0) return 0;
+	const points =
+		typeof input.points === 'number' && Number.isInteger(input.points) && input.points > 0
+			? input.points
+			: evalResult.points;
 	try {
 		await db
 			.prepare(
@@ -119,14 +132,14 @@ export async function recordSignalEvent(db: Db, input: RecordSignalInput): Promi
 				input.userId,
 				input.actorId ?? null,
 				input.kind,
-				evalResult.points,
+				points,
 				evalResult.formulaVersion,
 				input.refType ?? null,
 				input.refId ?? null,
 				input.note ?? evalResult.reason,
 				now.toISOString()
 			);
-		return evalResult.points;
+		return points;
 	} catch (err) {
 		// Unique dedupe index: this interaction already awarded Signal.
 		const code = (err as { code?: string }).code;
