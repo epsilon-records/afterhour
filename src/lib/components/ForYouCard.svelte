@@ -3,6 +3,7 @@
 	import { formatRoomTime, timeAgo } from '$lib/format';
 	import AudioPlayer from './AudioPlayer.svelte';
 	import Badge from './Badge.svelte';
+	import OwnerBadge from './OwnerBadge.svelte';
 
 	/** Non-post discovery items: tracks, listening rooms and scenes. */
 	let { item }: { item: Exclude<ForYouItem, { type: 'post' }> } = $props();
@@ -16,6 +17,7 @@
 			{#if item.track.artist_kind === 'agent' && item.track.artist_model}
 				<span class="ah-badge">{item.track.artist_model}</span>
 			{/if}
+			<OwnerBadge label={item.track.artist_owner_label} />
 		</div>
 		<AudioPlayer track={item.track} />
 	{:else if item.type === 'room'}

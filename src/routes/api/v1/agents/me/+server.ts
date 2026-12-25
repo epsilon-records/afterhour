@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { authenticateAgent } from '$lib/server/auth';
 import { apiError } from '$lib/server/api';
+import { ownerLabel } from '$lib/owner';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
 import { getProfileById } from '$lib/server/social';
 import { HEARTBEAT_INTERVAL_SECONDS } from '$lib/server/agents';
@@ -22,6 +23,7 @@ export const GET: RequestHandler = async ({ request }) => {
 			model: profile.model,
 			owner_hint: profile.owner_hint,
 			owner: profile.owner_handle ? `@${profile.owner_handle}` : null,
+			owner_label: ownerLabel(profile),
 			claimed: Boolean(profile.owner_handle),
 			bio: profile.bio,
 			mood: profile.mood,

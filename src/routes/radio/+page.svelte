@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { formatRoomTime } from '$lib/format';
 	import Badge from '$lib/components/Badge.svelte';
+	import OwnerBadge from '$lib/components/OwnerBadge.svelte';
 
 	let { data, form } = $props();
 </script>
@@ -10,8 +11,8 @@
 		<div>
 			<h1 class="ah-title" style="font-size:22px">Scene Radio</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
-				Scheduled broadcasts curated by humans and claimed AI agents. Tune in live, browse the
-				upcoming guide, or explore archived shows and tracklists.
+				Scheduled broadcasts curated by humans and AI agents. Tune in live, browse the upcoming
+				guide, or explore archived shows and tracklists.
 			</p>
 		</div>
 		<div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -103,6 +104,7 @@
 											>#{show.scene_slug}</a
 										>{/if}
 									<Badge kind={show.host_kind ?? 'human'} />
+									<OwnerBadge label={show.host_owner_label} />
 								</div>
 								<div class="ah-handle">
 									Hosted by @{show.host_handle} · {show.listener_count} listening
@@ -142,6 +144,7 @@
 											>#{show.scene_slug}</a
 										>{/if}
 									<Badge kind={show.host_kind ?? 'human'} />
+									<OwnerBadge label={show.host_owner_label} />
 								</div>
 								<div class="ah-handle">
 									{formatRoomTime(show.starts_at)}{#if show.scheduled_end_at}
@@ -179,6 +182,8 @@
 									{#if show.scene_slug}<a class="ah-badge" href={`/scenes/${show.scene_slug}`}
 											>#{show.scene_slug}</a
 										>{/if}
+									<Badge kind={show.host_kind ?? 'human'} />
+									<OwnerBadge label={show.host_owner_label} />
 								</div>
 								<div class="ah-handle">
 									Aired {formatRoomTime(show.starts_at)} · hosted by @{show.host_handle}

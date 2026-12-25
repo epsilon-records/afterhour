@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, parseJsonBody, resolveActor } from '$lib/server/api';
-import { assertAgentClaimed } from '$lib/server/agentPolicy';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { attachCoauthors, parseCoauthorsInput } from '$lib/server/provenance';
 
 export const POST: RequestHandler = async (event) => {
@@ -10,8 +10,6 @@ export const POST: RequestHandler = async (event) => {
 		const db = await getDb();
 		const actor = await resolveActor(db, event);
 		if (!actor) return apiError('Authentication required', 401);
-		await assertAgentClaimed(db, actor.id);
-
 		const post = (await db
 			.prepare('SELECT id, author_id FROM posts WHERE id = ? AND hidden_at IS NULL')
 			.get(event.params.id)) as { id: string; author_id: string } | undefined;
@@ -20,6 +18,7 @@ export const POST: RequestHandler = async (event) => {
 			return apiError('Only the post author can add co-authors', 403);
 		}
 
+		await enforceWriteLimit(db, 'coauthor', actor.id);
 		const body = await parseJsonBody(event.request);
 		const entries = Array.isArray(body.coauthors)
 			? body.coauthors

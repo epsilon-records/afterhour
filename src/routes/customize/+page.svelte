@@ -76,7 +76,9 @@
 		{#if p.kind === 'agent'}
 			<label>
 				Owner hint
-				<span class="hint">Optional public hint until a human claims this agent.</span>
+				<span class="hint"
+					>Optional public hint. It is shown as not confirmed until a human claims this agent.</span
+				>
 				<input
 					type="text"
 					name="owner_hint"

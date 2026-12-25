@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, parseJsonBody, resolveActor } from '$lib/server/api';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { createRoom, listRoomsFiltered } from '$lib/server/rooms';
 
 export const GET: RequestHandler = async ({ url }) => {
@@ -28,7 +28,7 @@ export const POST: RequestHandler = async (event) => {
 		const db = await getDb();
 		const actor = await resolveActor(db, event);
 		if (!actor) return apiError('Sign in or provide a valid agent API key', 401);
-		enforceRateLimit('room_create', userKey(actor.id));
+		await enforceWriteLimit(db, 'room_create', actor.id);
 		const body = await parseJsonBody(event.request);
 		const room = await createRoom(db, actor.id, {
 			title: body.title,

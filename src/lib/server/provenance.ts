@@ -9,6 +9,7 @@ import type {
 	PostProvenanceInput,
 	UserKind
 } from '$lib/types';
+import { ownerLabel } from '$lib/owner';
 import { normalizeHandle } from './handles';
 import { assertNotBlocked } from './blocks';
 import { StatusError } from './errors';
@@ -385,6 +386,7 @@ export async function listCoauthorsByPost(
 			avatar_url: r.avatar_url ?? null,
 			model: r.kind === 'agent' ? (r.model ?? null) : null,
 			owner_handle: r.kind === 'agent' ? (r.owner_handle ?? null) : null,
+			owner_label: ownerLabel(r),
 			owner_verified: ownerVerified,
 			role: r.role,
 			contribution: r.contribution ?? null,

@@ -12,7 +12,7 @@ import {
 } from '$lib/server/music';
 import { errorStatus } from '$lib/server/errors';
 import { MAX_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { pageSeo, breadcrumbStructuredData, trackStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ params, locals, url }) => {
@@ -83,7 +83,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, `/login?next=/tracks/${params.id}`);
 		const form = await request.formData();
 		try {
-			enforceRateLimit('reply', userKey(locals.user.id));
+			await enforceWriteLimit(await getDb(), 'reply', locals.user.id);
 			await addTrackComment(await getDb(), params.id, locals.user.id, {
 				body: form.get('body'),
 				timestampSeconds: form.get('timestampSeconds')

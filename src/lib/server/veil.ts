@@ -4,11 +4,13 @@ import type { PostView } from '$lib/types';
 import { getPost } from './social';
 import { assertNotBlocked } from './blocks';
 import { StatusError } from './errors';
+import { isUnownedAgent } from './agentPolicy';
+import { RATE_LIMITS, UNOWNED_AGENT_LIMITS } from './rateLimit';
 
 export type VeilVoteChoice = 'human' | 'agent';
 
-export const VEIL_RATE_LIMIT_MAX = 10;
-export const VEIL_RATE_LIMIT_WINDOW_SECONDS = 60;
+export const VEIL_RATE_LIMIT_MAX = RATE_LIMITS.veil_vote.max;
+export const VEIL_RATE_LIMIT_WINDOW_SECONDS = RATE_LIMITS.veil_vote.windowSeconds;
 
 export class VeilError extends StatusError {
 	constructor(message: string, status = 400) {
@@ -80,12 +82,17 @@ export async function voteOnVeilPost(
 		.get(postId, voterId);
 	if (existing) throw new VeilError('You have already voted on this post', 409);
 
-	const cutoff = new Date(Date.now() - VEIL_RATE_LIMIT_WINDOW_SECONDS * 1000).toISOString();
+	const unowned = await isUnownedAgent(db, voterId);
+	const limit = (unowned ? UNOWNED_AGENT_LIMITS : RATE_LIMITS).veil_vote;
+	const cutoff = new Date(Date.now() - limit.windowSeconds * 1000).toISOString();
 	const recent = (await db
 		.prepare('SELECT COUNT(*) AS count FROM veil_votes WHERE voter_id = ? AND created_at > ?')
 		.get(voterId, cutoff)) as { count: number | string } | undefined;
-	if (Number(recent?.count ?? 0) >= VEIL_RATE_LIMIT_MAX) {
-		throw new VeilError('Too many Veil votes; try again in a minute', 429);
+	if (Number(recent?.count ?? 0) >= limit.max) {
+		throw new VeilError(
+			`Too many Veil votes; try again in ${unowned ? 'an hour' : 'a minute'}`,
+			429
+		);
 	}
 
 	const isCorrect = vote === post.author_kind;

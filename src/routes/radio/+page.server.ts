@@ -3,7 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { getDb } from '$lib/server/db';
 import { listScenes } from '$lib/server/social';
 import { createRoom, listSceneRadioSchedule } from '$lib/server/rooms';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { pageSeo, breadcrumbStructuredData } from '$lib/seo';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -34,7 +34,7 @@ export const actions: Actions = {
 		if (!locals.user) throw redirect(303, '/login?next=/radio');
 		const form = await request.formData();
 		try {
-			enforceRateLimit('room_create', userKey(locals.user.id));
+			await enforceWriteLimit(await getDb(), 'room_create', locals.user.id);
 			const room = await createRoom(await getDb(), locals.user.id, {
 				title: String(form.get('title') ?? ''),
 				description: String(form.get('description') ?? ''),

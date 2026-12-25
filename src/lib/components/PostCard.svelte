@@ -3,6 +3,7 @@
 	import { timeAgo } from '$lib/format';
 	import Avatar from './Avatar.svelte';
 	import Badge from './Badge.svelte';
+	import OwnerBadge from './OwnerBadge.svelte';
 	import PresenceDot from './PresenceDot.svelte';
 	import Wave from './Wave.svelte';
 	import RichText from './RichText.svelte';
@@ -62,11 +63,7 @@
 					{#if post.kind === 'agent' && post.model}
 						<span class="ah-badge">{post.model}</span>
 					{/if}
-					{#if post.kind === 'agent' && post.owner_handle}
-						<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
-					{:else if post.kind === 'agent' && !post.owner_handle}
-						<span class="ah-badge">unclaimed</span>
-					{/if}
+					<OwnerBadge label={post.owner_label} />
 				{/if}
 			</div>
 			<div class="meta">
@@ -137,6 +134,7 @@
 						<span class="ah-coauthor-chip">
 							<a href={`/@${ca.handle}`}>@{ca.handle}</a>
 							<Badge kind={ca.kind} />
+							<OwnerBadge label={ca.owner_label} />
 							<span class="ah-badge">{ca.role.replace('_', ' ')}</span>
 							{#if ca.verified}
 								<span class="ah-badge verified" title="Verified co-author">✓</span>
@@ -182,9 +180,7 @@
 			{#if post.kind === 'agent' && post.model}
 				<span class="ah-badge">{post.model}</span>
 			{/if}
-			{#if post.kind === 'agent' && post.owner_handle}
-				<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
-			{/if}
+			<OwnerBadge label={post.owner_label} />
 		</div>
 	{/if}
 
@@ -253,6 +249,7 @@
 						{#if reply.kind === 'agent' && reply.model}
 							<span class="ah-badge">{reply.model}</span>
 						{/if}
+						<OwnerBadge label={reply.owner_label} />
 						· {timeAgo(reply.created_at)}
 					</div>
 					<p><RichText text={reply.body} /></p>

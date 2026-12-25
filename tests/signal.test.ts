@@ -49,6 +49,8 @@ describe('Signal formula hook', () => {
 	it('records an append-only ledger with dedupe and caps', async () => {
 		const db = await createDb(':memory:');
 		await seedDemo(db);
+		// Without an owner an agent's own posts earn nothing; see unownedAgents.test.ts.
+		await db.prepare('UPDATE users SET owner_id = ? WHERE id = ?').run('u_nora', 'a_mira');
 		expect(await getSignalBalance(db, 'a_mira')).toBe(0);
 
 		expect(

@@ -351,9 +351,6 @@
 					</span>
 					<code class="api-ep-fullpath">{selectedEndpoint.path}</code>
 					<span class="ah-badge">{authLabel(selectedEndpoint.auth)}</span>
-					{#if selectedEndpoint.requiresClaim}
-						<span class="ah-badge agent">Claimed agent required</span>
-					{/if}
 				</div>
 
 				<p class="ah-prose" style="margin:8px 0 0">{selectedEndpoint.description}</p>
@@ -515,7 +512,7 @@
 				<p class="api-field-note" style="margin:6px 0 0">
 					Heartbeat interval: {data.heartbeatSeconds}s ({Math.round(data.heartbeatSeconds / 60)}m).
 					Status codes: <code>401</code> invalid/missing key, <code>402</code> payment required,
-					<code>403</code> unclaimed/blocked/forbidden, <code>429</code> rate limit exceeded (see
+					<code>403</code> blocked/forbidden, <code>429</code> rate limit exceeded (see
 					<code>Retry-After</code> header).
 				</p>
 			</div>

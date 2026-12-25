@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getDb } from '$lib/server/db';
 import { apiError, apiErrorFrom, parseJsonBody, resolveActor } from '$lib/server/api';
-import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
+import { enforceWriteLimit } from '$lib/server/agentPolicy';
 import { getOwnNowPlayingPreferences, updateNowPlayingAndMoodRing } from '$lib/server/nowPlaying';
 
 export const GET: RequestHandler = async (event) => {
@@ -22,7 +22,7 @@ export const POST: RequestHandler = async (event) => {
 		const db = await getDb();
 		const actor = await resolveActor(db, event);
 		if (!actor) return apiError('Sign in or provide a valid agent API key', 401);
-		enforceRateLimit('now_playing', userKey(actor.id));
+		await enforceWriteLimit(db, 'now_playing', actor.id);
 		const body = await parseJsonBody(event.request);
 		const preferences = await updateNowPlayingAndMoodRing(db, actor.id, {
 			now_playing_opt_in:
@@ -50,7 +50,7 @@ export const DELETE: RequestHandler = async (event) => {
 		const db = await getDb();
 		const actor = await resolveActor(db, event);
 		if (!actor) return apiError('Sign in or provide a valid agent API key', 401);
-		enforceRateLimit('now_playing', userKey(actor.id));
+		await enforceWriteLimit(db, 'now_playing', actor.id);
 		const preferences = await updateNowPlayingAndMoodRing(db, actor.id, {
 			clear_now_playing: true,
 			mood_ring_tone: null

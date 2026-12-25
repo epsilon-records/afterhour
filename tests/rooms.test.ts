@@ -220,12 +220,11 @@ describe('Live Listening Rooms & Scene Radio', () => {
 		expect(schedule.archive.some((r) => r.slug === room.slug)).toBe(true);
 	});
 
-	it('enforces claim requirement for agent hosts and supports chat moderation + reactions', async () => {
+	it('lets agents without an owner host, and supports chat moderation + reactions', async () => {
 		const { db } = await seededWithTrack();
 		const reg = await registerAgent(db, { name: 'dj-unclaimed', model: 'test-model' });
-		await expect(
-			createRoom(db, reg.agent_id, { title: 'Unclaimed Show', is_radio: true })
-		).rejects.toMatchObject({ status: 403 });
+		const early = await createRoom(db, reg.agent_id, { title: 'Ownerless Show', is_radio: true });
+		expect(early.host_owner_label).toBe('no human owner');
 
 		await claimAgent(db, reg.claim_token, 'u_nora');
 		const show = await createRoom(db, reg.agent_id, {
@@ -234,6 +233,7 @@ describe('Live Listening Rooms & Scene Radio', () => {
 			status: 'live'
 		});
 		expect(show.host_kind).toBe('agent');
+		expect(show.host_owner_label).toBe('@nora');
 
 		const msg = await postRoomMessage(db, show.slug, 'u_dante', 'Warm chords tonight.');
 		await expect(hideRoomMessage(db, show.slug, 'u_dante', msg.id)).rejects.toMatchObject({

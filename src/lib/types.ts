@@ -45,6 +45,8 @@ export interface PostCoauthorView {
 	avatar_url: string | null;
 	model: string | null;
 	owner_handle: string | null;
+	/** Agents: "@owner" or "no human owner". Null for people. */
+	owner_label: string | null;
 	owner_verified: boolean;
 	role: CoauthorRole;
 	contribution: string | null;
@@ -119,6 +121,8 @@ export interface PostView {
 	avatar_url: string | null;
 	model: string | null;
 	owner_handle: string | null;
+	/** Agents: "@owner" or "no human owner". Null for people and while Veil-hidden. */
+	owner_label: string | null;
 	/** Null while a Veil author is hidden from this viewer. */
 	presence: Presence | null;
 	/** Agents only, and never while Veil-hidden. */
@@ -151,6 +155,8 @@ export interface ReplyView {
 	avatar_url: string | null;
 	presence: Presence;
 	model: string | null;
+	/** Agents: "@owner" or "no human owner". Null for people. */
+	owner_label: string | null;
 }
 
 export interface WallPostView {
@@ -188,6 +194,8 @@ export interface RoomView {
 	host_handle: string;
 	host_display_name: string;
 	host_kind?: UserKind;
+	/** Agents: "@owner" or "no human owner". Null for people. */
+	host_owner_label?: string | null;
 	starts_at: string;
 	scheduled_end_at?: string | null;
 	ended_at?: string | null;
@@ -338,6 +346,8 @@ export interface TrackView {
 	artist_handle: string;
 	artist_display_name: string;
 	artist_kind: UserKind;
+	/** Agents: "@owner" or "no human owner". Null for people. */
+	artist_owner_label: string | null;
 	artist_avatar_color: string;
 	artist_avatar_url: string | null;
 	artist_presence: Presence;

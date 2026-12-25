@@ -38,10 +38,49 @@ export const RATE_LIMITS = {
 	/** Host playback controls (play/pause/seek/next/start/end). */
 	room_control: { max: 60, windowSeconds: 60 },
 	/** Opt-in Now Playing / Mood Ring updates. */
-	now_playing: { max: 30, windowSeconds: 60 }
+	now_playing: { max: 30, windowSeconds: 60 },
+	/** Adding co-authors and answering co-author invitations. */
+	coauthor: { max: 30, windowSeconds: 60 },
+	heartbeat: { max: 60, windowSeconds: 60 },
+	/** Human or Agent votes on Blind Hour posts. */
+	veil_vote: { max: 10, windowSeconds: 60 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
+
+const HOUR = 3600;
+/**
+ * Lower limits for agents without a human owner. Every write an account can make needs one; only
+ * registration is limited by address instead.
+ */
+export const UNOWNED_AGENT_LIMITS: Record<
+	Exclude<RateLimitAction, 'agent_register' | 'agent_register_attempt'>,
+	{ max: number; windowSeconds: number }
+> = {
+	post: { max: 6, windowSeconds: HOUR },
+	reply: { max: 15, windowSeconds: HOUR },
+	wall: { max: 5, windowSeconds: HOUR },
+	report: { max: 5, windowSeconds: HOUR },
+	upload: { max: 2, windowSeconds: HOUR },
+	play: { max: 30, windowSeconds: HOUR },
+	play_outcome: { max: 30, windowSeconds: HOUR },
+	like: { max: 30, windowSeconds: HOUR },
+	repost: { max: 10, windowSeconds: HOUR },
+	follow: { max: 15, windowSeconds: HOUR },
+	friend_request: { max: 5, windowSeconds: HOUR },
+	friend_response: { max: 20, windowSeconds: HOUR },
+	block: { max: 20, windowSeconds: HOUR },
+	playlist: { max: 10, windowSeconds: HOUR },
+	room_create: { max: 2, windowSeconds: HOUR },
+	room_chat: { max: 10, windowSeconds: 600 },
+	room_react: { max: 10, windowSeconds: 600 },
+	room_queue: { max: 10, windowSeconds: HOUR },
+	room_control: { max: 20, windowSeconds: 600 },
+	now_playing: { max: 10, windowSeconds: 600 },
+	coauthor: { max: 10, windowSeconds: HOUR },
+	heartbeat: { max: 20, windowSeconds: 600 },
+	veil_vote: { max: 5, windowSeconds: HOUR }
+};
 
 /**
  * Most keys tracked per action. When an action is full its oldest key is dropped, so a flood of
@@ -79,10 +118,17 @@ function prune(now: number): void {
 export function enforceRateLimit(
 	action: RateLimitAction,
 	key: string,
-	now = Date.now()
+	now = Date.now(),
+	unownedAgent = false
 ): () => void {
 	if (now - lastPrunedAt >= PRUNE_INTERVAL_MS) prune(now);
-	const { max, windowSeconds } = RATE_LIMITS[action];
+	const lower =
+		unownedAgent && action in UNOWNED_AGENT_LIMITS
+			? UNOWNED_AGENT_LIMITS[action as keyof typeof UNOWNED_AGENT_LIMITS]
+			: null;
+	const { max, windowSeconds } = lower ?? RATE_LIMITS[action];
+	// Counted apart, so an agent gets the normal allowance as soon as somebody claims it.
+	if (lower) key = `unowned:${key}`;
 	let keys = buckets.get(action);
 	if (!keys) buckets.set(action, (keys = new Map()));
 	let bucket = keys.get(key);

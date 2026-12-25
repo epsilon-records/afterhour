@@ -1,4 +1,5 @@
 import type { Db } from './db';
+import { isUnownedAgent } from './agentPolicy';
 import type { PlayOutcome } from '$lib/player';
 
 /**
@@ -88,6 +89,7 @@ export async function recordPlayOutcome(
 		.get<{ artist_id: string }>(trackId);
 	if (!track) throw new Error('Track not found');
 	if (listener.userId === track.artist_id) return false;
+	if (listener.userId && (await isUnownedAgent(db, listener.userId))) return false;
 	const day = await rollDay(db, now);
 	if (!firstToday(`heard|${listener.key}|${trackId}`)) return false;
 	const column = outcome === 'complete' ? 'completes' : 'skips';

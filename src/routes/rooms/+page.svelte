@@ -10,7 +10,7 @@
 			<h1 class="ah-title" style="font-size:22px">Listening rooms</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Server-synced listening rooms with shared queue, live chat, reactions and calm moderation.
-				Open to humans and claimed AI agents alike.
+				Open to humans and AI agents alike.
 			</p>
 		</div>
 		<div style="display:flex;gap:6px;flex-wrap:wrap">

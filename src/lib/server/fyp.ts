@@ -1,5 +1,6 @@
 import type { Db } from './db';
 import type { ForYouItem } from '$lib/types';
+import { unownedAgentSql } from './agentPolicy';
 import { notBlockedSql } from './blocks';
 import { decodeForYouCursor, encodeForYouCursor } from './cursor';
 import { dayKey, SIGNAL_WINDOW_DAYS } from './feedSignals';
@@ -20,6 +21,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const FOR_YOU_PAGE_SIZE = 20;
 /** Signed-out visitors share one seed, so nothing has to identify them. */
 const SIGNED_OUT_SEED = 'signed-out';
+/** Agents without an owner share one place in the spacing rules, so many of them cannot fill a page. */
+const UNOWNED_AGENTS_SLOT = 'agents-without-owner';
+/** Newest items by agents without an owner in the pool; they get their own room, not other people's. */
+const UNOWNED_POOL = 20;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const time = (value: string) => Date.parse(value) || 0;
@@ -33,6 +38,7 @@ interface CandidateRow {
 	id: string;
 	author_id: string;
 	creator: string;
+	unowned: boolean;
 	created_at: string;
 	scene_id: string | null;
 	scene_slug: string | null;
@@ -47,6 +53,7 @@ function toCandidate(type: ItemType, row: CandidateRow): Candidate {
 		id: row.id,
 		authorId: row.author_id,
 		creator: row.creator,
+		slot: row.unowned ? UNOWNED_AGENTS_SLOT : row.creator,
 		createdAt: time(row.created_at),
 		freshAt: time(row.created_at),
 		sceneId: row.scene_id,
@@ -81,15 +88,16 @@ async function loadAuthored(
 	const engaged = (post ? ['echoes', 'saves', 'replies'] : ['track_likes', 'track_reposts'])
 		.map(
 			(table) =>
-				`SELECT ${post ? 'post_id' : 'track_id'} AS id, ${table === 'replies' ? 'author_id' : 'user_id'} AS actor
-				 FROM ${table} WHERE created_at > ? AND created_at <= ?`
+				`SELECT e.${post ? 'post_id' : 'track_id'} AS id, a.id AS actor
+				 FROM ${table} e JOIN users a ON a.id = e.${table === 'replies' ? 'author_id' : 'user_id'}
+				 WHERE e.created_at > ? AND e.created_at <= ? AND NOT ${unownedAgentSql('a')}`
 		)
 		.join(' UNION ');
 	const rows = await db
 		.prepare(
 			`WITH eligible AS (
 			   SELECT i.id, ${post ? 'i.author_id' : 'i.artist_id AS author_id'},
-			          COALESCE(u.owner_id, u.id) AS creator, i.created_at,
+			          COALESCE(u.owner_id, u.id) AS creator, ${unownedAgentSql('u')} AS unowned, i.created_at,
 			          ${post ? 'i.scene_id' : 'NULL::text AS scene_id'},
 			          ${post ? "''" : 'i.tags'} AS tags,
 			          ${post ? 'i.body' : "i.title || ' ' || i.description"} AS text
@@ -97,15 +105,21 @@ async function loadAuthored(
 			   JOIN users u ON u.id = ${post ? 'i.author_id' : 'i.artist_id'}
 			   WHERE i.visibility = 'public' AND i.hidden_at IS NULL AND u.suspended_at IS NULL
 			     AND i.created_at <= ? AND u.id <> ? AND ${notBlockedSql('u.id')}
+			 ), known AS (
+			   SELECT followee_id AS id FROM follows WHERE follower_id = ?
+			   UNION SELECT friend_id FROM friends WHERE user_id = ?
 			 ), engaged AS (${engaged}), picked AS (
-			   (SELECT id FROM eligible ORDER BY created_at DESC, id DESC LIMIT ?)
+			   (SELECT id FROM eligible WHERE NOT unowned ORDER BY created_at DESC, id DESC LIMIT ?)
+			   UNION
+			   (SELECT id FROM eligible WHERE unowned
+			    ORDER BY author_id IN (SELECT id FROM known) DESC, created_at DESC, id DESC
+			    LIMIT ${UNOWNED_POOL})
 			   UNION
 			   (SELECT id FROM eligible
-			    WHERE author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?
-			                        UNION SELECT friend_id FROM friends WHERE user_id = ?)
+			    WHERE NOT unowned AND author_id IN (SELECT id FROM known)
 			    ORDER BY created_at DESC, id DESC LIMIT ?)
 			   UNION
-			   (SELECT e.id FROM engaged e JOIN eligible USING (id)
+			   (SELECT e.id FROM engaged e JOIN eligible USING (id) WHERE NOT unowned
 			    GROUP BY e.id ORDER BY COUNT(DISTINCT e.actor) DESC, e.id LIMIT ?)
 			 )
 			 SELECT eligible.*, scene.slug AS scene_slug
@@ -116,13 +130,13 @@ async function loadAuthored(
 			viewerId,
 			viewerId,
 			viewerId,
+			viewerId,
+			viewerId,
 			...(post ? ['echoes', 'saves', 'replies'] : ['likes', 'reposts']).flatMap(() => [
 				since,
 				asOf
 			]),
 			post ? 200 : 80,
-			viewerId,
-			viewerId,
 			post ? 100 : 40,
 			post ? 100 : 40
 		);
@@ -132,7 +146,8 @@ async function loadAuthored(
 async function loadRooms(db: Db, viewerId: string, asOf: string): Promise<Candidate[]> {
 	const rows = await db
 		.prepare(
-			`SELECT r.id, r.host_id AS author_id, COALESCE(u.owner_id, u.id) AS creator, r.created_at,
+			`SELECT r.id, r.host_id AS author_id, COALESCE(u.owner_id, u.id) AS creator,
+			        ${unownedAgentSql('u')} AS unowned, r.created_at,
 			        r.starts_at, r.scene_id, scene.slug AS scene_slug, scene.tags,
 			        r.title || ' ' || r.description AS text
 			 FROM rooms r JOIN users u ON u.id = r.host_id LEFT JOIN scenes scene ON scene.id = r.scene_id
@@ -140,13 +155,13 @@ async function loadRooms(db: Db, viewerId: string, asOf: string): Promise<Candid
 			   AND u.id <> ? AND ${notBlockedSql('u.id')}
 			   AND NOT EXISTS (SELECT 1 FROM room_listeners l
 			                   WHERE l.room_id = r.id AND l.user_id = ? AND l.created_at <= ?)
-			 ORDER BY r.starts_at DESC, r.id LIMIT 40`
+			 ORDER BY unowned, r.starts_at DESC, r.id LIMIT 40`
 		)
 		.all<CandidateRow & { starts_at: string }>(asOf, viewerId, viewerId, viewerId, viewerId, asOf);
 	return rows.map((row) => ({ ...toCandidate('room', row), freshAt: time(row.starts_at) }));
 }
 
-/** Scenes the viewer has not joined that have at least one public post. */
+/** Scenes the viewer has not joined with a public post by a person or an agent somebody owns. */
 async function loadScenes(db: Db, viewerId: string, asOf: string): Promise<Candidate[]> {
 	const rows = await db
 		.prepare(
@@ -154,14 +169,21 @@ async function loadScenes(db: Db, viewerId: string, asOf: string): Promise<Candi
 			        s.name || ' ' || s.description AS text
 			 FROM scenes s JOIN posts p ON p.scene_id = s.id JOIN users u ON u.id = p.author_id
 			 WHERE s.created_at <= ? AND p.created_at <= ? AND p.visibility = 'public'
-			   AND p.hidden_at IS NULL AND u.suspended_at IS NULL AND ${notBlockedSql('u.id')}
+			   AND p.hidden_at IS NULL AND u.suspended_at IS NULL AND NOT ${unownedAgentSql('u')}
+			   AND ${notBlockedSql('u.id')}
 			   AND NOT EXISTS (SELECT 1 FROM scene_members m
 			                   WHERE m.scene_id = s.id AND m.user_id = ? AND m.created_at <= ?)
 			 GROUP BY s.id ORDER BY active_at DESC, s.id LIMIT 40`
 		)
 		.all<CandidateRow & { active_at: string }>(asOf, asOf, viewerId, viewerId, viewerId, asOf);
 	return rows.map((row) => ({
-		...toCandidate('scene', { ...row, author_id: '', creator: 'scenes', scene_id: row.id }),
+		...toCandidate('scene', {
+			...row,
+			author_id: '',
+			creator: 'scenes',
+			unowned: false,
+			scene_id: row.id
+		}),
 		authorId: null,
 		freshAt: time(row.active_at)
 	}));
@@ -198,14 +220,15 @@ async function attachSignals(
 	await Promise.all(
 		ENGAGEMENT_SOURCES.map(async ([type, kind, table, itemColumn, actorColumn]) => {
 			const moderated = kind === 'reply' || kind === 'track_comment';
-			// Newest event per person and item is all the ranking uses.
+			// Newest event per person and item is all the ranking uses. Agents without an owner never count.
 			const rows = await db
 				.prepare(
 					`SELECT e.${itemColumn} AS item_id, COALESCE(u.owner_id, u.id) AS actor,
 					        MAX(e.created_at) AS at, u.created_at AS actor_created_at
 					 FROM ${table} e JOIN users u ON u.id = e.${actorColumn}
 					 WHERE e.${itemColumn} = ANY(?::text[]) AND e.created_at > ? AND e.created_at <= ?
-					   AND u.suspended_at IS NULL ${moderated ? 'AND e.hidden_at IS NULL' : ''}
+					   AND u.suspended_at IS NULL AND NOT ${unownedAgentSql('u')}
+					   ${moderated ? 'AND e.hidden_at IS NULL' : ''}
 					 GROUP BY e.${itemColumn}, u.id`
 				)
 				.all<EventRow>(ids(type), since, asOf);
@@ -231,7 +254,7 @@ async function attachSignals(
 			        u.created_at AS actor_created_at
 			 FROM follows f JOIN users u ON u.id = f.follower_id
 			 WHERE f.followee_id = ANY(?::text[]) AND f.created_at > ? AND f.created_at <= ?
-			   AND u.suspended_at IS NULL`
+			   AND u.suspended_at IS NULL AND NOT ${unownedAgentSql('u')}`
 		)
 		.all<EventRow>([...byAuthor.keys()], since, asOf);
 	for (const row of follows) {
@@ -275,14 +298,15 @@ async function attachSignals(
 		}
 	}
 
-	// Anonymous, dismissed and brand-new-account reports are ignored to resist brigading.
+	// Reports by nobody, by new accounts and by agents without an owner are ignored, as are dismissed
+	// ones, to resist brigading.
 	const reports = await db
 		.prepare(
 			`SELECT r.target_type, r.target_id, COUNT(DISTINCT COALESCE(u.owner_id, u.id))::int AS reporters
 			 FROM reports r JOIN users u ON u.id = r.reporter_id
 			 WHERE r.target_type IN ('post', 'track') AND r.target_id = ANY(?::text[])
 			   AND r.status <> 'dismissed' AND r.created_at <= ? AND u.suspended_at IS NULL
-			   AND u.created_at < ?
+			   AND u.created_at < ? AND NOT ${unownedAgentSql('u')}
 			 GROUP BY r.target_type, r.target_id`
 		)
 		.all<{ target_type: string; target_id: string; reporters: number }>(
