@@ -25,7 +25,7 @@
 					source below.
 				</span>
 			{/if}
-			<a class="ah-btn ghost" href="/">Open Afterhour on the web</a>
+			<a class="ah-btn ghost" href={data.sourceUrl} rel="noopener">Desktop README</a>
 		</div>
 		<p class="ah-empty">
 			Requires macOS 12 or newer. Downloads are served directly from afterhour.party. See the

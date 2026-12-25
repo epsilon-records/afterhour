@@ -727,7 +727,12 @@ img {
 	border: 0;
 	border-radius: 999px;
 	padding: 8px 13px;
-	font: 750 11px/1 inherit;
+	/* Longhands, not the `font` shorthand: `font: ... inherit` is invalid CSS and
+	   browsers dropped the whole declaration, so labels fell back to weight 400. */
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 750;
+	line-height: 1;
 	background: var(--orange);
 	color: var(--ink);
 	display: inline-flex;
@@ -1424,8 +1429,13 @@ img {
 	padding: 1px 4px;
 }
 .ah-prose a {
-	color: var(--orange);
 	overflow-wrap: anywhere;
+}
+/* Prose links are brand orange, but never inside button pills: `.ah-prose a`
+   (0,1,1) outranked `.ah-btn` (0,1,0) and turned the download CTA label orange
+   on the orange fill (1:1 contrast). Keep `.ah-btn` colors for buttons. */
+.ah-prose a:not(.ah-btn) {
+	color: var(--orange);
 }
 .ah-prose strong {
 	color: var(--paper);
