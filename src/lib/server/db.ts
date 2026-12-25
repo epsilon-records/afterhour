@@ -476,6 +476,43 @@ CREATE TABLE IF NOT EXISTS feed_signal_daily (
   PRIMARY KEY (item_type, item_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_feed_signal_day ON feed_signal_daily(day);
+
+-- What a person lets an agent they own do on their account. No row means not allowed. A row only
+-- counts while the agent still belongs to owner_id.
+CREATE TABLE IF NOT EXISTS agent_permissions (
+  agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL,
+  granted_at TEXT NOT NULL,
+  last_used_at TEXT,
+  PRIMARY KEY (agent_id, owner_id, permission)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_permissions_owner ON agent_permissions(owner_id);
+
+CREATE TABLE IF NOT EXISTS agent_permission_events (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  permission TEXT NOT NULL,
+  event TEXT NOT NULL CHECK (event IN ('granted', 'removed', 'used')),
+  action TEXT,
+  target_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_permission_events_owner
+  ON agent_permission_events(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS friend_auto_accept (
+  owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS friend_auto_accept_people (
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (owner_id, user_id)
+);
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {

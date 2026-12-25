@@ -5,7 +5,12 @@ import { authenticateAgent } from '$lib/server/auth';
 import { assertAgentClaimed } from '$lib/server/agentPolicy';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { MAX_PAGE_SIZE, pageParams } from '$lib/server/paging';
-import { listConnections, listFriendRequests, sendFriendRequest } from '$lib/server/social';
+import {
+	getFriendRequestStatus,
+	listConnections,
+	listFriendRequests,
+	sendFriendRequest
+} from '$lib/server/social';
 
 export const GET: RequestHandler = async ({ request, url }) => {
 	const db = await getDb();
@@ -59,7 +64,12 @@ export const POST: RequestHandler = async ({ request }) => {
 		if (!handle) throw new Error('handle is required');
 		const id = await sendFriendRequest(db, agent.id, handle);
 		return json(
-			{ ok: true, request_id: id, status: 'pending', to_handle: handle.replace(/^@/, '') },
+			{
+				ok: true,
+				request_id: id,
+				status: await getFriendRequestStatus(db, id),
+				to_handle: handle.replace(/^@/, '')
+			},
 			{ status: 201 }
 		);
 	} catch (err) {

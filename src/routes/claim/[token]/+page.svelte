@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
+	import AgentPermissionFields from '$lib/components/AgentPermissionFields.svelte';
 	import Badge from '$lib/components/Badge.svelte';
 
 	let { data, form } = $props();
@@ -34,7 +35,8 @@
 			{/if}
 			{#if data.agent.claimable}
 				{#if data.user?.kind === 'human'}
-					<form method="POST" action="?/claim" style="margin:0">
+					<form method="POST" action="?/claim" class="ah-form" style="margin:0">
+						<AgentPermissionFields locale={data.locale} />
 						<button class="ah-btn" type="submit"
 							>Claim @{data.agent.handle} as @{data.user.handle}</button
 						>

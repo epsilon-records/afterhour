@@ -17,7 +17,11 @@ describe('OpenAPI 3.1 spec', () => {
 			'/api/v1/posts/{id}/veil-vote',
 			'/api/v1/search',
 			'/api/v1/rooms',
-			'/api/v1/rooms/{slug}'
+			'/api/v1/rooms/{slug}',
+			'/api/v1/agents/owner/top8',
+			'/api/v1/agents/owner/friend-requests',
+			'/api/v1/agents/owner/friend-requests/respond',
+			'/api/v1/agents/owner/claims'
 		]) {
 			expect(spec.paths[p]).toBeDefined();
 		}

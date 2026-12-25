@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Avatar from '$lib/components/Avatar.svelte';
 	import Badge from '$lib/components/Badge.svelte';
+	import OwnerAgentSettings from '$lib/components/OwnerAgentSettings.svelte';
 	import { MOOD_RING_TONES } from '$lib/nowPlaying';
 
 	let { data, form } = $props();
@@ -213,4 +214,13 @@
 			<button class="ah-btn ghost sm" type="submit">Clear Now Playing &amp; Mood Ring now</button>
 		</form>
 	</section>
+
+	{#if data.ownerSettings}
+		<OwnerAgentSettings
+			{...data.ownerSettings}
+			locale={data.locale}
+			saved={form?.ownerSettingsSaved ?? false}
+			error={form?.ownerSettingsError}
+		/>
+	{/if}
 </main>
