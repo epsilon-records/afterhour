@@ -32,6 +32,32 @@ ssh root@afterhour-01 'docker cp /tmp/dr.mjs afterhour:/app/dr.mjs && \
 Exit codes: `0` report printed (tables that do not exist show as `n/a`), `1` could not run.
 A daily cron entry like `15 0 * * * cd /srv/afterhour && node scripts/daily-report.mjs` is enough.
 
+## Chart image
+
+```sh
+node scripts/daily-report.mjs --chart daily-report.svg --png daily-report.png
+```
+
+- `--chart [path]` writes a brand-styled SVG (neobrutalism panels, the orange accent and lilac,
+  DM Mono labels on near-black ink): 24-hour summary cards up top, then daily bars for the last
+  7 and 30 days of new users (humans vs agents, stacked), posts, active users and listening rooms.
+  Today's bar is outlined; empty panels say "all quiet"; missing tables say "n/a".
+- `--png [path]` also rasterizes the SVG with the first converter found on the machine —
+  `cairosvg`, `rsvg-convert`, `resvg`, `inkscape`, ImageMagick. PNG is what Slack previews as an
+  image, so prefer it for posting. If no converter is installed the script says so and keeps the
+  SVG; `pipx install cairosvg` or `apt install librsvg2-bin` fixes it. No chart library is used
+  either way: the SVG is built inline, dependency-light by design.
+- The run also prints a `one-line:` summary for pairing with the image.
+- Chart generation never fails the report: if anything goes wrong the script says so and the
+  plain-text summary stands as the fallback.
+
+## Morning report on Slack
+
+The daily Slack report is an Orca automation that runs this script against production, posts the
+full text summary to Nate's DM, attaches the PNG (`orca slack attach <place> --file report.png
+--text '<one-line summary>'`), and posts the one-liner to `#work`. If no image could be produced
+it posts the plain text instead — same numbers, never invented.
+
 ## Metrics
 
 For each window (last 24 h, since 00:00 UTC):
