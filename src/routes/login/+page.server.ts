@@ -22,7 +22,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 	invalid_state: 'Sign-in session expired or did not match. Please try again.',
 	auth_failed: 'Could not complete sign-in. Please try again.',
 	suspended: 'This account has been suspended.',
-	access_denied: 'Sign-in was cancelled.'
+	access_denied: 'Sign-in was cancelled.',
+	signup_closed: 'New sign-ups are currently closed on this instance. Please try again later.'
 };
 
 export const load: PageServerLoad = async ({ url }) => {

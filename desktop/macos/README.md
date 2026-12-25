@@ -17,7 +17,9 @@ License: **AGPL-3.0-only**, consistent with Afterhour.
   default size 1280×820, minimum size 820×560 and frame autosave/restore.
 - Native menu bar: **Afterhour**, **Edit**, **View**, **Window**, **Help** with
   reload, force reload, back/forward, zoom in/out/actual size, open in browser,
-  copy/paste, full screen and standard app/window actions.
+  copy/paste, full screen, **Admin Panel** (opens the `/admin` route in-app; the
+  web app gates it on the `AFTERHOUR_ADMIN_PANEL` flag and an admin EpsilonKit ID)
+  and standard app/window actions.
 - `WKWebViewConfiguration` with the persistent default `WKWebsiteDataStore`
   (cookies/localStorage for Clerk sessions), autoplay allowed, AirPlay and
   element fullscreen enabled.

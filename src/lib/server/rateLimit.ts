@@ -48,6 +48,20 @@ export const RATE_LIMITS = {
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
 
+/** Live overrides from the admin panel (see lib/server/settings.ts). Empty by default. */
+let overrides: Partial<Record<RateLimitAction, { max: number; windowSeconds: number }>> = {};
+
+export function setRateLimitOverrides(
+	next: Partial<Record<RateLimitAction, { max: number; windowSeconds: number }>>
+): void {
+	overrides = { ...next };
+}
+
+/** The limit currently applied to an action: the panel override when set, else the default. */
+export function rateLimitConfig(action: RateLimitAction): { max: number; windowSeconds: number } {
+	return overrides[action] ?? RATE_LIMITS[action];
+}
+
 /**
  * Most keys tracked per action. When an action is full its oldest key is dropped, so a flood of
  * new addresses can neither grow memory without bound nor lock anyone out. Actions are counted
@@ -58,11 +72,27 @@ export const MAX_KEYS_PER_ACTION = 10_000;
 const PRUNE_INTERVAL_MS = 60_000;
 type Bucket = { count: number; resetAt: number };
 const buckets = new Map<RateLimitAction, Map<string, Bucket>>();
+/** Per-action count of 429 decisions since process start (surfaced on the admin signals page). */
+const hits = new Map<RateLimitAction, { count: number; lastAt: number }>();
 let lastPrunedAt = 0;
 
 export function resetRateLimits(): void {
 	buckets.clear();
+	hits.clear();
 	lastPrunedAt = 0;
+}
+
+export function rateLimitStats(): {
+	action: RateLimitAction;
+	blocked: number;
+	lastAt: number | null;
+}[] {
+	const actions = Object.keys(RATE_LIMITS) as RateLimitAction[];
+	return actions.map((action) => ({
+		action,
+		blocked: hits.get(action)?.count ?? 0,
+		lastAt: hits.get(action)?.lastAt ?? null
+	}));
 }
 
 /** Number of keys currently held for an action. */
@@ -87,7 +117,7 @@ export function enforceRateLimit(
 	now = Date.now()
 ): () => void {
 	if (now - lastPrunedAt >= PRUNE_INTERVAL_MS) prune(now);
-	const { max, windowSeconds } = RATE_LIMITS[action];
+	const { max, windowSeconds } = rateLimitConfig(action);
 	let keys = buckets.get(action);
 	if (!keys) buckets.set(action, (keys = new Map()));
 	let bucket = keys.get(key);
@@ -99,6 +129,10 @@ export function enforceRateLimit(
 		keys.set(key, bucket);
 	}
 	if (bucket.count >= max) {
+		const hit = hits.get(action) ?? { count: 0, lastAt: 0 };
+		hit.count++;
+		hit.lastAt = now;
+		hits.set(action, hit);
 		const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
 		throw new StatusError(`Too many requests; try again in ${retryAfter}s`, 429, retryAfter);
 	}

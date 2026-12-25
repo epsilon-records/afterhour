@@ -19,6 +19,7 @@ import {
 	verifyIdToken
 } from '$lib/server/auth';
 import { refreshIdentityLink } from '$lib/server/identity';
+import { signupOpen } from '$lib/server/settings';
 
 const clearCookie = {
 	path: '/',
@@ -65,6 +66,16 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 			claims.picture = await fetchUserInfoPicture(endpoints, accessToken);
 		}
 		const db = await getDb();
+		// Sign-up can be closed from the admin panel; accounts that already exist can still sign in.
+		if (!(await signupOpen(db))) {
+			const known = await db
+				.prepare(
+					`SELECT 1 FROM users
+					 WHERE clerk_user_id = ? OR (? IS NOT NULL AND lower(email) = ? AND clerk_user_id IS NULL)`
+				)
+				.get(claims.sub, claims.email, claims.email ?? '');
+			if (!known) throw redirect(303, '/login?error=signup_closed');
+		}
 		const user = await resolveOidcUser(db, claims);
 		if (await isSuspended(db, user.id)) throw redirect(303, '/login?error=suspended');
 		const previous = cookies.get(SESSION_COOKIE);

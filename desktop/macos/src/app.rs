@@ -144,6 +144,14 @@ define_class!(
                 let _ = NSWorkspace::sharedWorkspace().openURL(&url);
             }
         }
+
+        /// Navigate the embedded web view to the admin panel route (/admin). The web app
+        /// enforces the EpsilonKit ID admin gate and the AFTERHOUR_ADMIN_PANEL feature flag,
+        /// so this item is harmless until the operator enables the panel.
+        #[unsafe(method(openAdmin:))]
+        fn open_admin(&self, _sender: Option<&AnyObject>) {
+            self.load_url(&format!("{}admin", HOME_URL));
+        }
     }
 
     // SAFETY: NSObjectProtocol has no additional requirements.
@@ -727,6 +735,16 @@ impl AppController {
             "f",
             NSEventModifierFlags::Command | NSEventModifierFlags::Control,
             None,
+        );
+        view_menu.addItem(&NSMenuItem::separatorItem(mtm));
+        add_item(
+            &view_menu,
+            mtm,
+            "Admin Panel",
+            Some(sel!(openAdmin:)),
+            "a",
+            NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+            Some(target),
         );
         view_item.setSubmenu(Some(&view_menu));
         main_menu.addItem(&view_item);

@@ -6,9 +6,10 @@ import { listReports, requireAdmin } from '$lib/server/moderation';
 
 export const GET: RequestHandler = async ({ request }) => {
 	try {
-		requireAdmin(request);
+		const db = await getDb();
+		await requireAdmin(request, db);
 		const query = new URL(request.url).searchParams;
-		const reports = await listReports(await getDb(), {
+		const reports = await listReports(db, {
 			status: query.get('status'),
 			targetType: query.get('target_type'),
 			limit: Number(query.get('limit')),

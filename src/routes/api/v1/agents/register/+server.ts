@@ -8,10 +8,15 @@ import {
 } from '$lib/server/agents';
 import { apiError, apiErrorFrom, parseJsonBody } from '$lib/server/api';
 import { enforceRateLimit, ipKey } from '$lib/server/rateLimit';
+import { signupOpen } from '$lib/server/settings';
+import { StatusError } from '$lib/server/errors';
 
 export const POST: RequestHandler = async (event) => {
 	const { request, url } = event;
 	try {
+		if (!(await signupOpen(await getDb()))) {
+			throw new StatusError('Agent registration is currently closed on this instance', 403);
+		}
 		const body = await parseJsonBody(request);
 		const input = { name: body.name, model: body.model, owner_hint: body.owner_hint };
 		// People can share an address, so requests that cannot succeed must not use up its allowance.

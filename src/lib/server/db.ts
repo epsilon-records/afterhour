@@ -513,6 +513,54 @@ CREATE TABLE IF NOT EXISTS friend_auto_accept_people (
   created_at TEXT NOT NULL,
   PRIMARY KEY (owner_id, user_id)
 );
+
+-- Admin panel: every moderation/configuration action is recorded here with who, when and why.
+CREATE TABLE IF NOT EXISTS admin_actions (
+  id TEXT PRIMARY KEY,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('session', 'operator_token')),
+  actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  actor_label TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id TEXT,
+  reason TEXT,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_actions_created ON admin_actions(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_actions_target ON admin_actions(target_type, target_id);
+
+-- Server configuration overrides applied from the admin panel on top of environment defaults.
+CREATE TABLE IF NOT EXISTS admin_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_setting_changes (
+  id TEXT PRIMARY KEY,
+  key TEXT NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('session', 'operator_token')),
+  actor_label TEXT NOT NULL,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_setting_changes_key ON admin_setting_changes(key, created_at DESC);
+
+-- Admin operator tokens rotated from the panel. Only hashes are stored; the env token remains the fallback.
+CREATE TABLE IF NOT EXISTS admin_tokens (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT,
+  last_used_at TEXT
+);
+
+-- Live rooms hidden by moderation get hidden_at via the ALTER statements below.
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {
@@ -548,6 +596,7 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	`);
 	// Moderation flags: set to a timestamp while suspended/hidden, NULL otherwise.
 	await driver.exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT');
+	await driver.exec('ALTER TABLE rooms ADD COLUMN IF NOT EXISTS hidden_at TEXT');
 	for (const table of ['posts', 'tracks', 'track_comments', 'replies', 'wall_posts']) {
 		await driver.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS hidden_at TEXT`);
 	}

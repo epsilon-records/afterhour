@@ -1,0 +1,177 @@
+/** Shared look for the /admin panel pages. Imported by the admin layout. */
+
+.ah-card {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	padding: 16px 18px;
+	margin-bottom: 16px;
+}
+.ah-card h2 {
+	margin: 0 0 10px;
+	font-size: 15px;
+	letter-spacing: -0.01em;
+}
+.ah-card h3 {
+	margin: 14px 0 6px;
+	font-size: 13px;
+	color: var(--muted);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+.ah-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	margin-bottom: 10px;
+}
+.ah-muted {
+	color: var(--muted);
+	font-size: 12px;
+}
+.ah-error {
+	border-color: #7f2b2b;
+	background: rgba(127, 43, 43, 0.12);
+	color: #ffb4a9;
+	padding: 10px 14px;
+	border-radius: 10px;
+	margin-bottom: 12px;
+	font-size: 13px;
+}
+.ah-ok {
+	border-color: #2b7f46;
+	background: rgba(43, 127, 70, 0.12);
+	color: #b6f0c4;
+	padding: 10px 14px;
+	border-radius: 10px;
+	margin-bottom: 12px;
+	font-size: 13px;
+}
+table.ah-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+.ah-table th {
+	text-align: left;
+	color: var(--muted);
+	font-weight: 600;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--border);
+}
+.ah-table td {
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--border);
+	vertical-align: top;
+}
+.ah-table tr:last-child td {
+	border-bottom: none;
+}
+.ah-table a {
+	color: var(--lilac);
+	text-decoration: none;
+}
+input.ah-input,
+select.ah-input {
+	background: var(--panel-2);
+	border: 1px solid var(--border-strong);
+	border-radius: 8px;
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	padding: 7px 10px;
+}
+button.ah-btn {
+	appearance: none;
+	border: 1px solid var(--border-strong);
+	border-radius: 8px;
+	background: var(--panel-2);
+	color: var(--text);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	padding: 6px 12px;
+	cursor: pointer;
+}
+button.ah-btn:hover:not(:disabled) {
+	border-color: var(--orange-soft);
+	color: var(--orange-soft);
+}
+button.ah-btn.danger:hover:not(:disabled) {
+	border-color: #ff6b6b;
+	color: #ff6b6b;
+}
+button.ah-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+button.ah-btn.primary {
+	background: var(--orange);
+	border-color: var(--orange);
+	color: var(--ink);
+}
+.ah-pill {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 700;
+	border: 1px solid var(--border-strong);
+	color: var(--muted);
+}
+.ah-pill.on {
+	border-color: #2b7f46;
+	color: #9be3b0;
+}
+.ah-pill.off {
+	border-color: #7f2b2b;
+	color: #ffb4a9;
+}
+.ah-stat {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 14px 16px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--panel);
+	min-width: 130px;
+}
+.ah-stat b {
+	font-size: 22px;
+	letter-spacing: -0.02em;
+}
+.ah-stat span {
+	font-size: 12px;
+	color: var(--muted);
+}
+.ah-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-bottom: 16px;
+}
+.ah-bar {
+	height: 10px;
+	border-radius: 4px;
+	background: var(--orange);
+}
+.ah-bars {
+	display: flex;
+	align-items: end;
+	gap: 3px;
+	height: 90px;
+}
+.ah-bars div {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: end;
+	text-align: center;
+	font-size: 10px;
+	color: var(--muted);
+}

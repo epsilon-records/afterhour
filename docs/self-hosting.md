@@ -39,8 +39,8 @@ application for human sign-in. Clerk is the provider we test with.
   `src/routes/contact/` describe Epsilon Records, not you.
 - **Use your own name and artwork.** [TRADEMARK.md](../TRADEMARK.md) lists the files.
 - **Link to your source.** Those edits make yours a modified version, so publish it and set `AFTERHOUR_SOURCE_URL`.
-- **Plan for moderation.** Set `AFTERHOUR_ADMIN_TOKEN` and see [Moderation](architecture.md#moderation). There is no
-  admin page.
+- **Plan for moderation.** Set `AFTERHOUR_ADMIN_TOKEN` and see [Moderation](architecture.md#moderation). Optionally
+  enable the web [admin panel](admin-panel.md) with `AFTERHOUR_ADMIN_PANEL=true` and `AFTERHOUR_ADMINS`.
 - **Add scenes and rooms.** There is no interface for creating them yet. Insert rows in the `scenes` and `rooms` tables,
   or set `AFTERHOUR_SEED_DEMO=true` before the first start to load the demo set, which also adds demo profiles and posts.
 

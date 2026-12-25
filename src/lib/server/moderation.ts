@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import type { Db } from './db';
 import { StatusError } from './errors';
 import { normalizeHandle } from './handles';
+import { recordAdminAction } from './audit';
+import type { Actor } from './settings';
 import {
 	REPORT_DETAILS_MAX,
 	REPORT_REASONS,
@@ -168,15 +170,35 @@ export async function createReport(
 
 /* ------------------------------- Admin side ------------------------------- */
 
-/** Throws 503 when AFTERHOUR_ADMIN_TOKEN is unset and 401 when the bearer token does not match. */
-export function requireAdmin(request: Request): void {
+/**
+ * Operator authentication for /api/admin/*. Accepts the AFTERHOUR_ADMIN_TOKEN bearer token or a
+ * token rotated from the admin panel (stored hashed in `admin_tokens`). Returns the actor so the
+ * action can be attributed in the audit log. Throws 503 when nothing is configured, 401 otherwise.
+ */
+export async function requireAdmin(request: Request, db: Db): Promise<Actor> {
+	const raw = /^Bearer\s+(.+)$/i
+		.exec(request.headers.get('authorization')?.trim() ?? '')?.[1]
+		?.trim();
 	const expected = process.env.AFTERHOUR_ADMIN_TOKEN?.trim();
-	if (!expected) throw new StatusError('Admin moderation is not configured', 503);
-	const match = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization')?.trim() ?? '');
-	const digest = (value: string) => createHash('sha256').update(value).digest();
-	if (!match || !timingSafeEqual(digest(match[1].trim()), digest(expected))) {
-		throw new StatusError('Invalid or missing admin token', 401);
+	const issued = Boolean(
+		await db.prepare('SELECT 1 AS one FROM admin_tokens WHERE revoked_at IS NULL').get()
+	);
+	if (!expected && !issued) throw new StatusError('Admin moderation is not configured', 503);
+	if (!raw) throw new StatusError('Invalid or missing admin token', 401);
+	if (expected) {
+		const digest = (value: string) => createHash('sha256').update(value).digest();
+		if (timingSafeEqual(digest(raw), digest(expected))) {
+			return { kind: 'operator_token', userId: null, label: 'env:AFTERHOUR_ADMIN_TOKEN' };
+		}
 	}
+	const row = await db
+		.prepare('SELECT id, label FROM admin_tokens WHERE token_hash = ? AND revoked_at IS NULL')
+		.get<{ id: string; label: string }>(createHash('sha256').update(raw).digest('hex'));
+	if (!row) throw new StatusError('Invalid or missing admin token', 401);
+	await db
+		.prepare('UPDATE admin_tokens SET last_used_at = ? WHERE id = ?')
+		.run(new Date().toISOString(), row.id);
+	return { kind: 'operator_token', userId: null, label: `token:${row.label}` };
 }
 
 export interface AdminReport {
@@ -254,11 +276,12 @@ export const MODERATION_ACTIONS = ['hide', 'unhide', 'suspend', 'unsuspend'] as 
 /**
  * Change a report's status and/or act on its target. hide/unhide toggle the reported
  * content; suspend/unsuspend toggle its author (or the reported profile). Nothing is deleted.
+ * Every action is written to the admin audit log with actor and reason.
  */
 export async function moderateReport(
 	db: Db,
 	reportId: string,
-	input: { status?: unknown; action?: unknown }
+	input: { status?: unknown; action?: unknown; reason?: unknown; actor?: Actor }
 ): Promise<AdminReport> {
 	const status = REPORT_STATUSES.find((s) => s === input.status);
 	const action = MODERATION_ACTIONS.find((a) => a === input.action);
@@ -279,6 +302,12 @@ export async function moderateReport(
 	if (hiding && !target?.table) {
 		throw new StatusError('Profiles cannot be hidden; use suspend instead');
 	}
+	const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 500) : '';
+	const actor: Actor = input.actor ?? {
+		kind: 'operator_token',
+		userId: null,
+		label: 'env:AFTERHOUR_ADMIN_TOKEN'
+	};
 	const now = new Date().toISOString();
 	await db.transaction(async (tx) => {
 		if (target && hiding) {
@@ -293,6 +322,28 @@ export async function moderateReport(
 		await tx
 			.prepare('UPDATE reports SET status = ?, updated_at = ? WHERE id = ?')
 			.run(status ?? report.status, now, report.id);
+		if (action) {
+			await recordAdminAction(
+				tx,
+				actor,
+				`report.${action}`,
+				{
+					type: hiding ? report.target_type : 'profile',
+					id: hiding ? target!.id : target!.author_id
+				},
+				reason,
+				{ report_id: report.id, status: status ?? report.status }
+			);
+		} else if (status && status !== report.status) {
+			await recordAdminAction(
+				tx,
+				actor,
+				`report_status.${status}`,
+				{ type: report.target_type, id: report.target_id },
+				reason,
+				{ report_id: report.id, previous_status: report.status }
+			);
+		}
 	});
 	return withTarget(db, (await find())!);
 }

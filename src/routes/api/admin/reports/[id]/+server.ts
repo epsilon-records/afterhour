@@ -6,9 +6,10 @@ import { moderateReport, requireAdmin } from '$lib/server/moderation';
 
 export const PATCH: RequestHandler = async ({ request, params }) => {
 	try {
-		requireAdmin(request);
+		const db = await getDb();
+		const actor = await requireAdmin(request, db);
 		const body = await parseJsonBody(request);
-		const report = await moderateReport(await getDb(), params.id, body);
+		const report = await moderateReport(db, params.id, { ...body, actor });
 		return json({ ok: true, report }, { headers: { 'Cache-Control': 'no-store' } });
 	} catch (err) {
 		return apiErrorFrom(err);

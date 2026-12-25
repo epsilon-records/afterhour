@@ -258,7 +258,7 @@ function hydrateRoomView(row: Record<string, unknown>): RoomView {
 
 export async function getRoomViewBySlug(db: Db, slug: string): Promise<RoomView | null> {
 	const row = await db
-		.prepare(`${ROOM_SELECT_SQL} WHERE r.slug = ?`)
+		.prepare(`${ROOM_SELECT_SQL} WHERE r.slug = ? AND r.hidden_at IS NULL`)
 		.get<Record<string, unknown>>(slug);
 	return row ? hydrateRoomView(row) : null;
 }
@@ -271,7 +271,7 @@ export interface ListRoomsFilter {
 }
 
 export async function listRoomsFiltered(db: Db, filter: ListRoomsFilter = {}): Promise<RoomView[]> {
-	const where: string[] = [];
+	const where: string[] = ['r.hidden_at IS NULL'];
 	const params: unknown[] = [];
 
 	if (filter.isRadio !== undefined) {
