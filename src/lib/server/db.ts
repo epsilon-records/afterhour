@@ -577,6 +577,43 @@ async function initializeSchema(driver: Driver): Promise<void> {
 	await driver.exec(
 		'CREATE INDEX IF NOT EXISTS idx_rooms_radio_schedule ON rooms(is_radio, status, starts_at ASC)'
 	);
+	// afterhour.quest (EPSILON-924): off by default, enabled by AFTERHOUR_QUEST=true.
+	await driver.exec(`
+		CREATE TABLE IF NOT EXISTS quest_awards (
+		  id TEXT PRIMARY KEY,
+		  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		  quest_id TEXT NOT NULL,
+		  ref_id TEXT,
+		  created_at TEXT NOT NULL,
+		  UNIQUE (user_id, quest_id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_quest_awards_user ON quest_awards(user_id);
+		CREATE INDEX IF NOT EXISTS idx_quest_awards_created ON quest_awards(created_at);
+	`);
+	await driver.exec(`
+		CREATE TABLE IF NOT EXISTS user_streaks (
+		  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		  current_streak INTEGER NOT NULL DEFAULT 0,
+		  longest_streak INTEGER NOT NULL DEFAULT 0,
+		  last_active_date TEXT,
+		  updated_at TEXT NOT NULL
+		);
+	`);
+	await driver.exec(`
+		CREATE TABLE IF NOT EXISTS quest_rewards (
+		  id TEXT PRIMARY KEY,
+		  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		  quest_id TEXT NOT NULL,
+		  sats INTEGER NOT NULL,
+		  status TEXT NOT NULL DEFAULT 'disabled'
+		    CHECK (status IN ('disabled', 'available', 'invoiced', 'paid', 'expired')),
+		  invoice_id TEXT,
+		  created_at TEXT NOT NULL,
+		  updated_at TEXT NOT NULL,
+		  UNIQUE (user_id, quest_id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_quest_rewards_user ON quest_rewards(user_id);
+	`);
 	// Privacy-safe opt-in Now Playing & Mood Ring (default off, no history table).
 	const privacyAdditions = [
 		'now_playing_opt_in BOOLEAN NOT NULL DEFAULT FALSE',

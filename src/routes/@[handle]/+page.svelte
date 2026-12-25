@@ -182,6 +182,32 @@
 						</div>
 					{/if}
 				</div>
+				{#if data.quests}
+					<div class="ah-mini-h" style="margin-top:12px">Quest</div>
+					<div class="ah-card ah-about">
+						<div class="ah-tags">
+							{#each data.quests.quests as quest (quest.id)}
+								<span
+									class="ah-tag"
+									title={quest.blurb}
+									style={quest.done ? 'opacity:1' : 'opacity:0.45'}
+								>
+									{quest.done ? '★' : '○'} {quest.title}</span
+								>
+							{/each}
+						</div>
+						<div class="meta" style="color:#888;font-size:10px;margin-top:6px">
+							{data.quests.badges}/{data.quests.quests.length} badges · 🔥 {data.quests.streak
+								.current_streak}-night streak · ⚡
+							{data.quests.sats_earned} sats earned
+							{#if data.isSelf && data.quests.badges < data.quests.quests.length}
+								· <a href="/quest">continue the quest →</a>
+							{:else}
+								· <a href="/quest">what is this?</a>
+							{/if}
+						</div>
+					</div>
+				{/if}
 				<div class="ah-mini-h" style="margin-top:12px">
 					Friends ({data.connectionCounts.friends})
 				</div>

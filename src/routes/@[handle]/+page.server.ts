@@ -29,6 +29,7 @@ import { DEFAULT_PAGE_SIZE, nextPageHref, pageCursor } from '$lib/server/paging'
 import { enforceRateLimit, userKey } from '$lib/server/rateLimit';
 import { listTracks } from '$lib/server/music';
 import { getSignalBalance, getSignalBreakdown } from '$lib/server/signal';
+import { questsEnabled, getQuestState } from '$lib/server/quest';
 import { pageSeo, profileStructuredData } from '$lib/seo';
 
 /** Friends and follows shown on the profile itself; the counts are exact. */
@@ -86,6 +87,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		tracks: await listTracks(db, { viewerId: locals.user?.id, artistHandle: profile.handle }),
 		signal: await getSignalBalance(db, profile.id),
 		signalBreakdown: await getSignalBreakdown(db, profile.id),
+		quests: questsEnabled() ? await getQuestState(db, profile.id) : null,
 		isSelf: locals.user?.id === profile.id
 	};
 };

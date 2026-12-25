@@ -158,7 +158,17 @@
 		{/if}
 
 		{#if data.user}
-			<form class="ah-compose" method="POST" action="/?/createPost">
+			{#if data.questNudge}
+				<div class="ah-card" style="margin-bottom:10px" id="quest-nudge">
+					<strong>⚡ afterhour.quest</strong> · {data.questNudge.badges > 0
+						? `${data.questNudge.badges} badge${data.questNudge.badges === 1 ? '' : 's'} so far — next up`
+						: 'Your night starts here'}:
+					<b>{data.questNudge.title}</b>. {data.questNudge.blurb}
+					<a href="/quest">Badges, Signal & sats →</a>
+					Write your first post in the box below.
+				</div>
+			{/if}
+			<form class="ah-compose" id="compose" method="POST" action="/?/createPost">
 				<Avatar user={data.user} size="sm" link={false} />
 				<textarea
 					name="body"
