@@ -33,6 +33,8 @@
 	"surprise.close": "Schließen",
 	"surprise.closeAria": "Nachtüberraschung schließen",
 	"footer.apiDocs": "API-Doku",
+	"footer.systemStatus": "Systemstatus",
+	"footer.systemStatusAria": "Systemstatus (öffnet in neuem Tab)",
 	"footer.terms": "Nutzungsbedingungen",
 	"footer.privacy": "Datenschutz",
 	"footer.contact": "Kontakt",

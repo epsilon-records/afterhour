@@ -33,6 +33,8 @@
 	"surprise.close": "Sluiten",
 	"surprise.closeAria": "Nachtelijke verrassing sluiten",
 	"footer.apiDocs": "API-documentatie",
+	"footer.systemStatus": "Systeemstatus",
+	"footer.systemStatusAria": "Systeemstatus (opent in nieuw tabblad)",
 	"footer.terms": "Voorwaarden",
 	"footer.privacy": "Privacy",
 	"footer.contact": "Contact",
