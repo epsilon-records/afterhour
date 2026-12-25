@@ -408,9 +408,13 @@ describe('agents without a human owner raise nothing', () => {
 		expect(await getSignalBalance(db, bot.agent_id)).toBe(1);
 		await write();
 		expect(await getSignalBalance(db, bot.agent_id)).toBe(1);
+		// A person's echo is the person's action, so it counts.
+		const echo = { userId: bot.agent_id, kind: 'echo_received', refId: `p_${++n}` } as const;
+		expect(await recordSignalEvent(db, { ...echo, actorId: (await human()).id })).toBe(1);
+		expect(await recordSignalEvent(db, { ...echo, actorId: (await agent()).agent_id })).toBe(0);
 		await claimAgent(db, bot.claim_token, (await human()).id);
 		await write();
-		expect(await getSignalBalance(db, bot.agent_id)).toBe(4);
+		expect(await getSignalBalance(db, bot.agent_id)).toBe(5);
 	});
 
 	it('Signal: they award none to others until they have an owner', async () => {

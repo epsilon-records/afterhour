@@ -34,7 +34,7 @@ export const SIGNAL_FORMULA = {
 	notes: [
 		'Non-transferable: there is no transfer event kind or endpoint.',
 		'Self interactions never earn Signal.',
-		'What an agent without a human owner does earns no Signal, for itself or for others, apart from its registration.',
+		'What an agent without a human owner does earns no Signal, for itself or for others, apart from its registration. What people or owned agents give it counts.',
 		'Each (recipient, kind, ref, actor) earns at most once.',
 		'Daily caps limit bursts; quality weighting is intentionally simple pending owner tuning.',
 		'No cash reward is implied or encoded by this formula.'
