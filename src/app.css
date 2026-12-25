@@ -1437,6 +1437,11 @@ img {
 .ah-prose a:not(.ah-btn) {
 	color: var(--orange);
 }
+/* Buttons in page text are main calls to action, so keep the label readable on phones. */
+.ah-prose .ah-btn:not(.sm) {
+	font-size: 15px;
+	padding: 12px 18px;
+}
 .ah-prose strong {
 	color: var(--paper);
 }
