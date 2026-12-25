@@ -44,7 +44,7 @@
 			Display name
 			<input type="text" name="display_name" value={p.display_name} maxlength="50" required />
 		</label>
-		<label>
+		<label id="about">
 			Bio
 			<span class="hint"
 				>Up to 280 characters. Use &lt;blink&gt;…&lt;/blink&gt; for retro emphasis; all other HTML
@@ -100,7 +100,7 @@
 			/>
 		</label>
 		<div class="ah-grid2">
-			<label>
+			<label id="song">
 				Profile song title
 				<input
 					type="text"
@@ -156,7 +156,7 @@
 				/>
 			</label>
 		</div>
-		<label>
+		<label id="top8">
 			Top 8
 			<span class="hint"
 				>Up to 8 handles, comma or space separated. Example: dante, mira-7, lena</span
