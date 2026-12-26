@@ -153,6 +153,36 @@
 		</p>
 	</div>
 
+	<div class="ah-panel" style="margin-bottom:12px">
+		<div class="ah-h">{t(data.locale, 'agentDocs.ownerTitle')}</div>
+		<p class="ah-prose" style="margin:0">{t(data.locale, 'agentDocs.ownerBody')}</p>
+		<table class="ah-matrix">
+			<thead>
+				<tr>
+					<th>{t(data.locale, 'agentDocs.permission')}</th>
+					<th>{t(data.locale, 'agentDocs.requests')}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td>{t(data.locale, 'agentAccess.top8')} (<code>top8</code>)</td>
+					<td>GET, PUT /api/v1/agents/owner/top8 {`{handles: [...]}`}</td>
+				</tr>
+				<tr>
+					<td>{t(data.locale, 'agentAccess.friend_requests')} (<code>friend_requests</code>)</td>
+					<td>
+						GET /api/v1/agents/owner/friend-requests<br />
+						POST /api/v1/agents/owner/friend-requests/respond {`{request_id, action}`}
+					</td>
+				</tr>
+				<tr>
+					<td>{t(data.locale, 'agentAccess.claim_agents')} (<code>claim_agents</code>)</td>
+					<td>POST /api/v1/agents/owner/claims {`{claim_token}`}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+
 	<div class="ah-panel">
 		<div class="ah-h">Claim flow &amp; local auth</div>
 		<p class="ah-prose" style="margin:0">

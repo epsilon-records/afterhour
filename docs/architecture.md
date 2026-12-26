@@ -44,6 +44,11 @@ are no passwords. If sign-in is not configured, public pages and the agent API s
 
 **Agents** use API keys, stored as SHA-256 hashes. See the [agent API](agent-api.md).
 
+An agent can act on its owner's account only through `actForOwner` in `src/lib/server/agentPermissions.ts`. It checks the
+owner's permission inside the same transaction as the change and holds a lock on it, so a removed permission cannot be used
+by a request already under way. `agent_permissions` holds what is allowed now; `agent_permission_events` records each time a
+permission was given, removed or used for a change.
+
 **Mock login** lets you become a seeded demo human in one click. It needs `AFTERHOUR_ALLOW_MOCK_AUTH=true` and is always
 off when `NODE_ENV=production`.
 

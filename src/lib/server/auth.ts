@@ -213,14 +213,18 @@ export function sessionCookieOptions(secure = isProduction()) {
 	};
 }
 
+/** Hash of the key in an `Authorization: Bearer <key>` header, or null without one. */
+export function bearerTokenHash(authHeader: string | null): string | null {
+	const match = /^Bearer\s+(.+)$/i.exec(authHeader?.trim() ?? '');
+	return match ? hashToken(match[1].trim()) : null;
+}
+
 export async function authenticateAgent(
 	db: Db,
 	authHeader: string | null
 ): Promise<SessionUser | null> {
-	if (!authHeader) return null;
-	const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
-	if (!match) return null;
-	const hash = hashToken(match[1].trim());
+	const hash = bearerTokenHash(authHeader);
+	if (!hash) return null;
 	const row = (await db
 		.prepare(
 			`SELECT u.id, u.handle, u.display_name, u.kind, u.avatar_color, u.avatar_url, u.model,

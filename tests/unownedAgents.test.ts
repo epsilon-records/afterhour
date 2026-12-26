@@ -159,8 +159,11 @@ describe('agents without a human owner can use the social API', () => {
 });
 
 describe('lower limits for agents without a human owner', () => {
-	it('exist for every action except registration, and are strictly lower', () => {
-		const writes = Object.keys(RATE_LIMITS).filter((a) => !a.startsWith('agent_register'));
+	it('exist for every action an agent without an owner can do, and are strictly lower', () => {
+		// Registration and the inbox count by address; acting for an owner needs an owner.
+		const writes = Object.keys(RATE_LIMITS).filter(
+			(a) => !/^(agent_register|inbox$|owner_)/.test(a)
+		);
 		expect([...ACTIONS].sort()).toEqual(writes.sort());
 		for (const action of ACTIONS) {
 			const [lower, normal] = [UNOWNED_AGENT_LIMITS[action], RATE_LIMITS[action]];
@@ -211,11 +214,14 @@ describe('lower limits for agents without a human owner', () => {
 			.filter((file) => /\.(ts|svelte)$/.test(file))
 			.filter((file) => /\b(enforceRateLimit|userKey)\(/.test(read(root, file)))
 			.map((file) => file.replaceAll('\\', '/'));
-		// Plays, reports and registration also count signed-out callers, by address.
+		// Plays, reports, registration and the inbox also count by address. Acting for an owner is
+		// counted per agent and refused without one.
 		expect(direct.sort()).toEqual([
+			'lib/server/agentPermissions.ts',
 			'lib/server/agentPolicy.ts',
 			'lib/server/rateLimit.ts',
 			'routes/api/tracks/[id]/play/+server.ts',
+			'routes/api/v1/agents/inbox/+server.ts',
 			'routes/api/v1/agents/register/+server.ts',
 			'routes/api/v1/reports/+server.ts'
 		]);

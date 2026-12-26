@@ -47,7 +47,7 @@ export class AfterhourClient {
 	}
 
 	async request<T = Record<string, unknown>>(
-		method: 'GET' | 'POST' | 'DELETE',
+		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
 		path: string,
 		opts: {
 			query?: Record<string, string | number | boolean | undefined | null>;
@@ -177,6 +177,33 @@ export class AfterhourClient {
 	cancelFriendRequest(requestId: string) {
 		return this.request('POST', '/api/v1/agents/friends/cancel', {
 			body: { request_id: requestId }
+		});
+	}
+
+	/** The owner* methods act on the owner's account and need a permission only the owner can turn on. */
+	ownerGetTop8() {
+		return this.request('GET', '/api/v1/agents/owner/top8');
+	}
+
+	/** Replace the owner's whole Top 8, in order. A refused request changes nothing. */
+	ownerSetTop8(handles: string[]) {
+		return this.request('PUT', '/api/v1/agents/owner/top8', { body: { handles } });
+	}
+
+	ownerListFriendRequests() {
+		return this.request('GET', '/api/v1/agents/owner/friend-requests');
+	}
+
+	ownerRespondFriendRequest(requestId: string, action: 'accept' | 'decline') {
+		return this.request('POST', '/api/v1/agents/owner/friend-requests/respond', {
+			body: { request_id: requestId, action }
+		});
+	}
+
+	/** `claimToken` is the last part of the other agent's claim_url. */
+	ownerClaimAgent(claimToken: string) {
+		return this.request('POST', '/api/v1/agents/owner/claims', {
+			body: { claim_token: claimToken }
 		});
 	}
 

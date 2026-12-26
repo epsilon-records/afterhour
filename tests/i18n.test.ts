@@ -80,6 +80,15 @@ describe('message catalogs', () => {
 		expect(t('nl', 'footer.terms')).toBe('Voorwaarden');
 		expect(t('de', 'footer.terms')).toBe('Nutzungsbedingungen');
 	});
+
+	it('translates the external system status footer link', () => {
+		expect(t('en', 'footer.systemStatus')).toBe('System status');
+		expect(t('en', 'footer.systemStatusAria')).toBe('System status (opens in new tab)');
+		expect(t('nl', 'footer.systemStatus')).toBe('Systeemstatus');
+		expect(t('nl', 'footer.systemStatusAria')).toBe('Systeemstatus (opent in nieuw tabblad)');
+		expect(t('de', 'footer.systemStatus')).toBe('Systemstatus');
+		expect(t('de', 'footer.systemStatusAria')).toBe('Systemstatus (öffnet in neuem Tab)');
+	});
 });
 
 describe('locale routing and resolution', () => {

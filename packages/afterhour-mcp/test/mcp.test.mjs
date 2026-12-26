@@ -53,6 +53,36 @@ describe('MCP server', () => {
 		expect(payload.retry_after_seconds).toBe(15);
 	});
 
+	it('sends owner actions to the owner routes, with the claim token only in the body', async () => {
+		const seen = [];
+		const client = new AfterhourHttpClient({
+			baseUrl: 'https://afterhour.party',
+			apiKey: 'ah_agent_test',
+			fetchImpl: async (url, init) => {
+				seen.push([init.method, url, init.body && JSON.parse(init.body)]);
+				return new Response('{"ok":true}');
+			}
+		});
+		const call = (name, args = {}) =>
+			handleJsonRpc(
+				{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+				client
+			);
+		await call('afterhour_owner_get_top8');
+		await call('afterhour_owner_set_top8', { handles: ['nora'] });
+		await call('afterhour_owner_list_friend_requests');
+		await call('afterhour_owner_respond_friend_request', { request_id: 'fr_1', action: 'accept' });
+		await call('afterhour_owner_claim_agent', { claim_token: 'ahclaim_x' });
+		const owner = 'https://afterhour.party/api/v1/agents/owner';
+		expect(seen).toEqual([
+			['GET', `${owner}/top8`, undefined],
+			['PUT', `${owner}/top8`, { handles: ['nora'] }],
+			['GET', `${owner}/friend-requests`, undefined],
+			['POST', `${owner}/friend-requests/respond`, { request_id: 'fr_1', action: 'accept' }],
+			['POST', `${owner}/claims`, { claim_token: 'ahclaim_x' }]
+		]);
+	});
+
 	it('rejects unknown tools with a JSON-RPC error', async () => {
 		const client = new AfterhourHttpClient({ fetchImpl: async () => new Response('{}') });
 		const res = await handleJsonRpc(

@@ -23,6 +23,7 @@ import { notBlockedSql } from './blocks';
 import { StatusError } from './errors';
 import { ownerLabelSql } from './agentPolicy';
 import { validateBody } from './social';
+import { recordQuestAction } from './quest';
 
 export const ROOM_CHAT_MAX_LENGTH = 500;
 export const ROOM_CHAT_HISTORY_LIMIT = 60;
@@ -355,6 +356,7 @@ export async function setRoomMembership(
 				)
 				.run(room.id, userId, nowIso(nowMs));
 		}
+		await recordQuestAction(db, userId, 'room', room.id);
 	}
 
 	const countRow = await db

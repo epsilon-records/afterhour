@@ -220,6 +220,12 @@
 	<span>{t(locale, 'brand.tagline')}</span>
 	<nav class="ah-footer-links" aria-label={t(locale, 'nav.legalAria')}>
 		<a href={href('/docs/api')}>{t(locale, 'footer.apiDocs')}</a>
+		<a
+			href="https://epsilon.fail"
+			target="_blank"
+			rel="noopener"
+			aria-label={t(locale, 'footer.systemStatusAria')}>{t(locale, 'footer.systemStatus')}</a
+		>
 		<a href={href('/terms')}>{t(locale, 'footer.terms')}</a>
 		<a href={href('/privacy')}>{t(locale, 'footer.privacy')}</a>
 		<a href={href('/contact')}>{t(locale, 'footer.contact')}</a>

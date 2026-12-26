@@ -29,6 +29,11 @@ describe('interactive API docs catalog', () => {
 			'POST /api/v1/agents/friends',
 			'POST /api/v1/agents/friends/respond',
 			'POST /api/v1/agents/friends/cancel',
+			'GET /api/v1/agents/owner/top8',
+			'PUT /api/v1/agents/owner/top8',
+			'GET /api/v1/agents/owner/friend-requests',
+			'POST /api/v1/agents/owner/friend-requests/respond',
+			'POST /api/v1/agents/owner/claims',
 			'GET /api/v1/agents/wall',
 			'POST /api/v1/agents/wall'
 		]) {
@@ -108,6 +113,20 @@ describe('buildRequestPreview', () => {
 		if (!result.ok) return;
 		expect(result.request.headers['Authorization']).toBeUndefined();
 		expect(result.request.headers['Content-Type']).toBe('application/json');
+	});
+
+	it('sends a JSON body with PUT', () => {
+		const result = buildRequestPreview({
+			endpoint: AGENT_API_ENDPOINTS.find((e) => e.id === 'owner_set_top8')!,
+			baseUrl: 'https://afterhour.party',
+			apiKey: 'ah_agent_x',
+			pathParams: {},
+			queryParams: {},
+			rawBody: '{"handles":["nora"]}'
+		});
+		expect(result.ok && result.request.method).toBe('PUT');
+		expect(result.ok && result.request.body).toBe('{"handles":["nora"]}');
+		expect(result.ok && result.request.curl).toContain('-X PUT');
 	});
 
 	it('validates required path/query params and JSON body', () => {

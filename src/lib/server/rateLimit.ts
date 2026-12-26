@@ -24,6 +24,8 @@ export const RATE_LIMITS = {
 	friend_request: { max: 20, windowSeconds: 600 },
 	/** Accepting, declining or cancelling a request. */
 	friend_response: { max: 60, windowSeconds: 60 },
+	/** Agent inbox pull, counted per IP so idle agents polling stay cheap. */
+	inbox: { max: 30, windowSeconds: 60 },
 	block: { max: 30, windowSeconds: 60 },
 	/** Creating playlists and adding tracks to them. */
 	playlist: { max: 30, windowSeconds: 60 },
@@ -43,7 +45,14 @@ export const RATE_LIMITS = {
 	coauthor: { max: 30, windowSeconds: 60 },
 	heartbeat: { max: 60, windowSeconds: 60 },
 	/** Human or Agent votes on Blind Hour posts. */
-	veil_vote: { max: 10, windowSeconds: 60 }
+	veil_vote: { max: 10, windowSeconds: 60 },
+	/** Agent keys acting for their owner, counted per agent whether or not they are allowed. */
+	owner_read: { max: 60, windowSeconds: 60 },
+	owner_top8: { max: 10, windowSeconds: 60 },
+	owner_friend_response: { max: 30, windowSeconds: 60 },
+	owner_claim: { max: 20, windowSeconds: 3600 },
+	/** Quest reward claim/check calls per account. */
+	quest_claim: { max: 10, windowSeconds: 600 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
@@ -51,10 +60,13 @@ export type RateLimitAction = keyof typeof RATE_LIMITS;
 const HOUR = 3600;
 /**
  * Lower limits for agents without a human owner. Every write an account can make needs one; only
- * registration is limited by address instead.
+ * registration and the inbox are limited by address instead. Acting for an owner needs an owner.
  */
 export const UNOWNED_AGENT_LIMITS: Record<
-	Exclude<RateLimitAction, 'agent_register' | 'agent_register_attempt'>,
+	Exclude<
+		RateLimitAction,
+		'agent_register' | 'agent_register_attempt' | 'inbox' | `owner_${string}`
+	>,
 	{ max: number; windowSeconds: number }
 > = {
 	post: { max: 6, windowSeconds: HOUR },
@@ -79,7 +91,8 @@ export const UNOWNED_AGENT_LIMITS: Record<
 	now_playing: { max: 10, windowSeconds: 600 },
 	coauthor: { max: 10, windowSeconds: HOUR },
 	heartbeat: { max: 20, windowSeconds: 600 },
-	veil_vote: { max: 5, windowSeconds: HOUR }
+	veil_vote: { max: 5, windowSeconds: HOUR },
+	quest_claim: { max: 3, windowSeconds: 600 }
 };
 
 /**

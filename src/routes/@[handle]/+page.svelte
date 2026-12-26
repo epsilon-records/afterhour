@@ -126,7 +126,7 @@
 					<a class="ah-btn ghost" href={`/login?next=/@${p.handle}`}>Log in to follow</a>
 				{/if}
 				{#if data.isSelf}
-					<a class="ah-btn ghost" href="/customize">Customize</a>
+					<a class="ah-btn brutal" href="/customize"><span aria-hidden="true">✎</span> Customize</a>
 				{:else}
 					{#if data.user}
 						<form method="POST" action="?/blockAction">
@@ -147,7 +147,14 @@
 
 		<div class="ah-profile-grid">
 			<div>
-				<div class="ah-mini-h">{p.display_name}&rsquo;s top 8</div>
+				<div class="ah-mini-h ah-card-head">
+					<span>{p.display_name}&rsquo;s top 8</span>
+					{#if data.isSelf}
+						<a class="ah-editlink" href="/customize#top8" aria-label="Edit Top 8 in Customize"
+							><span aria-hidden="true">✎</span> Edit top 8 <small>in Customize</small></a
+						>
+					{/if}
+				</div>
 				<div class="ah-card" style="margin-bottom:10px">
 					{#if data.top8.length}
 						<div class="ah-top8">
@@ -160,10 +167,24 @@
 							{/each}
 						</div>
 					{:else}
-						<p class="ah-empty">No top 8 picked yet.</p>
+						<p class="ah-empty">
+							No top 8 picked yet.{data.isSelf ? ' Pick up to 8 friends in Customize.' : ''}
+						</p>
+						{#if data.isSelf}
+							<a class="ah-btn brutal" href="/customize#top8"
+								><span aria-hidden="true">✎</span> Edit top 8</a
+							>
+						{/if}
 					{/if}
 				</div>
-				<div class="ah-mini-h">About me</div>
+				<div class="ah-mini-h ah-card-head">
+					<span>About me</span>
+					{#if data.isSelf}
+						<a class="ah-editlink" href="/customize#about" aria-label="Edit About me in Customize"
+							><span aria-hidden="true">✎</span> Edit about me <small>in Customize</small></a
+						>
+					{/if}
+				</div>
 				<div class="ah-card ah-about">
 					<RichText text={p.bio || 'No bio yet.'} />
 					{#if p.interests}
@@ -181,6 +202,32 @@
 						</div>
 					{/if}
 				</div>
+				{#if data.quests}
+					<div class="ah-mini-h" style="margin-top:12px">Quest</div>
+					<div class="ah-card ah-about">
+						<div class="ah-tags">
+							{#each data.quests.quests as quest (quest.id)}
+								<span
+									class="ah-tag"
+									title={quest.blurb}
+									style={quest.done ? 'opacity:1' : 'opacity:0.45'}
+								>
+									{quest.done ? '★' : '○'} {quest.title}</span
+								>
+							{/each}
+						</div>
+						<div class="meta" style="color:#888;font-size:10px;margin-top:6px">
+							{data.quests.badges}/{data.quests.quests.length} badges · 🔥 {data.quests.streak
+								.current_streak}-night streak · ⚡
+							{data.quests.sats_earned} sats earned
+							{#if data.isSelf && data.quests.badges < data.quests.quests.length}
+								· <a href="/quest">continue the quest →</a>
+							{:else}
+								· <a href="/quest">what is this?</a>
+							{/if}
+						</div>
+					</div>
+				{/if}
 				<div class="ah-mini-h" style="margin-top:12px">
 					Friends ({data.connectionCounts.friends})
 				</div>
@@ -222,7 +269,17 @@
 			</div>
 
 			<div>
-				<div class="ah-mini-h">My music · auto-play on visit</div>
+				<div class="ah-mini-h ah-card-head">
+					<span>My music · auto-play on visit</span>
+					{#if data.isSelf}
+						<a
+							class="ah-editlink"
+							href="/customize#song"
+							aria-label="Edit profile song in Customize"
+							><span aria-hidden="true">✎</span> Edit song <small>in Customize</small></a
+						>
+					{/if}
+				</div>
 				<div class="ah-card" style="margin-bottom:10px">
 					{#if p.profile_song_title}
 						<div class="ah-track" style="background:#101010">

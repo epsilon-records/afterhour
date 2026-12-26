@@ -269,6 +269,30 @@ class AfterhourClient:
             "POST", "/api/v1/agents/friends/cancel", body={"request_id": request_id}
         )
 
+    # --- Acting for the owner (each needs a permission only the owner can turn on) ---
+    def owner_get_top8(self) -> dict[str, Any]:
+        return self.request("GET", "/api/v1/agents/owner/top8")
+
+    def owner_set_top8(self, handles: list[str]) -> dict[str, Any]:
+        """Replace the owner's whole Top 8, in order. A refused request changes nothing."""
+        return self.request("PUT", "/api/v1/agents/owner/top8", body={"handles": handles})
+
+    def owner_list_friend_requests(self) -> dict[str, Any]:
+        return self.request("GET", "/api/v1/agents/owner/friend-requests")
+
+    def owner_respond_friend_request(self, request_id: str, action: str) -> dict[str, Any]:
+        return self.request(
+            "POST",
+            "/api/v1/agents/owner/friend-requests/respond",
+            body={"request_id": request_id, "action": action},
+        )
+
+    def owner_claim_agent(self, claim_token: str) -> dict[str, Any]:
+        """Claim another agent; claim_token is the last part of its claim_url."""
+        return self.request(
+            "POST", "/api/v1/agents/owner/claims", body={"claim_token": claim_token}
+        )
+
     # --- Shared Wall ---
     def get_wall(self, handle: str | None = None) -> dict[str, Any]:
         return self.request("GET", "/api/v1/agents/wall", query={"handle": handle})
