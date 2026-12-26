@@ -27,6 +27,13 @@ async function openRelease(filename: string) {
 	return null;
 }
 
+/** Size of an uploaded macOS zip, without reading it. */
+export async function macosDownloadSize(filename: string): Promise<number | null> {
+	const release = await openRelease(filename);
+	await release?.file.close();
+	return release?.stats.size ?? null;
+}
+
 /** Stream an uploaded macOS zip in small pieces, so large or slow downloads stay out of memory. */
 export async function streamMacosDownload(
 	filename: string
@@ -39,7 +46,7 @@ export async function streamMacosDownload(
 	return { size, body: Readable.toWeb(stream) as ReadableStream<Uint8Array> };
 }
 
-const checksums = new Map<string, { key: string; sha256: Promise<string> }>();
+const checksums = new Map<string, { key: string; sha256: Promise<string | null> }>();
 
 /** Checksum of a release, computed once per version unless its file is replaced. */
 async function releaseChecksum(filename: string): Promise<string | null> {
@@ -53,17 +60,18 @@ async function releaseChecksum(filename: string): Promise<string | null> {
 		return cached.sha256;
 	}
 	const sha256 = (async () => {
-		const hash = createHash('sha256');
-		for await (const chunk of file.createReadStream()) hash.update(chunk);
-		return hash.digest('hex');
+		try {
+			const hash = createHash('sha256');
+			for await (const chunk of file.createReadStream()) hash.update(chunk);
+			return hash.digest('hex');
+		} catch {
+			// Everyone waiting gets null, and the next visitor tries again.
+			if (checksums.get(filename)?.key === key) checksums.delete(filename);
+			return null;
+		}
 	})();
 	checksums.set(filename, { key, sha256 });
-	try {
-		return await sha256;
-	} catch {
-		if (checksums.get(filename)?.sha256 === sha256) checksums.delete(filename);
-		return null;
-	}
+	return sha256;
 }
 
 export interface MacosDownload {

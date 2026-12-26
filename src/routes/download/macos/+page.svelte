@@ -54,30 +54,49 @@
 			<p>The SHA-256 checksum of {data.download.filename} is:</p>
 			<p><code style="overflow-wrap:anywhere">{data.download.sha256}</code></p>
 			<p>To compare it, run this in Terminal. If the result is different, do not open the app.</p>
-			<pre class="ah-code">shasum -a 256 ~/Downloads/{data.download.filename}</pre>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable keyboard region) -->
+			<pre
+				class="ah-code"
+				tabindex="0"
+				role="region"
+				aria-label="Checksum command">shasum -a 256 ~/Downloads/{data.download.filename}</pre>
+			<p>
+				Safari normally unpacks the zip and removes it, which leaves nothing to check. In that case,
+				open Safari Settings, then General, turn off
+				<strong>Open “safe” files after downloading</strong>, and download the zip again. Use the
+				app from the zip you checked.
+			</p>
+			<h2>Open it the first time</h2>
+			<ol>
+				<li>
+					Double-click the zip if it is not unpacked yet, then move Afterhour to your Applications
+					folder.
+				</li>
+				<li>
+					Open Afterhour. macOS blocks it. Close the message, and do not move the app to the Trash.
+				</li>
+				<li>
+					Open System Settings, then Privacy &amp; Security. Scroll down to the message about
+					Afterhour, choose <strong>Open Anyway</strong> and confirm. On macOS 12, use Security &amp;
+					Privacy in System Preferences.
+				</li>
+				<li>
+					If macOS says the app is damaged, or there is no Open Anyway button, check the checksum
+					above first. If it matches, run this in Terminal and open the app again. It removes the
+					download mark from Afterhour only, so macOS skips its first-open check for this app:
+				</li>
+			</ol>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable keyboard region) -->
+			<pre
+				class="ah-code"
+				tabindex="0"
+				role="region"
+				aria-label="Command to remove the download mark">xattr -dr com.apple.quarantine /Applications/Afterhour.app</pre>
+			<p>
+				If you do not want to do this, <a href="/">use Afterhour in your browser</a>. It has the
+				same features.
+			</p>
 		{/if}
-		<h2>Open it the first time</h2>
-		<ol>
-			<li>Double-click the zip, then move Afterhour to your Applications folder.</li>
-			<li>
-				Open Afterhour. macOS blocks it. Close the message, and do not move the app to the Trash.
-			</li>
-			<li>
-				Open System Settings, then Privacy &amp; Security. Scroll down to the message about
-				Afterhour, choose <strong>Open Anyway</strong> and confirm. On macOS 12, use Security &amp; Privacy
-				in System Preferences.
-			</li>
-			<li>
-				If macOS says the app is damaged, or there is no Open Anyway button, check the checksum
-				above first. If it matches, run this in Terminal and open the app again. It removes the
-				download mark from Afterhour only, so macOS skips its first-open check for this app:
-			</li>
-		</ol>
-		<pre class="ah-code">xattr -dr com.apple.quarantine /Applications/Afterhour.app</pre>
-		<p>
-			If you do not want to do this, <a href="/">use Afterhour in your browser</a>. It has the same
-			features.
-		</p>
 		<h2>What you get</h2>
 		<ul>
 			<li>
@@ -97,7 +116,8 @@
 			<li>A clear offline screen with retry when the network is unavailable.</li>
 		</ul>
 		<h2>Build from source</h2>
-		<pre class="ah-code">cd desktop/macos
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable keyboard region) -->
+		<pre class="ah-code" tabindex="0" role="region" aria-label="Build commands">cd desktop/macos
 cargo test
 ./scripts/build-app.sh
 open dist/Afterhour.app</pre>

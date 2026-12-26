@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { load } from '../src/routes/download/macos/+page.server';
-import { GET as downloadGet } from '../src/routes/download/macos/[filename]/+server';
+import {
+	GET as downloadGet,
+	HEAD as downloadHead
+} from '../src/routes/download/macos/[filename]/+server';
 import Page from '../src/routes/download/macos/+page.svelte';
 import { render } from 'svelte/server';
 
@@ -18,6 +23,7 @@ function event(pathname: string): any {
 const originalDir = process.env.AFTERHOUR_DOWNLOAD_DIR;
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	if (originalDir === undefined) delete process.env.AFTERHOUR_DOWNLOAD_DIR;
 	else process.env.AFTERHOUR_DOWNLOAD_DIR = originalDir;
 });
@@ -147,6 +153,75 @@ describe('macOS download page', () => {
 		}
 	});
 
+	it('never lists or serves a zip that is still uploading', async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), 'afterhour-downloads-'));
+		try {
+			process.env.AFTERHOUR_DOWNLOAD_DIR = dir;
+			const uploading = 'Afterhour-macos-0.2.0.zip.part';
+			writeFileSync(path.join(dir, uploading), 'half a zip');
+			expect(((await load(event('/download/macos'))) as any).download).toBeNull();
+			writeFileSync(path.join(dir, MACOS_DOWNLOAD_FILENAME), 'zip-bytes');
+			expect(((await load(event('/download/macos'))) as any).download.version).toBe('0.1.0');
+			for (const handler of [downloadGet, downloadHead]) {
+				const response = await handler({
+					...event(`/download/macos/${uploading}`),
+					params: { filename: uploading }
+				} as any);
+				expect(response.status).toBe(404);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('answers HEAD without reading, and survives a failed checksum read', async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), 'afterhour-downloads-'));
+		try {
+			process.env.AFTERHOUR_DOWNLOAD_DIR = dir;
+			const file = path.join(dir, MACOS_DOWNLOAD_FILENAME);
+			writeFileSync(file, 'zip-bytes');
+			const handle = await open(file);
+			const read = vi.spyOn(Object.getPrototypeOf(handle), 'createReadStream');
+			await handle.close();
+
+			const request = {
+				...event(`/download/macos/${MACOS_DOWNLOAD_FILENAME}`),
+				params: { filename: MACOS_DOWNLOAD_FILENAME }
+			} as any;
+			const head = await downloadHead(request);
+			expect(head.status).toBe(200);
+			expect(head.body).toBeNull();
+			expect(read).not.toHaveBeenCalled();
+			const get = await downloadGet(request);
+			expect([...head.headers]).toEqual([...get.headers]);
+			await get.text();
+
+			read.mockImplementation(function (this: any) {
+				const closed = this.close();
+				return new Readable({
+					read() {
+						void closed.then(() => setTimeout(() => this.destroy(new Error('disk error')), 50));
+					}
+				});
+			});
+			const visit = async () => ((await load(event('/download/macos'))) as any).download;
+			expect(await Promise.all([visit(), visit(), visit()])).toEqual([null, null, null]);
+			read.mockRestore();
+			expect((await visit()).version).toBe('0.1.0');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('leaves out the install steps when there is no zip', () => {
+		const { body } = render(Page as any, {
+			props: { data: { download: null, sourceUrl: 'https://example.com' } }
+		});
+		expect(body).toContain('macOS build unavailable');
+		for (const text of ['Open it the first time', 'checksum', 'xattr'])
+			expect(body).not.toContain(text);
+	});
+
 	it('says what the app needs, that it is unsigned, and shows the checksum', () => {
 		const sha256 = 'ab'.repeat(32);
 		const { body } = render(Page as any, {
@@ -168,10 +243,14 @@ describe('macOS download page', () => {
 			'The app is unsigned.',
 			'not notarised yet',
 			'Open Anyway',
+			'Safari normally unpacks the zip',
 			sha256
 		]) {
 			expect(body).toContain(text);
 		}
+		const boxes = body.match(/<pre[^>]*>/g)!;
+		expect(boxes).toHaveLength(3);
+		for (const box of boxes) expect(box).toMatch(/tabindex="0" role="region" aria-label=/);
 	});
 
 	it('rejects other artifact filenames', async () => {
