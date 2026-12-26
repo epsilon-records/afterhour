@@ -1,9 +1,8 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
-export const MACOS_APP_VERSION = '0.1.0';
-export const MACOS_DOWNLOAD_FILENAME = `Afterhour-macos-${MACOS_APP_VERSION}.zip`;
-export const MACOS_DOWNLOAD_URL = `/download/macos/${MACOS_DOWNLOAD_FILENAME}`;
+const MACOS_FILENAME = /^Afterhour-macos-(\d+)\.(\d+)\.(\d+)\.zip$/;
 
 /** Directory on the droplet's persistent disk containing release artifacts. */
 export const DEFAULT_DOWNLOAD_DIR = '/app/data/downloads';
@@ -12,29 +11,50 @@ export function downloadDir(): string {
 	return path.resolve(process.env.AFTERHOUR_DOWNLOAD_DIR || DEFAULT_DOWNLOAD_DIR);
 }
 
-export function macosArtifactPath(): string {
-	return path.join(downloadDir(), MACOS_DOWNLOAD_FILENAME);
-}
-
-/** Whether the macOS zip has been uploaded to the server. */
-export function isMacosDownloadAvailable(): boolean {
+/** Read an uploaded macOS zip, or return null when the name is not a release or it is missing. */
+export function readMacosDownload(filename: string): Uint8Array | null {
+	if (!MACOS_FILENAME.test(filename)) return null;
 	try {
-		const artifact = macosArtifactPath();
-		return existsSync(artifact) && statSync(artifact).isFile() && statSync(artifact).size > 0;
-	} catch {
-		return false;
-	}
-}
-
-/** Read the uploaded macOS zip, or return null when it is not present. */
-export function readMacosDownload(): Uint8Array | null {
-	try {
-		const artifact = macosArtifactPath();
-		if (!existsSync(artifact)) return null;
-		const stat = statSync(artifact);
-		if (!stat.isFile() || stat.size === 0) return null;
-		return new Uint8Array(readFileSync(artifact));
+		const bytes = readFileSync(path.join(downloadDir(), filename));
+		return bytes.byteLength > 0 ? new Uint8Array(bytes) : null;
 	} catch {
 		return null;
 	}
+}
+
+export interface MacosDownload {
+	version: string;
+	filename: string;
+	url: string;
+	sha256: string;
+}
+
+/**
+ * The newest uploaded macOS release, or null when there is none. The version comes from the file
+ * name and the checksum from the file itself, so neither can disagree with what is served.
+ */
+export function latestMacosDownload(): MacosDownload | null {
+	let names: string[];
+	try {
+		names = readdirSync(downloadDir());
+	} catch {
+		return null;
+	}
+	const releases = names
+		.flatMap((filename) => {
+			const match = MACOS_FILENAME.exec(filename);
+			return match ? [{ filename, parts: match.slice(1).map(Number) }] : [];
+		})
+		.sort((a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2]);
+	for (const { filename, parts } of releases) {
+		const bytes = readMacosDownload(filename);
+		if (!bytes) continue;
+		return {
+			version: parts.join('.'),
+			filename,
+			url: `/download/macos/${filename}`,
+			sha256: createHash('sha256').update(bytes).digest('hex')
+		};
+	}
+	return null;
 }

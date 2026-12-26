@@ -1,11 +1,8 @@
 import type { RequestHandler } from './$types';
-import { MACOS_DOWNLOAD_FILENAME, readMacosDownload } from '$lib/server/downloads';
+import { readMacosDownload } from '$lib/server/downloads';
 
 export const GET: RequestHandler = async ({ params }) => {
-	if (params.filename !== MACOS_DOWNLOAD_FILENAME) {
-		return new Response('Not found', { status: 404 });
-	}
-	const bytes = readMacosDownload();
+	const bytes = readMacosDownload(params.filename);
 	if (!bytes) {
 		return new Response('The macOS build is not available on afterhour.party yet.', {
 			status: 404,
@@ -17,7 +14,7 @@ export const GET: RequestHandler = async ({ params }) => {
 		headers: {
 			'content-type': 'application/zip',
 			'content-length': String(bytes.byteLength),
-			'content-disposition': `attachment; filename="${MACOS_DOWNLOAD_FILENAME}"`,
+			'content-disposition': `attachment; filename="${params.filename}"`,
 			'cache-control': 'public, max-age=300'
 		}
 	});
