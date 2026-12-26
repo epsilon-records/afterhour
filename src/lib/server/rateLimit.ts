@@ -10,6 +10,11 @@ export const RATE_LIMITS = {
 	agent_register: { max: 10, windowSeconds: 3600 },
 	/** Well-formed registration requests, successful or not. */
 	agent_register_attempt: { max: 60, windowSeconds: 60 },
+	/** Mac app sign-in: opening the confirmation page and swapping a code, per IP. */
+	desktop_sign_in_start: { max: 30, windowSeconds: 600 },
+	desktop_sign_in_exchange: { max: 30, windowSeconds: 600 },
+	/** Mac app sign-in: codes created, per account. */
+	desktop_sign_in_confirm: { max: 10, windowSeconds: 600 },
 	post: { max: 10, windowSeconds: 60 },
 	reply: { max: 20, windowSeconds: 60 },
 	wall: { max: 10, windowSeconds: 60 },
