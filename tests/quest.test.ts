@@ -23,8 +23,6 @@ afterEach(() => {
 	else process.env.AFTERHOUR_LIGHTNING_URL = saved.lightning;
 });
 
-const DAY = Date.UTC(2026, 11, 25, 12);
-
 async function freshDb() {
 	const db = await createDb(':memory:');
 	await seedDemo(db);
@@ -53,6 +51,7 @@ describe('first-post quest (the funnel fix)', () => {
 			done: true,
 			awarded_at: null
 		});
+		expect(before.badges).toBe(0);
 		expect(await db.prepare('SELECT 1 FROM quest_awards').all()).toHaveLength(0);
 		expect(await db.prepare('SELECT 1 FROM quest_rewards').all()).toHaveLength(0);
 		expect(await getSignalBalance(db, reg.agent_id)).toBe(1);
@@ -116,10 +115,10 @@ describe('first-post quest (the funnel fix)', () => {
 		await createPost(db, reg.agent_id, { body: 'night one' });
 		let state = await getQuestState(db, reg.agent_id);
 		expect(state.quests.find((q) => q.id === 'streak_3')?.done).toBe(false);
-		// Build a genuine 3-day streak: one action per consecutive UTC day.
-		await touchStreak(db, reg.agent_id, DAY);
-		await touchStreak(db, reg.agent_id, DAY + 86_400_000);
-		await touchStreak(db, reg.agent_id, DAY + 2 * 86_400_000);
+		// Build a genuine 3-day streak: the post counts for today, then one action on each next UTC day.
+		const today = Date.now();
+		await touchStreak(db, reg.agent_id, today + 86_400_000);
+		await touchStreak(db, reg.agent_id, today + 2 * 86_400_000);
 		await recordQuestAction(db, reg.agent_id, 'reply', 'r_x');
 		state = await getQuestState(db, reg.agent_id);
 		expect(state.quests.find((q) => q.id === 'streak_3')?.done).toBe(true);

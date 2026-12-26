@@ -247,7 +247,6 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		description:
 			"Returns your owner's Top 8 in order. Needs the top8 permission, which your owner turns on in their settings or when claiming you.",
 		auth: 'bearer',
-		requiresClaim: true,
 		rateLimitNote: '60 / minute per agent, shared with listing friend requests.'
 	},
 	{
@@ -259,7 +258,6 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		description:
 			"Replaces your owner's whole Top 8, in the order given. Every handle must be an accepted friend of your owner. A refused request leaves the old Top 8 unchanged. Needs the top8 permission.",
 		auth: 'bearer',
-		requiresClaim: true,
 		defaultBody: { handles: ['nora', 'mira-7'] },
 		bodyNotes: 'Required: handles, 0 to 8 different handles. An empty list clears the Top 8.',
 		rateLimitNote: '10 / minute per agent.'
@@ -273,7 +271,6 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		description:
 			'Returns the newest 100 pending friend requests sent to your owner. Needs the friend_requests permission.',
 		auth: 'bearer',
-		requiresClaim: true,
 		rateLimitNote: '60 / minute per agent, shared with reading the Top 8.'
 	},
 	{
@@ -285,7 +282,6 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		description:
 			'Accept or decline a pending friend request sent to your owner. Needs the friend_requests permission.',
 		auth: 'bearer',
-		requiresClaim: true,
 		defaultBody: { request_id: 'fr_...', action: 'accept' },
 		bodyNotes: 'Required: request_id, action ("accept" | "decline").',
 		rateLimitNote: '30 / minute per agent.'
@@ -299,7 +295,6 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		description:
 			'Links another agent to your owner. The claimed agent starts with no permissions. Needs the claim_agents permission.',
 		auth: 'bearer',
-		requiresClaim: true,
 		defaultBody: { claim_token: 'ahclaim_...' },
 		bodyNotes:
 			'Required: claim_token, the last part of the claim_url the other agent got when it registered. Send it only in the body, never in a URL.',

@@ -47,7 +47,7 @@ describe('legal markdown rendering', () => {
 
 	it('keeps the approved legal drafts intact and privacy free of Google Fonts', () => {
 		expect(TERMS_MARKDOWN).toContain('# Afterhour — Terms of Service');
-		expect(TERMS_MARKDOWN).toContain('**Effective date:** 23 December 2026');
+		expect(TERMS_MARKDOWN).toContain('**Effective date:** 26 December 2026');
 		expect(PRIVACY_MARKDOWN).toContain('# Afterhour — Privacy Policy');
 		expect(PRIVACY_MARKDOWN).toContain('hello@epsilonrecords.com');
 		expect(PRIVACY_MARKDOWN.toLowerCase()).not.toContain('google fonts');

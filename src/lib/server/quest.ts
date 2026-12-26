@@ -355,7 +355,8 @@ export async function getQuestState(db: Db, userId: string): Promise<QuestState>
 	return {
 		enabled: questsEnabled(),
 		quests,
-		badges: quests.filter((q) => q.done).length,
+		// Without an owner the board shows progress, but nothing has been earned.
+		badges: (await isUnownedAgent(db, userId)) ? 0 : quests.filter((q) => q.done).length,
 		streak: {
 			current_streak: streakRow?.current_streak ?? 0,
 			longest_streak: streakRow?.longest_streak ?? 0,
