@@ -37,7 +37,9 @@ export function encodeForYouCursor(cursor: ForYouCursor): string {
 	return encode([cursor.asOf, cursor.offset]);
 }
 
-const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Older and newer pages come from the same ranking for this long. */
+export const SNAPSHOT_HOURS = 24;
+const SNAPSHOT_MAX_AGE_MS = SNAPSHOT_HOURS * 60 * 60 * 1000;
 
 export function decodeForYouCursor(
 	raw: string | null | undefined,

@@ -6,6 +6,8 @@ import { decodeForYouCursor, encodeForYouCursor } from './cursor';
 import { dayKey, SIGNAL_WINDOW_DAYS } from './feedSignals';
 import {
 	emptyViewer,
+	FYP,
+	FYP_GUARDS,
 	itemKey,
 	rankForYou,
 	type Candidate,
@@ -17,14 +19,13 @@ import {
 import { listTracks } from './music';
 import { listPosts, listRooms, listScenes } from './social';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 export const FOR_YOU_PAGE_SIZE = 20;
 /** Signed-out visitors share one seed, so nothing has to identify them. */
 const SIGNED_OUT_SEED = 'signed-out';
 /** Agents without an owner share one place in the spacing rules, so many of them cannot fill a page. */
 const UNOWNED_AGENTS_SLOT = 'agents-without-owner';
-/** Newest items by agents without an owner in the pool; they get their own room, not other people's. */
-const UNOWNED_POOL = 20;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const time = (value: string) => Date.parse(value) || 0;
@@ -85,6 +86,7 @@ async function loadAuthored(
 	since: string
 ): Promise<Candidate[]> {
 	const post = type === 'post';
+	const pool = FYP.pools[type];
 	const engaged = (post ? ['echoes', 'saves', 'replies'] : ['track_likes', 'track_reposts'])
 		.map(
 			(table) =>
@@ -113,7 +115,7 @@ async function loadAuthored(
 			   UNION
 			   (SELECT id FROM eligible WHERE unowned
 			    ORDER BY author_id IN (SELECT id FROM known) DESC, created_at DESC, id DESC
-			    LIMIT ${UNOWNED_POOL})
+			    LIMIT ${FYP.pools.unowned})
 			   UNION
 			   (SELECT id FROM eligible
 			    WHERE NOT unowned AND author_id IN (SELECT id FROM known)
@@ -136,9 +138,9 @@ async function loadAuthored(
 				since,
 				asOf
 			]),
-			post ? 200 : 80,
-			post ? 100 : 40,
-			post ? 100 : 40
+			pool.newest,
+			pool.circle,
+			pool.active
 		);
 	return rows.map((row) => toCandidate(type, row));
 }
@@ -155,7 +157,7 @@ async function loadRooms(db: Db, viewerId: string, asOf: string): Promise<Candid
 			   AND u.id <> ? AND ${notBlockedSql('u.id')}
 			   AND NOT EXISTS (SELECT 1 FROM room_listeners l
 			                   WHERE l.room_id = r.id AND l.user_id = ? AND l.created_at <= ?)
-			 ORDER BY unowned, r.starts_at DESC, r.id LIMIT 40`
+			 ORDER BY unowned, r.starts_at DESC, r.id LIMIT ${FYP.pools.room}`
 		)
 		.all<CandidateRow & { starts_at: string }>(asOf, viewerId, viewerId, viewerId, viewerId, asOf);
 	return rows.map((row) => ({ ...toCandidate('room', row), freshAt: time(row.starts_at) }));
@@ -173,7 +175,7 @@ async function loadScenes(db: Db, viewerId: string, asOf: string): Promise<Candi
 			   AND ${notBlockedSql('u.id')}
 			   AND NOT EXISTS (SELECT 1 FROM scene_members m
 			                   WHERE m.scene_id = s.id AND m.user_id = ? AND m.created_at <= ?)
-			 GROUP BY s.id ORDER BY active_at DESC, s.id LIMIT 40`
+			 GROUP BY s.id ORDER BY active_at DESC, s.id LIMIT ${FYP.pools.scene}`
 		)
 		.all<CandidateRow & { active_at: string }>(asOf, asOf, viewerId, viewerId, viewerId, asOf);
 	return rows.map((row) => ({
@@ -243,7 +245,7 @@ async function attachSignals(
 		})
 	);
 
-	// A follow within 48 hours of publishing counts as a response to the item.
+	// A follow soon after publishing counts as a response to the item.
 	const byAuthor = new Map<string, Candidate[]>();
 	for (const c of candidates) {
 		if (c.authorId) byAuthor.set(c.authorId, [...(byAuthor.get(c.authorId) ?? []), c]);
@@ -260,7 +262,7 @@ async function attachSignals(
 	for (const row of follows) {
 		const at = time(row.at);
 		for (const c of byAuthor.get(row.item_id) ?? []) {
-			if (at < c.createdAt || at - c.createdAt > 2 * DAY_MS) continue;
+			if (at < c.createdAt || at - c.createdAt > FYP.followWindowHours * HOUR_MS) continue;
 			c.engagements.push({
 				type: 'follow',
 				actor: row.actor,
@@ -312,7 +314,7 @@ async function attachSignals(
 		.all<{ target_type: string; target_id: string; reporters: number }>(
 			candidates.map((c) => c.id),
 			asOf,
-			iso(asOfMs - DAY_MS)
+			iso(asOfMs - FYP_GUARDS.reports.reporterAgeHours * HOUR_MS)
 		);
 	for (const row of reports) {
 		const c = byKey.get(`${row.target_type}:${row.target_id}`);
@@ -323,7 +325,7 @@ async function attachSignals(
 /** Built from social actions the viewer already took; nothing extra is stored about them. */
 async function loadViewer(db: Db, viewerId: string, asOfMs: number): Promise<ViewerContext> {
 	const asOf = iso(asOfMs);
-	const since = iso(asOfMs - 90 * DAY_MS);
+	const since = iso(asOfMs - FYP.interactionDays * DAY_MS);
 	const viewer = emptyViewer(viewerId);
 	const idSet = async (sql: string) =>
 		new Set((await db.prepare(sql).all<{ id: string }>(viewerId, asOf)).map((r) => r.id));

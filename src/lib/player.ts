@@ -29,6 +29,14 @@ export function formatTime(seconds: number): string {
 
 export type PlayOutcome = 'complete' | 'skip';
 
+/** What counts as finishing or skipping a track. */
+export const PLAY_OUTCOME = {
+	completeRatio: 0.85,
+	skipMinSeconds: 1,
+	skipMaxSeconds: 30,
+	skipMaxRatio: 0.25
+} as const;
+
 /**
  * Classify one listen from seconds actually heard (seeking does not count).
  * Anything between an early exit and a near-full listen is deliberately not reported.
@@ -36,6 +44,10 @@ export type PlayOutcome = 'complete' | 'skip';
 export function playOutcome(heardSeconds: number, durationSeconds: number): PlayOutcome | null {
 	if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || !(heardSeconds > 0)) return null;
 	const ratio = heardSeconds / durationSeconds;
-	if (ratio >= 0.85) return 'complete';
-	return heardSeconds >= 1 && heardSeconds < 30 && ratio < 0.25 ? 'skip' : null;
+	if (ratio >= PLAY_OUTCOME.completeRatio) return 'complete';
+	return heardSeconds >= PLAY_OUTCOME.skipMinSeconds &&
+		heardSeconds < PLAY_OUTCOME.skipMaxSeconds &&
+		ratio < PLAY_OUTCOME.skipMaxRatio
+		? 'skip'
+		: null;
 }

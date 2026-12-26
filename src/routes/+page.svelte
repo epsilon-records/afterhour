@@ -150,6 +150,7 @@
 					<a href={localizedFeedHref('timeline')}>{t(locale, 'home.feedTimeline')}</a>
 					{t(locale, 'home.forYouBody2Suffix')}
 				</p>
+				<p><a href={href('/how-it-works#for-you')}>{t(locale, 'home.forYouMore')}</a></p>
 			</details>
 		{/if}
 

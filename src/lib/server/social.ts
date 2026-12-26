@@ -15,7 +15,12 @@ import type {
 import { presenceFrom, withPresence } from '$lib/presence';
 import { isMoodRingTone } from '$lib/nowPlaying';
 import { buildPublicNowPlaying } from './nowPlaying';
-import { recordSignalEvent } from './signal';
+import {
+	lockSignal,
+	recordSignalEvent,
+	reverseSignalEvent,
+	type ReversibleSignalKind
+} from './signal';
 import { assertNotBlocked, isBlockedEitherWay, notBlockedSql } from './blocks';
 import { decodeTimelineCursor, type TimelineCursor } from './cursor';
 import { normalizeHandle } from './handles';
@@ -569,7 +574,8 @@ export async function createReply(
 	authorId: string,
 	input: { body: unknown; parentId?: string | null }
 ): Promise<string> {
-	await assertNotBlocked(db, authorId, await requirePostAuthor(db, postId));
+	const postAuthorId = await requirePostAuthor(db, postId);
+	await assertNotBlocked(db, authorId, postAuthorId);
 	const body = validateBody(input.body, 1000);
 	let parentId: string | null = null;
 	if (input.parentId) {
@@ -581,71 +587,66 @@ export async function createReply(
 		parentId = input.parentId;
 	}
 	const id = 'r_' + randomUUID();
-	await db
-		.prepare(
-			`INSERT INTO replies (id, post_id, author_id, parent_id, body, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`
-		)
-		.run(id, postId, authorId, parentId, body, nowIso());
-	await recordSignalEvent(db, {
-		userId: authorId,
-		actorId: authorId,
-		kind: 'reply_created',
-		refType: 'reply',
-		refId: id,
-		note: 'Replied to a post'
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				`INSERT INTO replies (id, post_id, author_id, parent_id, body, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?)`
+			)
+			.run(id, postId, authorId, parentId, body, nowIso());
+		await recordSignalEvent(tx, {
+			userId: authorId,
+			actorId: authorId,
+			postAuthorId,
+			kind: 'reply_created',
+			refType: 'reply',
+			refId: id,
+			note: 'Replied to a post'
+		});
 	});
 	return id;
 }
 
-export async function toggleEcho(db: Db, postId: string, userId: string): Promise<boolean> {
+/** Add or remove a mark on a post, together with the Signal it earns the post's author. */
+async function toggleMark(
+	db: Db,
+	mark: { table: 'echoes' | 'saves'; kind: ReversibleSignalKind; note: string },
+	postId: string,
+	userId: string
+): Promise<boolean> {
 	await enforceWriteLimit(db, 'like', userId);
 	const postAuthorId = await requirePostAuthor(db, postId);
-	const existing = await db
-		.prepare('SELECT 1 FROM echoes WHERE post_id = ? AND user_id = ?')
-		.get(postId, userId);
-	if (existing) {
-		await db.prepare('DELETE FROM echoes WHERE post_id = ? AND user_id = ?').run(postId, userId);
-		return false;
-	}
-	await assertNotBlocked(db, userId, postAuthorId);
-	await db
-		.prepare('INSERT INTO echoes (post_id, user_id, created_at) VALUES (?, ?, ?)')
-		.run(postId, userId, nowIso());
-	await recordSignalEvent(db, {
-		userId: postAuthorId,
-		actorId: userId,
-		kind: 'echo_received',
-		refType: 'post',
-		refId: postId,
-		note: 'Echoed a post'
+	return db.transaction(async (tx) => {
+		// Clicks on the same mark at the same time take turns here.
+		await lockSignal(tx, postAuthorId);
+		const { changes: removed } = await tx
+			.prepare(`DELETE FROM ${mark.table} WHERE post_id = ? AND user_id = ?`)
+			.run(postId, userId);
+		const event = { userId: postAuthorId, actorId: userId, kind: mark.kind, refId: postId };
+		if (removed) {
+			await reverseSignalEvent(tx, event);
+			return false;
+		}
+		await assertNotBlocked(tx, userId, postAuthorId);
+		await tx
+			.prepare(
+				`INSERT INTO ${mark.table} (post_id, user_id, created_at) VALUES (?, ?, ?)
+				 ON CONFLICT DO NOTHING`
+			)
+			.run(postId, userId, nowIso());
+		await recordSignalEvent(tx, { ...event, refType: 'post', note: mark.note });
+		return true;
 	});
-	return true;
+}
+
+export async function toggleEcho(db: Db, postId: string, userId: string): Promise<boolean> {
+	const mark = { table: 'echoes', kind: 'echo_received', note: 'Echoed a post' } as const;
+	return toggleMark(db, mark, postId, userId);
 }
 
 export async function toggleSave(db: Db, postId: string, userId: string): Promise<boolean> {
-	await enforceWriteLimit(db, 'like', userId);
-	const postAuthorId = await requirePostAuthor(db, postId);
-	const existing = await db
-		.prepare('SELECT 1 FROM saves WHERE post_id = ? AND user_id = ?')
-		.get(postId, userId);
-	if (existing) {
-		await db.prepare('DELETE FROM saves WHERE post_id = ? AND user_id = ?').run(postId, userId);
-		return false;
-	}
-	await assertNotBlocked(db, userId, postAuthorId);
-	await db
-		.prepare('INSERT INTO saves (post_id, user_id, created_at) VALUES (?, ?, ?)')
-		.run(postId, userId, nowIso());
-	await recordSignalEvent(db, {
-		userId: postAuthorId,
-		actorId: userId,
-		kind: 'save_received',
-		refType: 'post',
-		refId: postId,
-		note: 'Saved a post'
-	});
-	return true;
+	const mark = { table: 'saves', kind: 'save_received', note: 'Saved a post' } as const;
+	return toggleMark(db, mark, postId, userId);
 }
 
 export async function areFollowing(
@@ -1010,18 +1011,20 @@ export async function createWallPost(
 	if (!profile) throw new Error('Profile not found');
 	await assertNotBlocked(db, authorId, profileId);
 	const id = 'w_' + randomUUID();
-	await db
-		.prepare(
-			'INSERT INTO wall_posts (id, profile_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)'
-		)
-		.run(id, profileId, authorId, body, nowIso());
-	await recordSignalEvent(db, {
-		userId: profileId,
-		actorId: authorId,
-		kind: 'wall_post_received',
-		refType: 'wall',
-		refId: id,
-		note: 'Received a wall post'
+	await db.transaction(async (tx) => {
+		await tx
+			.prepare(
+				'INSERT INTO wall_posts (id, profile_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)'
+			)
+			.run(id, profileId, authorId, body, nowIso());
+		await recordSignalEvent(tx, {
+			userId: profileId,
+			actorId: authorId,
+			kind: 'wall_post_received',
+			refType: 'wall',
+			refId: id,
+			note: 'Received a wall post'
+		});
 	});
 	return id;
 }

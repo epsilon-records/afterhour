@@ -82,11 +82,21 @@ describe('Signal formula hook', () => {
 				refId: 'p1'
 			})
 		).toBe(0);
-		// another user's echo earns 1
+		// the owner's echo earns nothing
 		expect(
 			await recordSignalEvent(db, {
 				userId: 'a_mira',
 				actorId: 'u_nora',
+				kind: 'echo_received',
+				refType: 'post',
+				refId: 'p1'
+			})
+		).toBe(0);
+		// another user's echo earns 1
+		expect(
+			await recordSignalEvent(db, {
+				userId: 'a_mira',
+				actorId: 'u_dante',
 				kind: 'echo_received',
 				refType: 'post',
 				refId: 'p1'

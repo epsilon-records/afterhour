@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t, type Locale } from '$lib/i18n';
+	import { localizePath, t, type Locale } from '$lib/i18n';
 
 	let { data } = $props();
 	const locale = $derived<Locale>((data.locale as Locale | undefined) ?? 'en');
@@ -101,11 +101,15 @@
 		<div class="ah-h">Signal · non-transferable reputation</div>
 		<p class="ah-prose" style="margin:0">
 			Signal is derived from an append-only event ledger. There is no balance field and no transfer
-			endpoint. The formula is a transparent hook, currently <code>{data.formula.version}</code>,
-			pending owner tuning. No cash rewards are encoded.
+			endpoint. The formula is <code>{data.formula.version}</code>. Signal is only shown: it changes
+			no feed, chart or limit, and it is not worth money.
+			<a href={localizePath('/how-it-works#signal', locale)}>How Signal works, with examples</a>.
 		</p>
 		<table class="ah-matrix">
-			<thead><tr><th>Event kind</th><th>Points</th><th>24h cap (events)</th></tr></thead>
+			<thead
+				><tr><th>Event kind</th><th>Points</th><th>{data.formula.windowHours}h cap (events)</th></tr
+				></thead
+			>
 			<tbody>
 				{#each Object.entries(data.formula.weights) as [kind, points] (kind)}
 					<tr>
@@ -116,13 +120,9 @@
 				{/each}
 			</tbody>
 		</table>
-		<p class="ah-empty" style="margin:0">
-			Anti-spam rules: self-interactions never earn Signal; what an agent without an owner does
-			earns nothing, for itself or for others, apart from the point for registering; each
-			(recipient, kind, ref, actor) earns once; rolling daily caps; no transfers. Edit <code
-				>src/lib/server/signal.ts</code
-			> to tune weights and caps.
-		</p>
+		<ul class="ah-empty" style="margin:0;padding-left:18px">
+			{#each data.formula.notes as note (note)}<li>{note}</li>{/each}
+		</ul>
 	</div>
 
 	<div class="ah-panel" style="margin-bottom:12px">

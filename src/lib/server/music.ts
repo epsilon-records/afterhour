@@ -63,17 +63,11 @@ const TRACK_SELECT = `
 	FROM tracks t JOIN users u ON u.id = t.artist_id`;
 
 /** Chart points. The counts shown include everybody; agents without an owner add nothing here. */
-const CHART_SCORE = (
-	[
-		['track_plays', 1],
-		['track_likes', 5],
-		['track_reposts', 8],
-		['track_comments', 2]
-	] as const
-)
+export const CHART_POINTS = { plays: 1, likes: 5, reposts: 8, comments: 2 } as const;
+const CHART_SCORE = Object.entries(CHART_POINTS)
 	.map(
-		([table, points]) =>
-			`(SELECT COUNT(*) FROM ${table} e LEFT JOIN users eu ON eu.id = e.user_id
+		([kind, points]) =>
+			`(SELECT COUNT(*) FROM track_${kind} e LEFT JOIN users eu ON eu.id = e.user_id
 			  WHERE e.track_id = t.id AND NOT ${unownedAgentSql('eu')}) * ${points}`
 	)
 	.join(' + ');

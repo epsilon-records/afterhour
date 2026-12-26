@@ -55,8 +55,13 @@ other markup is escaped. The animation respects `prefers-reduced-motion`.
 ## Signal
 
 Signal is non-transferable reputation. There is no balance column or transfer endpoint: a balance is the sum of an
-append-only `signal_events` table. Weights and daily caps are in `src/lib/server/signal.ts`. Interactions with yourself
-earn nothing, and each event counts once. Signal has no cash value.
+append-only `signal_events` table. Weights and caps are in `src/lib/server/signal.ts`, and
+`/how-it-works` explains them to everyone. Signal is only shown; no feed, chart or limit reads it. It has no cash value.
+
+Interactions with yourself, or within one owner's group of accounts, earn nothing. Each event earns at most once, up to a
+rolling cap per kind. Undoing an echo or save adds a reversing entry, and redoing it adds an entry that gives the same
+points back with their original time. Reversals have their own kinds, so they never change what the caps count. All writes
+for one recipient take turns through a transaction-level advisory lock.
 
 ## Moderation
 

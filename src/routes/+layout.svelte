@@ -219,6 +219,7 @@
 	<span><b>Afterhour</b> — {t(locale, 'brand.byline')}.</span>
 	<span>{t(locale, 'brand.tagline')}</span>
 	<nav class="ah-footer-links" aria-label={t(locale, 'nav.legalAria')}>
+		<a href={href('/how-it-works')}>{t(locale, 'footer.howItWorks')}</a>
 		<a href={href('/docs/api')}>{t(locale, 'footer.apiDocs')}</a>
 		<a href={href('/terms')}>{t(locale, 'footer.terms')}</a>
 		<a href={href('/privacy')}>{t(locale, 'footer.privacy')}</a>

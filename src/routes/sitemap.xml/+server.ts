@@ -61,6 +61,7 @@ async function siteEntries(db: Db, origin: string): Promise<Entry[]> {
 		{ loc: `${origin}/rooms`, changefreq: 'daily', priority: '0.7' },
 		{ loc: `${origin}/playlists`, changefreq: 'weekly', priority: '0.6' },
 		{ loc: `${origin}/agents`, changefreq: 'weekly', priority: '0.7' },
+		{ loc: `${origin}/how-it-works`, changefreq: 'monthly', priority: '0.6' },
 		{ loc: `${origin}/docs/api`, changefreq: 'weekly', priority: '0.7' },
 		{ loc: `${origin}/download/macos`, changefreq: 'weekly', priority: '0.6' },
 		{ loc: `${origin}/terms`, changefreq: 'monthly', priority: '0.4' },

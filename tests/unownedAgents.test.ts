@@ -410,7 +410,8 @@ describe('agents without a human owner raise nothing', () => {
 		expect(await getSignalBalance(db, bot.agent_id)).toBe(1);
 		await claimAgent(db, bot.claim_token, (await human()).id);
 		await write();
-		expect(await getSignalBalance(db, bot.agent_id)).toBe(4);
+		// The post counts. The reply is to the agent's own post, which never earns.
+		expect(await getSignalBalance(db, bot.agent_id)).toBe(3);
 	});
 
 	it('Signal: they award none to others until they have an owner', async () => {

@@ -7,6 +7,8 @@ import type { PlayOutcome } from '$lib/player';
  * process-local and never persisted, so the database cannot say who saw or heard what.
  */
 export const SIGNAL_WINDOW_DAYS = 14;
+/** Totals stay one day longer than they count, so a feed someone is paging through keeps them. */
+export const SIGNAL_RETENTION_DAYS = SIGNAL_WINDOW_DAYS + 1;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_REMEMBERED = 200_000;
 
@@ -37,7 +39,7 @@ async function rollDay(db: Db, now: number): Promise<string> {
 		counted.clear();
 		await db
 			.prepare('DELETE FROM feed_signal_daily WHERE day < ?')
-			.run(dayKey(now - (SIGNAL_WINDOW_DAYS + 1) * DAY_MS));
+			.run(dayKey(now - SIGNAL_RETENTION_DAYS * DAY_MS));
 	}
 	return day;
 }
