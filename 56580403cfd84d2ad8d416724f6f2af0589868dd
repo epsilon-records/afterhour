@@ -1,0 +1,76 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "0c01f770-5b44-45e9-ac70-03261b667fc5",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 1,
+    "promptTextWithheld": true,
+    "previousSessionId": "b214627a-6d8a-4762-bdf4-114131769edb",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      }
+    ],
+    "tokensUsed": 49171,
+    "costUsd": 5.6833,
+    "durationMs": 1621570,
+    "linesAdded": 52,
+    "linesRemoved": 7,
+    "originUrl": "https://getorigin.io/sessions/0c01f770-5b44-45e9-ac70-03261b667fc5",
+    "timestamp": "2026-12-26T22:22:35.941Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "56580403cfd84d2ad8d416724f6f2af0589868dd",
+      "diff_stats": {
+        "lines_added": 52,
+        "lines_removed": 7
+      }
+    },
+    "attribution_level": "commit",
+    "recorded_at": "2026-12-26T22:22:35.941Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1738"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "session": {
+          "id": "0c01f770-5b44-45e9-ac70-03261b667fc5",
+          "reference_uri": "https://getorigin.io/sessions/0c01f770-5b44-45e9-ac70-03261b667fc5",
+          "started_at": "2026-12-26T21:55:34.196Z",
+          "duration_ms": 1621745,
+          "iterations": [
+            {
+              "index": 0,
+              "reference_uri": "https://getorigin.io/sessions/0c01f770-5b44-45e9-ac70-03261b667fc5?prompt=0"
+            }
+          ],
+          "prompt_count": 1,
+          "usage": {
+            "tokens": {
+              "input": 30,
+              "output": 49141,
+              "cache_read": 3370650,
+              "cache_write": 276933
+            },
+            "cost": {
+              "amount": "5.6833",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
