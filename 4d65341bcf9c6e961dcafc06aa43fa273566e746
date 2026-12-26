@@ -37,6 +37,21 @@
       "linesRemoved": 19,
       "openTodos": [],
       "promptTextWithheld": true
+    },
+    {
+      "sessionId": "b214627a-6d8a-4762-bdf4-114131769edb",
+      "agentSlug": "claude-code",
+      "model": "claude-opus-5-6",
+      "startedAt": "2026-12-26T20:26:29.460Z",
+      "endedAt": "2026-12-26T20:42:32.750Z",
+      "branch": "natehouk/review-34",
+      "summary": "The review of pull request 34 is finished: Changes needed. I posted it as [one comment](https://github.com/epsilon-records/afterhour/pull/34#issuecomment-8102772327) on commit `45fb2d746f9b73d4f20628148763e5f580b592ca`, which is still the head. I found nothing critical or high, and no security hole that is already live. Four medium problems should be fixed before publishing: 1. Key over plain http: a key from the environment or `--api-key` can be sent unencrypted to any `http://` addre...",
+      "filesChanged": [],
+      "promptCount": 1,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "openTodos": [],
+      "promptTextWithheld": true
     }
   ],
   "commits": [],
