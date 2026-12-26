@@ -4,8 +4,15 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_URL, cleanText, describeFailure, resolveSettings, safeJson } from '../src/cli.mjs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	DEFAULT_URL,
+	cleanText,
+	describeFailure,
+	resolveSettings,
+	safeJson,
+	saveConfig
+} from '../src/cli.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/afterhour.mjs', import.meta.url));
 const GUARD = new URL('./block-network.mjs', import.meta.url).href;
@@ -303,6 +310,40 @@ describe('address and key', () => {
 		if (process.platform !== 'win32') {
 			expect(fs.statSync(configFile).mode & 0o777).toBe(0o600);
 		}
+	});
+
+	it.each(['writeFileSync', 'fsyncSync', 'renameSync'])(
+		'keeps the old settings when saving fails in %s',
+		(step) => {
+			save({ baseUrl: url, apiKey: 'ah_agent_old' });
+			const before = fs.readFileSync(configFile, 'utf8');
+			const writeFile = fs.writeFileSync;
+			const spy = vi.spyOn(fs, step).mockImplementation((file) => {
+				// A full disk can leave part of the new text behind.
+				if (step === 'writeFileSync') writeFile(file, '{"apiKey":');
+				throw new Error('disk full');
+			});
+			try {
+				expect(() => saveConfig({ apiKey: 'ah_agent_new' }, configFile)).toThrow('disk full');
+				expect(spy).toHaveBeenCalledTimes(1);
+			} finally {
+				spy.mockRestore();
+			}
+			expect(fs.readFileSync(configFile, 'utf8')).toBe(before);
+			expect(fs.readdirSync(path.dirname(configFile))).toEqual(['config.json']);
+		}
+	);
+
+	it.each([true, false])('saves through a symbolic link (target exists: %s)', (exists) => {
+		const real = path.join(home, 'real.json');
+		const link = path.join(home, 'link.json');
+		if (exists) fs.writeFileSync(real, '{}', { mode: 0o644 });
+		fs.symlinkSync('real.json', link);
+		saveConfig({ apiKey: 'ah_agent_new' }, link);
+		expect(fs.readlinkSync(link)).toBe('real.json');
+		expect(JSON.parse(fs.readFileSync(real, 'utf8')).apiKey).toBe('ah_agent_new');
+		if (process.platform !== 'win32') expect(fs.statSync(real).mode & 0o777).toBe(0o600);
+		expect(fs.readdirSync(home).sort()).toEqual(['link.json', 'real.json']);
 	});
 
 	it('register still shows the key when it cannot be saved', async () => {

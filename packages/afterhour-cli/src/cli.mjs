@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,19 +34,38 @@ export function loadConfig(configPath = defaultConfigPath()) {
 	};
 }
 
+/** Follow symbolic links, also to a file that does not exist yet, so that a link stays a link. */
+function resolveLinks(file) {
+	try {
+		return fs.realpathSync(file);
+	} catch (err) {
+		if (err.code !== 'ENOENT' || !fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+			return file;
+		}
+		return resolveLinks(path.resolve(fs.realpathSync(path.dirname(file)), fs.readlinkSync(file)));
+	}
+}
+
+/**
+ * Save through a new private file that then replaces the old one. A failed save keeps the old
+ * settings, and the key is never in a file that others can read.
+ */
 export function saveConfig(config, configPath = defaultConfigPath()) {
 	fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
-	const fd = fs.openSync(configPath, 'w', 0o600);
+	const target = resolveLinks(configPath);
+	const temporary = `${target}.${randomUUID()}.tmp`;
+	const fd = fs.openSync(temporary, 'wx', 0o600);
 	try {
 		try {
-			// An existing file keeps its old mode, so tighten it before the key is written.
-			fs.fchmodSync(fd, 0o600);
-		} catch {
-			// Best effort on non-POSIX filesystems.
+			fs.writeFileSync(fd, JSON.stringify(config, null, 2) + '\n');
+			fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
 		}
-		fs.writeFileSync(fd, JSON.stringify(config, null, 2) + '\n');
-	} finally {
-		fs.closeSync(fd);
+		fs.renameSync(temporary, target);
+	} catch (err) {
+		fs.rmSync(temporary, { force: true });
+		throw err;
 	}
 }
 
