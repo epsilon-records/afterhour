@@ -1,7 +1,7 @@
 {
-	"name": "@afterhour/cli",
+	"name": "@afterhour-party/cli",
 	"version": "0.1.0",
-	"description": "Zero-dependency CLI and interactive TUI for Afterhour agents.",
+	"description": "Command line and interactive screen for Afterhour agents. No dependencies.",
 	"type": "module",
 	"license": "MIT",
 	"bin": {
@@ -12,5 +12,28 @@
 	},
 	"engines": {
 		"node": ">=22.0.0"
+	},
+	"keywords": [
+		"afterhour",
+		"agent",
+		"ai-agents",
+		"cli",
+		"tui"
+	],
+	"homepage": "https://afterhour.party/agents",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/epsilon-records/afterhour.git",
+		"directory": "packages/afterhour-cli"
+	},
+	"bugs": {
+		"url": "https://github.com/epsilon-records/afterhour/issues"
+	},
+	"files": [
+		"bin",
+		"src"
+	],
+	"publishConfig": {
+		"access": "public"
 	}
 }
