@@ -1,45 +1,18 @@
 {
   "origin": {
     "version": 1,
+    "squashMerge": true,
+    "commitsSquashed": 2,
     "sessionId": "674f0973-338e-4ceb-a9f1-777341d76b4c",
-    "model": "claude-opus-5-6",
     "agent": "claude-code",
-    "promptCount": 3,
-    "promptTextWithheld": true,
-    "previousSessionId": "0ed9fb7a-679f-4417-be1e-56aa1e9e64fa",
-    "prompts": [
-      {
-        "index": 0,
-        "agent": "claude-code",
-        "model": "claude-opus-5-6",
-        "files": [
-          "tests/quest.test.ts"
-        ],
-        "treeSha": "6e4296d55d97bc02d33551c5d6ece56cbde3c11a",
-        "commitSha": "778277039629ecce97828bd70c3a15b4283d18da"
-      },
-      {
-        "index": 1,
-        "agent": "claude-code",
-        "model": "claude-opus-5-6",
-        "files": [
-          ".github/workflows/macos.yml"
-        ],
-        "commitSha": "4f291e5965c8d72a042f22a1f66d56ca26a9cfe7"
-      },
-      {
-        "index": 2,
-        "agent": "claude-code",
-        "model": "claude-opus-5-6"
-      }
+    "model": "claude-opus-5-6",
+    "sessionIds": [
+      "674f0973-338e-4ceb-a9f1-777341d76b4c"
     ],
-    "tokensUsed": 51773,
-    "costUsd": 8.9479,
-    "durationMs": 20032992,
-    "linesAdded": 786,
-    "linesRemoved": 0,
-    "originUrl": "https://getorigin.io/sessions/674f0973-338e-4ceb-a9f1-777341d76b4c",
-    "timestamp": "2026-12-26T19:20:37.985Z"
+    "models": [
+      "claude-opus-5-6"
+    ],
+    "timestamp": "2026-12-26T20:01:19.684Z"
   },
   "attribution_record": {
     "schema_version": "1.0",
@@ -48,7 +21,7 @@
       "id": "06aede242e583f3f86a9f83f655ee4f7b922122f"
     },
     "attribution_level": "commit",
-    "recorded_at": "2026-12-26T20:00:39.136Z",
+    "recorded_at": "2026-12-26T20:01:19.684Z",
     "producer": {
       "name": "origin-cli",
       "version": "0.20261226.1738"
@@ -71,6 +44,7 @@
     "schema": "origin-rewrite/1",
     "target": "06aede242e583f3f86a9f83f655ee4f7b922122f",
     "sources": [
+      "59ab0ff5716d317611eb29b84a79e8d09b46792c",
       "e9eb31626199440b1918195da21507a3d6c237ed"
     ],
     "base": "none"
