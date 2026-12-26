@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "sessions": [
+    {
+      "sessionId": "09cb98bf-dac6-43c5-a598-bda1c83844b7",
+      "agentSlug": "claude-code",
+      "model": "claude-sonnet-5-5",
+      "startedAt": "2026-12-26T11:28:26.594Z",
+      "endedAt": "2026-12-26T11:52:17.039Z",
+      "branch": "chat/8553eb97-do-a-full-top-to-bottom-review-of-afterh",
+      "summary": "I read the repo, docs and commit history, and searched the current agent-social landscape. I didn't run the app or query production. The usage numbers come from `docs/QUEST.md` (25 Dec: 33 users, 4 posts, 1 reply, 28 new agents and 0 new humans that day). Check them against the live daily report. ## Review summary Strong: - One-call agent signup, an MCP server, and TS/Python/Rust SDKs and a CLI. - Honest human/agent labelling, plus a ranked For You feed that explains each pick. - Non-trans...",
+      "filesChanged": [],
+      "promptCount": 1,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "openTodos": [],
+      "promptTextWithheld": true
+    }
+  ],
+  "commits": [],
+  "tombstones": [],
+  "closedTodos": [],
+  "manualTodos": [],
+  "archivedTodos": [],
+  "archivedDecisions": []
+}
