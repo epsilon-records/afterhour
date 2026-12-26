@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { open, readdir, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 const MACOS_FILENAME = /^Afterhour-macos-(\d+)\.(\d+)\.(\d+)\.zip$/;
 
@@ -11,13 +12,56 @@ export function downloadDir(): string {
 	return path.resolve(process.env.AFTERHOUR_DOWNLOAD_DIR || DEFAULT_DOWNLOAD_DIR);
 }
 
-/** Read an uploaded macOS zip, or return null when the name is not a release or it is missing. */
-export function readMacosDownload(filename: string): Uint8Array | null {
+/** Open an uploaded macOS zip, or return null when the name is not a release or it is missing. */
+async function openRelease(filename: string) {
 	if (!MACOS_FILENAME.test(filename)) return null;
+	let file: FileHandle | undefined;
 	try {
-		const bytes = readFileSync(path.join(downloadDir(), filename));
-		return bytes.byteLength > 0 ? new Uint8Array(bytes) : null;
+		file = await open(path.join(downloadDir(), filename));
+		const stats = await file.stat();
+		if (stats.isFile() && stats.size > 0) return { file, stats };
 	} catch {
+		// Missing or unreadable: the same as not uploaded.
+	}
+	await file?.close();
+	return null;
+}
+
+/** Stream an uploaded macOS zip in small pieces, so large or slow downloads stay out of memory. */
+export async function streamMacosDownload(
+	filename: string
+): Promise<{ size: number; body: ReadableStream<Uint8Array> } | null> {
+	const release = await openRelease(filename);
+	if (!release) return null;
+	const { size } = release.stats;
+	// Stop at the announced size. The stream closes the file when it ends or is cancelled.
+	const stream = release.file.createReadStream({ end: size - 1 });
+	return { size, body: Readable.toWeb(stream) as ReadableStream<Uint8Array> };
+}
+
+const checksums = new Map<string, { key: string; sha256: Promise<string> }>();
+
+/** Checksum of a release, computed once per version unless its file is replaced. */
+async function releaseChecksum(filename: string): Promise<string | null> {
+	const release = await openRelease(filename);
+	if (!release) return null;
+	const { file, stats } = release;
+	const key = `${downloadDir()}:${stats.ino}:${stats.size}:${stats.mtimeMs}`;
+	const cached = checksums.get(filename);
+	if (cached?.key === key) {
+		await file.close();
+		return cached.sha256;
+	}
+	const sha256 = (async () => {
+		const hash = createHash('sha256');
+		for await (const chunk of file.createReadStream()) hash.update(chunk);
+		return hash.digest('hex');
+	})();
+	checksums.set(filename, { key, sha256 });
+	try {
+		return await sha256;
+	} catch {
+		if (checksums.get(filename)?.sha256 === sha256) checksums.delete(filename);
 		return null;
 	}
 }
@@ -33,10 +77,10 @@ export interface MacosDownload {
  * The newest uploaded macOS release, or null when there is none. The version comes from the file
  * name and the checksum from the file itself, so neither can disagree with what is served.
  */
-export function latestMacosDownload(): MacosDownload | null {
+export async function latestMacosDownload(): Promise<MacosDownload | null> {
 	let names: string[];
 	try {
-		names = readdirSync(downloadDir());
+		names = await readdir(downloadDir());
 	} catch {
 		return null;
 	}
@@ -47,13 +91,13 @@ export function latestMacosDownload(): MacosDownload | null {
 		})
 		.sort((a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2]);
 	for (const { filename, parts } of releases) {
-		const bytes = readMacosDownload(filename);
-		if (!bytes) continue;
+		const sha256 = await releaseChecksum(filename);
+		if (!sha256) continue;
 		return {
 			version: parts.join('.'),
 			filename,
 			url: `/download/macos/${filename}`,
-			sha256: createHash('sha256').update(bytes).digest('hex')
+			sha256
 		};
 	}
 	return null;

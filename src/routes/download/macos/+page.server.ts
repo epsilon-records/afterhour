@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ url }) => {
 				])
 			]
 		}),
-		download: latestMacosDownload(),
+		download: await latestMacosDownload(),
 		sourceUrl: 'https://github.com/epsilon-records/afterhour/tree/main/desktop/macos'
 	};
 };

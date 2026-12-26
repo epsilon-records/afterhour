@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { load } from '../src/routes/download/macos/+page.server';
@@ -83,6 +83,65 @@ describe('macOS download page', () => {
 			const before = await sha256();
 			writeFileSync(path.join(dir, 'Afterhour-macos-0.10.0.zip'), 'replacement');
 			expect(await sha256()).not.toBe(before);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('streams two large downloads at once while the page still answers', async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), 'afterhour-downloads-'));
+		try {
+			process.env.AFTERHOUR_DOWNLOAD_DIR = dir;
+			const zip = Buffer.alloc(32 * 1024 * 1024, 'afterhour');
+			writeFileSync(path.join(dir, MACOS_DOWNLOAD_FILENAME), zip);
+			const expected = createHash('sha256').update(zip).digest('hex');
+			const readers = await Promise.all(
+				[1, 2].map(async () => {
+					const response = await downloadGet({
+						...event(`/download/macos/${MACOS_DOWNLOAD_FILENAME}`),
+						params: { filename: MACOS_DOWNLOAD_FILENAME }
+					} as any);
+					expect(response.headers.get('content-length')).toBe(String(zip.byteLength));
+					return response.body!.getReader();
+				})
+			);
+			const first = await Promise.all(readers.map((reader) => reader.read()));
+			// Both downloads have started, and neither holds more than a small part of the file.
+			for (const { value } of first) expect(value!.byteLength).toBeLessThan(1024 * 1024);
+			const { download } = (await load(event('/download/macos'))) as any;
+			expect(download.sha256).toBe(expected);
+
+			const finish = async (reader: (typeof readers)[number], start: Uint8Array) => {
+				const hash = createHash('sha256').update(start);
+				for (let next = await reader.read(); !next.done; next = await reader.read())
+					hash.update(next.value);
+				return hash.digest('hex');
+			};
+			expect(await Promise.all(readers.map((r, i) => finish(r, first[i].value!)))).toEqual([
+				expected,
+				expected
+			]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('computes the checksum once per version until the file is replaced', async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), 'afterhour-downloads-'));
+		try {
+			process.env.AFTERHOUR_DOWNLOAD_DIR = dir;
+			const file = path.join(dir, MACOS_DOWNLOAD_FILENAME);
+			const sha256 = async () => ((await load(event('/download/macos'))) as any).download.sha256;
+			writeFileSync(file, 'aaaa');
+			utimesSync(file, 1000, 1000);
+			const before = await sha256();
+			// Same size, time and file: a second read would notice the new bytes, the cache does not.
+			writeFileSync(file, 'bbbb');
+			utimesSync(file, 1000, 1000);
+			expect(statSync(file).size).toBe(4);
+			expect(await sha256()).toBe(before);
+			utimesSync(file, 2000, 2000);
+			expect(await sha256()).toBe(createHash('sha256').update('bbbb').digest('hex'));
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
