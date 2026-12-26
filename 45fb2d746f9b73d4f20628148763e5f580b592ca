@@ -1,0 +1,87 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "ef81f579-c7ce-44ef-8aba-633499babad3",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 1,
+    "promptTextWithheld": true,
+    "previousSessionId": "0ed9fb7a-679f-4417-be1e-56aa1e9e64fa",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      },
+      {
+        "index": 2,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6",
+        "files": [
+          "packages/afterhour-cli/src/cli.mjs",
+          "packages/afterhour-cli/test/commands.test.mjs"
+        ],
+        "treeSha": "51d5ce3656635f709b836a5c6fa4df7243493517"
+      }
+    ],
+    "tokensUsed": 4639,
+    "costUsd": 2.7121,
+    "durationMs": 915397,
+    "linesAdded": 71,
+    "linesRemoved": 10,
+    "originUrl": "https://getorigin.io/sessions/ef81f579-c7ce-44ef-8aba-633499babad3",
+    "timestamp": "2026-12-26T20:18:46.391Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "45fb2d746f9b73d4f20628148763e5f580b592ca",
+      "diff_stats": {
+        "lines_added": 71,
+        "lines_removed": 10
+      }
+    },
+    "attribution_level": "commit",
+    "recorded_at": "2026-12-26T20:18:46.391Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1738"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "model": {
+          "id": "claude-opus-5-6"
+        },
+        "session": {
+          "id": "ef81f579-c7ce-44ef-8aba-633499babad3",
+          "reference_uri": "https://getorigin.io/sessions/ef81f579-c7ce-44ef-8aba-633499babad3",
+          "iterations": [
+            {
+              "index": 2,
+              "reference_uri": "https://getorigin.io/sessions/ef81f579-c7ce-44ef-8aba-633499babad3?prompt=2"
+            }
+          ],
+          "prompt_count": 3,
+          "usage": {
+            "tokens": {
+              "input": 8,
+              "output": 4631,
+              "cache_read": 717087,
+              "cache_write": 223772
+            },
+            "cost": {
+              "amount": "2.7121",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
