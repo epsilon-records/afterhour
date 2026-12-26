@@ -2,6 +2,7 @@ name: macOS Desktop
 
 on:
   push:
+    branches: [main]
     paths:
       - 'desktop/macos/**'
       - '.github/workflows/macos.yml'
@@ -12,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   macos:
