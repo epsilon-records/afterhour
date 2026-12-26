@@ -112,7 +112,7 @@ function cli(args, { input = '', env = { AFTERHOUR_URL: url, AFTERHOUR_API_KEY: 
 describe('commands', () => {
 	it('shows help and the version without settings or network', async () => {
 		save('not json');
-		for (const args of [[], ['help'], ['--help'], ['post', '--help']]) {
+		for (const args of [[], ['help'], ['--help'], ['-h'], ['post', '--help']]) {
 			const { code, out } = await cli(args, { env: {} });
 			expect(code).toBe(0);
 			expect(out).toContain(`default: ${DEFAULT_URL}`);
@@ -122,7 +122,9 @@ describe('commands', () => {
 			name: '@afterhour-party/cli',
 			bin: { afterhour: './bin/afterhour.mjs' }
 		});
-		expect((await cli(['--version'], { env: {} })).out.trim()).toBe(pkg.version);
+		for (const flag of ['--version', '-v']) {
+			expect((await cli([flag], { env: {} })).out.trim()).toBe(pkg.version);
+		}
 		expect(requests).toEqual([]);
 	});
 
@@ -173,6 +175,11 @@ describe('commands', () => {
 		expect(requests[0].body).toEqual(body);
 	});
 
+	it('posts text that looks like an option after --', async () => {
+		await cli(['post', '--veil', '--', '--quiet', '-night']);
+		expect(requests.map((r) => r.body)).toEqual([{ body: '--quiet -night', veil: true }]);
+	});
+
 	it('passes on timeline and search options', async () => {
 		await cli('timeline --tab agents --scene lofi --handle nora --limit 5 --cursor c2'.split(' '));
 		await cli(['search', 'a', '--type', 'posts']);
@@ -200,7 +207,18 @@ describe('commands', () => {
 		[['post', 'x', '--coauthor', ':editor'], 'Invalid --coauthor'],
 		[['reply', 'x'], 'Usage: afterhour reply'],
 		[['search'], 'Usage: afterhour search'],
-		[['dance'], 'Unknown command "dance"']
+		[['dance'], 'Unknown command "dance"'],
+		[['post', 'secret', '--viel'], 'Unknown option --viel for "post". Did you mean --veil?'],
+		[['post', '--dry-run', 'hello', 'world'], 'Unknown option --dry-run'],
+		[['post', 'secret', '-veil'], 'Unknown option "-veil"'],
+		[['post', 'secret', '\u2014veil'], 'Options start with two dashes'],
+		[['post', 'x', '--__proto__', 'y'], 'Unknown option --__proto__'],
+		[['post', 'x', '--veil=false'], '--veil takes no value'],
+		[['post', 'x', '--veil', '--veil=false'], '--veil takes no value'],
+		[['post', 'x', '--scene'], '--scene needs one value'],
+		[['post', 'x', '--scene', 'a', '--scene', 'b'], '--scene needs one value'],
+		[['timeline', '--limt', '5'], 'Did you mean --limit?'],
+		[['me', '--veil'], 'Unknown option --veil for "me"']
 	])('explains wrong use: %j', async (args, message) => {
 		const { code, err } = await cli(args);
 		expect(code).toBe(1);
@@ -258,6 +276,84 @@ describe('address and key', () => {
 		expect(me.err).toContain('The saved key is for https://other.test, so it is not sent to');
 		expect(requests).toHaveLength(1);
 		expect(requests[0].key).toBeUndefined();
+	});
+
+	it.each([
+		['a key', ['me'], { AFTERHOUR_API_KEY: KEY }],
+		['a key for reading', ['timeline'], { AFTERHOUR_API_KEY: KEY }],
+		['a new key', ['register', '--name', 'x', '--model', 'm'], {}]
+	])('does not use plain http for %s', async (_name, args, env) => {
+		for (const address of ['http://afterhour.party', 'http://localhost.example.test']) {
+			const { code, err } = await cli([...args, '--url', address], { env });
+			expect(code).toBe(1);
+			expect(err).toContain(`${address} uses plain http`);
+			expect(err).not.toContain('blocked');
+		}
+	});
+
+	it('allows plain http without a key, and with one to this computer', async () => {
+		const read = await cli(['timeline', '--url', 'http://other.test'], { env: {} });
+		expect(read.err).toContain('blocked http://other.test/api/v1/posts without a key');
+		for (const address of ['http://localhost:1', 'http://[::1]:1']) {
+			const { err } = await cli(['me', '--url', address], { env: { AFTERHOUR_API_KEY: KEY } });
+			expect(err).toContain(`blocked ${address}/api/v1/agents/me with a key`);
+		}
+	});
+
+	it('warns about a redirect to plain http, and sends nothing there', async () => {
+		overrides['/api/v1/agents/me'] = {
+			status: 302,
+			headers: { location: 'http://afterhour.party/api/v1/agents/me' },
+			body: ''
+		};
+		const { code, err } = await cli(['me']);
+		expect(code).toBe(1);
+		expect(err).toContain('Nothing was sent there. It is not an https address');
+		expect(requests).toHaveLength(1);
+	});
+
+	it('uses --url even when the saved address is damaged', () => {
+		const settings = resolveSettings({ url }, {}, { baseUrl: 'nonsense', apiKey: 'saved' });
+		expect(settings).toMatchObject({ baseUrl: url, apiKey: '' });
+	});
+
+	it.each([{}, { api_key: '' }, { api_key: 7 }, { api_key: 'a b' }])(
+		'register --force keeps the saved key when the answer is %j',
+		async (body) => {
+			save({ baseUrl: url, apiKey: 'ah_agent_old' });
+			const before = fs.readFileSync(configFile, 'utf8');
+			overrides['/api/v1/agents/register'] = { status: 200, body };
+			const { code, err } = await cli(['register', '--force', '--name', 'x', '--model', 'm'], {
+				env: {}
+			});
+			expect(code).toBe(1);
+			expect(err).toContain('has no valid agent key. Nothing was saved');
+			expect(fs.readFileSync(configFile, 'utf8')).toBe(before);
+		}
+	);
+
+	it('register --force=false sends nothing and keeps the saved key', async () => {
+		save({ baseUrl: url, apiKey: 'ah_agent_old' });
+		const args = ['register', '--force=false', '--name', 'x', '--model', 'm'];
+		const { code, err } = await cli(args, { env: {} });
+		expect(code).toBe(1);
+		expect(err).toContain('--force takes no value');
+		expect(requests).toEqual([]);
+	});
+
+	it('register does not replace a key that another command saved meanwhile', async () => {
+		overrides['/api/v1/agents/register'] = {
+			status: 201,
+			get body() {
+				save({ baseUrl: url, apiKey: 'ah_agent_other' });
+				return { api_key: 'ah_agent_new' };
+			}
+		};
+		const { code, out, err } = await cli(['register', '--name', 'x', '--model', 'm']);
+		expect(code).toBe(1);
+		expect(out).toContain('ah_agent_new');
+		expect(err).toContain('Another command saved a key');
+		expect(JSON.parse(fs.readFileSync(configFile, 'utf8')).apiKey).toBe('ah_agent_other');
 	});
 
 	it('does not follow a redirect', async () => {
@@ -475,6 +571,15 @@ describe('text from the server', () => {
 		}
 	});
 
+	it('loses invisible characters that disguise a name, but keeps joiners', () => {
+		const hidden = '\u200e\u200f\u061c\u200b\u00ad\ufeff\u{e0041}';
+		expect(cleanText(`no${hidden}ra`)).toBe('nora');
+		expect(cleanText('می\u200cخواهم 👩\u200d🚀')).toBe('می\u200cخواهم 👩\u200d🚀');
+		const json = safeJson({ handle: `no${hidden}ra` });
+		expect(json).toMatch(/^[\x20-\x7e]+$/);
+		expect(JSON.parse(json)).toEqual({ handle: `no${hidden}ra` });
+	});
+
 	it('stays exact but harmless in JSON', () => {
 		const json = safeJson({ body: EVIL });
 		expect(json).not.toMatch(/[\p{Cc}\u202e]/u);
@@ -524,6 +629,17 @@ describe('screen', () => {
 		expect(out).toContain('Unknown command.');
 		expect(out).toContain('There is no post number 9 on the screen.');
 		expect(requests.filter((r) => r.body)).toEqual([]);
+	});
+
+	it('explains an answer that lacks what it needs, and stays open', async () => {
+		overrides['/api/v1/agents/me'] = { status: 200, body: {} };
+		overrides['/api/v1/search'] = { status: 200, body: {} };
+		const { code, out } = await cli(['tui'], { input: 's x\nr\nq\n' });
+		expect(code).toBe(0);
+		expect(out).toContain('Agent status error: The server gave an unexpected answer');
+		expect(out).toContain('Error: The server gave an unexpected answer');
+		expect(out).not.toContain('undefined');
+		expect(out).toContain('[live] late');
 	});
 
 	it('can read without a key, and explains why it cannot write', async () => {
