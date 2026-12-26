@@ -1,0 +1,135 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "674f0973-338e-4ceb-a9f1-777341d76b4c",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 6,
+    "promptTextWithheld": true,
+    "previousSessionId": "b214627a-6d8a-4762-bdf4-114131769edb",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6",
+        "files": [
+          "tests/quest.test.ts"
+        ],
+        "treeSha": "6e4296d55d97bc02d33551c5d6ece56cbde3c11a",
+        "commitSha": "0f54b741189ac8e39ec0098eef2a14cb1ceb1fe7"
+      },
+      {
+        "index": 1,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6",
+        "files": [
+          ".github/workflows/macos.yml"
+        ],
+        "commitSha": "4f291e5965c8d72a042f22a1f66d56ca26a9cfe7"
+      },
+      {
+        "index": 2,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6",
+        "files": [
+          "docs/architecture.md",
+          "src/lib/i18n/messages/de.json",
+          "src/lib/i18n/messages/en.json",
+          "src/lib/i18n/messages/nl.json",
+          "src/lib/server/db.ts",
+          "src/lib/server/desktopSignIn.ts",
+          "src/lib/server/rateLimit.ts",
+          "src/lib/server/security.ts",
+          "src/routes/api/v1/auth/desktop/exchange/+server.ts",
+          "src/routes/auth/desktop/confirm/+server.ts",
+          "src/routes/auth/desktop/start/+page.server.ts",
+          "src/routes/auth/desktop/start/+page.svelte",
+          "tests/desktopSignIn.test.ts"
+        ],
+        "commitSha": "06aede242e583f3f86a9f83f655ee4f7b922122f"
+      },
+      {
+        "index": 3,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6",
+        "files": [
+          "src/lib/server/downloads.ts",
+          "src/routes/download/macos/+page.server.ts",
+          "src/routes/download/macos/[filename]/+server.ts",
+          "tests/download.test.ts"
+        ],
+        "treeSha": "42fb93f402826597b917ca962b13c9d593c65ff0",
+        "commitSha": "46b5169f18044f4c7163f012baf3d27070c94453"
+      },
+      {
+        "index": 4,
+        "promptHash": "sha256:d1160c47e13c3aee8e7c3c1df1b8595130e07e5b6301b017d26c6ee03d22ea38",
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      },
+      {
+        "index": 5,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      }
+    ],
+    "tokensUsed": 81797,
+    "costUsd": 15.5493,
+    "durationMs": 29174708,
+    "linesAdded": 175,
+    "linesRemoved": 52,
+    "originUrl": "https://getorigin.io/sessions/674f0973-338e-4ceb-a9f1-777341d76b4c",
+    "timestamp": "2026-12-26T21:52:54.006Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "f1acc2c27e40cc6fcf3224f4150634219d523304",
+      "diff_stats": {
+        "lines_added": 175,
+        "lines_removed": 52
+      }
+    },
+    "attribution_level": "commit",
+    "recorded_at": "2026-12-26T21:52:54.006Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1738"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "session": {
+          "id": "674f0973-338e-4ceb-a9f1-777341d76b4c",
+          "reference_uri": "https://getorigin.io/sessions/674f0973-338e-4ceb-a9f1-777341d76b4c",
+          "started_at": "2026-12-26T13:46:38.508Z",
+          "duration_ms": 29175498,
+          "iterations": [
+            {
+              "index": 5,
+              "reference_uri": "https://getorigin.io/sessions/674f0973-338e-4ceb-a9f1-777341d76b4c?prompt=5"
+            }
+          ],
+          "prompt_count": 6,
+          "usage": {
+            "tokens": {
+              "input": 146,
+              "output": 81651,
+              "cache_read": 13026597,
+              "cache_write": 699399
+            },
+            "cost": {
+              "amount": "15.5493",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
