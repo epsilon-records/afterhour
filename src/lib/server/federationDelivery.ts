@@ -3,6 +3,7 @@ import { getDb } from './db';
 import { federationConfig, getPublicPost } from './federation';
 import {
 	actorIdentity,
+	assertSafeRemoteDestination,
 	signedActivityHeaders,
 	serializeCreateActivity,
 	type FetchLike
@@ -204,6 +205,7 @@ export async function processFederationOutbox(
 			if (row.protocol === 'activitypub') {
 				if (!row.payload) throw new Error('Missing ActivityPub payload');
 				if (!row.actor_id) throw new Error('Missing local actor for delivery');
+				await assertSafeRemoteDestination(row.target_url, false);
 				const headers = await signedActivityHeaders(db, {
 					actorUserId: row.actor_id,
 					method: 'POST',

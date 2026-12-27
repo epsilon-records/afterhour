@@ -1,4 +1,6 @@
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import type { Db } from './db';
 import type { PostView, Profile } from '$lib/types';
 import { StatusError } from './errors';
@@ -18,6 +20,8 @@ import {
 import { enqueueFederationDelivery } from './federationQueue';
 
 export const ACTIVITY_PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
+export const MAX_REMOTE_ACTOR_BYTES = 256 * 1024;
+export const REMOTE_ACTOR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -152,11 +156,60 @@ export async function serializeActorWithKey(
 	});
 }
 
-function assertSafeRemoteUrl(raw: string, allowPrivateHosts = false): URL {
-	const allowPrivate =
+function allowPrivateDestinations(allowPrivateHosts = false): boolean {
+	return (
 		allowPrivateHosts ||
 		process.env.NODE_ENV !== 'production' ||
-		process.env.AFTERHOUR_FEDERATION_ALLOW_PRIVATE_HOSTS === 'true';
+		process.env.AFTERHOUR_FEDERATION_ALLOW_PRIVATE_HOSTS === 'true'
+	);
+}
+
+function normalizeHostname(raw: string): string {
+	const host = raw.trim().toLowerCase();
+	return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+}
+
+function isPrivateAddress(address: string): boolean {
+	const host = normalizeHostname(address);
+	if (
+		host === 'localhost' ||
+		host.endsWith('.localhost') ||
+		host.endsWith('.local') ||
+		host.endsWith('.internal')
+	) {
+		return true;
+	}
+	if (isIP(host) === 4) {
+		const octets = host.split('.').map(Number);
+		const [a, b] = octets;
+		return (
+			octets.some((n) => n < 0 || n > 255) ||
+			a === 0 ||
+			a === 10 ||
+			a === 127 ||
+			(a === 169 && b === 254) ||
+			(a === 172 && b >= 16 && b <= 31) ||
+			(a === 192 && b === 168)
+		);
+	}
+	if (isIP(host) === 6) {
+		const compressed = host.split('%')[0];
+		if (compressed === '::1' || compressed === '::') return true;
+		if (
+			compressed.startsWith('fc') ||
+			compressed.startsWith('fd') ||
+			compressed.startsWith('fe80')
+		) {
+			return true;
+		}
+		const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(compressed);
+		if (mappedDotted) return isPrivateAddress(mappedDotted[1]);
+		if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(compressed)) return true;
+	}
+	return false;
+}
+
+function assertSafeRemoteUrl(raw: string, allowPrivateHosts = false): URL {
 	let url: URL;
 	try {
 		url = new URL(raw);
@@ -166,41 +219,69 @@ function assertSafeRemoteUrl(raw: string, allowPrivateHosts = false): URL {
 	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
 		throw new StatusError('Federation URL must use http or https', 400);
 	}
-	if (url.username || url.password)
+	if (url.username || url.password) {
 		throw new StatusError('Federation URL must not include credentials', 400);
-	if (!allowPrivate) {
-		const host = url.hostname.toLowerCase();
-		const isPrivateName =
-			host === 'localhost' ||
-			host.endsWith('.localhost') ||
-			host.endsWith('.local') ||
-			host.endsWith('.internal');
-		const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-		let isPrivateIp = false;
-		if (ipv4) {
-			const octets = ipv4.slice(1).map(Number);
-			const [a, b] = octets;
-			isPrivateIp =
-				octets.some((n) => n > 255) ||
-				a === 10 ||
-				a === 127 ||
-				(a === 169 && b === 254) ||
-				(a === 172 && b >= 16 && b <= 31) ||
-				(a === 192 && b === 168) ||
-				a === 0;
-		} else if (host.includes(':')) {
-			isPrivateIp =
-				host === '::1' ||
-				host === '::' ||
-				host.startsWith('fc') ||
-				host.startsWith('fd') ||
-				host.startsWith('fe80');
-		}
-		if (isPrivateName || isPrivateIp) {
-			throw new StatusError('Federation URL must not target a private address', 400);
-		}
+	}
+	if (!allowPrivateDestinations(allowPrivateHosts) && isPrivateAddress(url.hostname)) {
+		throw new StatusError('Federation URL must not target a private address', 400);
 	}
 	return url;
+}
+
+/** Validate an outbound federation destination, including DNS resolution in production. */
+export async function assertSafeRemoteDestination(
+	raw: string,
+	allowPrivateHosts = false
+): Promise<URL> {
+	const url = assertSafeRemoteUrl(raw, allowPrivateHosts);
+	if (allowPrivateDestinations(allowPrivateHosts)) return url;
+	const host = normalizeHostname(url.hostname);
+	if (isIP(host)) return url;
+	let addresses: { address: string }[];
+	try {
+		addresses = await lookup(host, { all: true, verbatim: true });
+	} catch {
+		throw new StatusError('Federation URL could not be resolved', 502);
+	}
+	if (!addresses.length || addresses.some((entry) => isPrivateAddress(entry.address))) {
+		throw new StatusError('Federation URL resolves to a private address', 400);
+	}
+	return url;
+}
+
+async function readLimitedResponseText(res: Response, maxBytes: number): Promise<string> {
+	if (!res.body) {
+		const text = await res.text();
+		if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+			throw new StatusError('Remote actor document too large', 502);
+		}
+		return text;
+	}
+	const reader = res.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel().catch(() => undefined);
+				throw new StatusError('Remote actor document too large', 502);
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	const out = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return new TextDecoder().decode(out);
 }
 
 export async function upsertRemoteActor(
@@ -293,8 +374,7 @@ export async function fetchRemoteActor(
 	actorId: string,
 	deps: FederationDeps = {}
 ): Promise<RemoteActorRow> {
-	const allowPrivate = Boolean(deps.allowPrivateHosts);
-	const url = assertSafeRemoteUrl(actorId, allowPrivate);
+	const url = await assertSafeRemoteDestination(actorId, deps.allowPrivateHosts);
 	const fetchImpl = deps.fetch ?? globalThis.fetch;
 	const res = await fetchImpl(url.toString(), {
 		method: 'GET',
@@ -305,11 +385,30 @@ export async function fetchRemoteActor(
 		redirect: 'error',
 		signal: AbortSignal.timeout(8000)
 	});
-	if (!res.ok) throw new StatusError(`Remote actor fetch failed (${res.status})`, 502);
-	const doc = (await res.json()) as Record<string, unknown>;
+	if (!res.ok) {
+		await res.body?.cancel().catch(() => undefined);
+		throw new StatusError(`Remote actor fetch failed (${res.status})`, 502);
+	}
+	const text = await readLimitedResponseText(res, MAX_REMOTE_ACTOR_BYTES);
+	let doc: Record<string, unknown>;
+	try {
+		const parsed = JSON.parse(text);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			throw new Error('not an object');
+		}
+		doc = parsed as Record<string, unknown>;
+	} catch {
+		throw new StatusError('Remote actor document is not valid JSON', 502);
+	}
 	const input = parseRemoteActorDocument(doc, actorId);
-	assertSafeRemoteUrl(input.inbox, allowPrivate);
-	if (input.shared_inbox) assertSafeRemoteUrl(input.shared_inbox, allowPrivate);
+	// A document fetched from URL A may not claim authority over actor B and overwrite its cache.
+	if (input.id !== actorId) {
+		throw new StatusError('Remote actor document id does not match requested actor', 502);
+	}
+	await assertSafeRemoteDestination(input.inbox, deps.allowPrivateHosts);
+	if (input.shared_inbox) {
+		await assertSafeRemoteDestination(input.shared_inbox, deps.allowPrivateHosts);
+	}
 	return await upsertRemoteActor(db, input, deps.now ?? new Date());
 }
 
@@ -326,33 +425,35 @@ export async function resolveRemoteActor(
 export async function resolveRemotePublicKey(
 	db: Db,
 	keyId: string,
-	deps: FederationDeps = {}
+	deps: FederationDeps = {},
+	forceRefresh = false
 ): Promise<string | null> {
 	const actorId = keyId.split('#')[0];
 	const cached = await getCachedRemoteActor(db, actorId);
-	if (cached) {
-		if (!cached.public_key_id || cached.public_key_id === keyId || cached.public_key_pem) {
-			if (cached.public_key_pem && (!cached.public_key_id || cached.public_key_id === keyId)) {
-				return cached.public_key_pem;
-			}
-		}
+	const keyMatches = !cached || !cached.public_key_id || cached.public_key_id === keyId;
+	const fresh = cached && Date.now() - Date.parse(cached.fetched_at) < REMOTE_ACTOR_CACHE_TTL_MS;
+	if (!forceRefresh && cached?.public_key_pem && keyMatches && fresh) {
+		return cached.public_key_pem;
 	}
 	try {
 		const fetched = await fetchRemoteActor(db, actorId, deps);
 		if (fetched.public_key_pem && (!fetched.public_key_id || fetched.public_key_id === keyId)) {
 			return fetched.public_key_pem;
 		}
-		return fetched.public_key_pem;
+		return cached?.public_key_pem ?? fetched.public_key_pem;
 	} catch {
-		return null;
+		return cached?.public_key_pem ?? null;
 	}
 }
 
 export function createSignatureKeyResolver(
 	db: Db,
-	deps: FederationDeps = {}
+	deps: FederationDeps = {},
+	forceRefresh = false
 ): SignatureKeyResolver {
-	return async (keyId) => ({ publicKeyPem: await resolveRemotePublicKey(db, keyId, deps) });
+	return async (keyId) => ({
+		publicKeyPem: await resolveRemotePublicKey(db, keyId, deps, forceRefresh)
+	});
 }
 
 export async function verifyInboxRequest(
@@ -365,14 +466,32 @@ export async function verifyInboxRequest(
 		deps?: FederationDeps;
 	}
 ) {
-	return await verifyHttpSignature({
+	const deps = input.deps ?? {};
+	let result = await verifyHttpSignature({
 		method: input.method,
 		url: input.url,
 		headers: input.headers,
 		body: input.body,
-		keyResolver: createSignatureKeyResolver(db, input.deps ?? {}),
-		now: input.deps?.now
+		keyResolver: createSignatureKeyResolver(db, deps, false),
+		now: deps.now
 	});
+	// A remote actor may rotate keys while keeping the same keyId; retry once with a fresh fetch.
+	if (
+		!result.ok &&
+		result.reason === 'invalid_signature' &&
+		result.keyId &&
+		(deps.fetch || !process.env.VITEST)
+	) {
+		result = await verifyHttpSignature({
+			method: input.method,
+			url: input.url,
+			headers: input.headers,
+			body: input.body,
+			keyResolver: createSignatureKeyResolver(db, deps, true),
+			now: deps.now
+		});
+	}
+	return result;
 }
 
 function asString(value: unknown): string | null {
@@ -443,7 +562,8 @@ async function localUserByInReplyTo(
 		(await db
 			.prepare(
 				`SELECT u.id, u.handle, u.kind FROM posts p JOIN users u ON u.id = p.author_id
-				 WHERE p.id = ? AND p.hidden_at IS NULL AND u.suspended_at IS NULL`
+				 WHERE p.id = ? AND p.hidden_at IS NULL AND u.suspended_at IS NULL
+				   AND p.visibility = 'public' AND p.veil_enabled = FALSE`
 			)
 			.get<{ id: string; handle: string; kind: string }>(postId)) ?? null
 	);
@@ -459,6 +579,22 @@ function contentFromNote(obj: Record<string, unknown>): string {
 		}
 	}
 	return asString(obj.summary) ?? asString(obj.name) ?? '';
+}
+
+function isPublicAudience(object: Record<string, unknown>): boolean {
+	const fields: unknown[] = [];
+	for (const key of ['to', 'cc'] as const) {
+		const value = object[key];
+		if (Array.isArray(value)) fields.push(...value);
+		else if (value !== undefined) fields.push(value);
+	}
+	return fields.some(
+		(value) =>
+			value === ACTIVITY_PUBLIC ||
+			value === 'as:Public' ||
+			value === 'Public' ||
+			value === 'https://www.w3.org/ns/activitystreams#Public'
+	);
 }
 
 function activityDigestId(activity: Record<string, unknown>, actorId: string): string {
@@ -639,12 +775,21 @@ export async function handleInboxActivity(
 						? { id: localScope }
 						: null;
 				if (target) {
-					await tx
-						.prepare(
-							`DELETE FROM federation_remote_followers
-							 WHERE local_user_id = ? AND remote_actor_id = ?`
-						)
-						.run(target.id, remote.id);
+					if (followId) {
+						await tx
+							.prepare(
+								`DELETE FROM federation_remote_followers
+								 WHERE local_user_id = ? AND remote_actor_id = ? AND follow_activity_id = ?`
+							)
+							.run(target.id, remote.id, followId);
+					} else {
+						await tx
+							.prepare(
+								`DELETE FROM federation_remote_followers
+								 WHERE local_user_id = ? AND remote_actor_id = ?`
+							)
+							.run(target.id, remote.id);
+					}
 				} else if (followId) {
 					await tx
 						.prepare(
@@ -669,25 +814,36 @@ export async function handleInboxActivity(
 				object && typeof object === 'object' ? (object as Record<string, unknown>) : null;
 			const followActor = embedded ? await localUserByActorRef(tx, embedded.actor) : null;
 			const status = type === 'Accept' ? 'accepted' : 'rejected';
+			const expectedFollowId = embedded ? objectId(embedded.id) : objectRef;
 			if (followActor) {
-				await tx
-					.prepare(
-						`UPDATE federation_remote_follows SET status = ?, updated_at = ?
-						 WHERE local_user_id = ? AND remote_actor_id = ?`
-					)
-					.run(status, receivedAt, followActor.id, remote.id);
+				if (expectedFollowId) {
+					await tx
+						.prepare(
+							`UPDATE federation_remote_follows SET status = ?, updated_at = ?
+							 WHERE local_user_id = ? AND remote_actor_id = ? AND follow_activity_id = ?
+							   AND status = 'pending'`
+						)
+						.run(status, receivedAt, followActor.id, remote.id, expectedFollowId);
+				} else {
+					await tx
+						.prepare(
+							`UPDATE federation_remote_follows SET status = ?, updated_at = ?
+							 WHERE local_user_id = ? AND remote_actor_id = ? AND status = 'pending'`
+						)
+						.run(status, receivedAt, followActor.id, remote.id);
+				}
 			} else if (objectRef) {
 				await tx
 					.prepare(
 						`UPDATE federation_remote_follows SET status = ?, updated_at = ?
-						 WHERE remote_actor_id = ? AND follow_activity_id = ?`
+						 WHERE remote_actor_id = ? AND follow_activity_id = ? AND status = 'pending'`
 					)
 					.run(status, receivedAt, remote.id, objectRef);
 			} else if (localScope) {
 				await tx
 					.prepare(
 						`UPDATE federation_remote_follows SET status = ?, updated_at = ?
-						 WHERE local_user_id = ? AND remote_actor_id = ?`
+						 WHERE local_user_id = ? AND remote_actor_id = ? AND status = 'pending'`
 					)
 					.run(status, receivedAt, localScope, remote.id);
 			}
@@ -704,7 +860,10 @@ export async function handleInboxActivity(
 				if (['Note', 'Article', 'Page'].includes(objectType)) {
 					const noteIdValue = objectId(object) ?? `urn:afterhour:note:${insertionId}`;
 					const content = contentFromNote(object);
-					if (!content) {
+					if (!isPublicAudience(object)) {
+						processed = false;
+						reason = 'non_public_audience';
+					} else if (!content) {
 						processed = false;
 						reason = 'empty_note_content';
 					} else {
@@ -750,6 +909,10 @@ export async function handleInboxActivity(
 				if (asString(doc.id) === remote.id) {
 					try {
 						const parsed = parseRemoteActorDocument(doc, remote.id);
+						await assertSafeRemoteDestination(parsed.inbox, deps.allowPrivateHosts);
+						if (parsed.shared_inbox) {
+							await assertSafeRemoteDestination(parsed.shared_inbox, deps.allowPrivateHosts);
+						}
 						await upsertRemoteActor(tx, parsed, now);
 					} catch {
 						processed = false;
@@ -906,13 +1069,18 @@ export async function followRemoteActor(
 			 WHERE local_user_id = ? AND remote_actor_id = ?`
 		)
 		.get<{ follow_activity_id: string | null; status: string }>(localUserId, remote.id);
-	const followActivityId =
-		existing?.status === 'accepted' && existing.follow_activity_id
+	const reusableFollowId =
+		existing && ['pending', 'accepted'].includes(existing.status) && existing.follow_activity_id
 			? existing.follow_activity_id
-			: `${identity.actorId}/activities/follow-${createHash('sha256')
-					.update(`${localUserId}|${remote.id}`)
-					.digest('hex')
-					.slice(0, 24)}`;
+			: null;
+	// A new follow attempt after cancel/reject needs a new activity id so the queue
+	// does not deduplicate it against the earlier Follow/Undo pair.
+	const followActivityId =
+		reusableFollowId ??
+		`${identity.actorId}/activities/follow-${createHash('sha256')
+			.update(`${localUserId}|${remote.id}|${randomUUID()}`)
+			.digest('hex')
+			.slice(0, 24)}`;
 	const follow = {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
 		id: followActivityId,

@@ -67,6 +67,10 @@ export async function handleInboxHttpRequest(
 		);
 	} catch (err) {
 		if (err instanceof StatusError) return apiErrorFrom(err);
-		return apiErrorFrom(err, 400);
+		console.error(
+			'[federation] inbox activity processing failed:',
+			err instanceof Error ? err.message : 'unknown error'
+		);
+		return json({ error: 'Federation activity could not be processed' }, { status: 500 });
 	}
 }

@@ -70,14 +70,17 @@ Outbound ActivityPub requests are signed with `rsa-sha256` over `(request-target
 - a parseable `Signature` header with `keyId`, `headers`, `signature` (and an accepted algorithm);
 - signed `(request-target)` and `date` headers, with a maximum clock skew of 5 minutes;
 - a valid `Digest` header matching the raw body for POST/PUT/PATCH requests;
-- a public key resolved from the cached remote actor or fetched from the key's actor document (with SSRF/private-address
-  protections);
-- the signing key's actor matching the activity's `actor`.
+- a public key resolved from the cached remote actor (24h TTL, with one controlled refresh after an invalid signature to
+  pick up key rotation) or fetched from the key's actor document (with SSRF/private-address protections, including
+  IPv4/IPv6 literals and DNS resolution checks in production, and a 256 KiB response limit);
+- the signing key's actor matching the activity's `actor`; and
+- fetched actor documents being required to declare the same `id` as the requested URL before caching.
 
 Rejected requests return 401 with a reason; activities are idempotently deduplicated by activity id, actor and inbox
 scope in `federation_inbox_activities`. The inbox is rate-limited per IP. Inbound `Follow` creates a remote follower and
 queues a signed `Accept`; `Undo` removes the follow; `Accept`/`Reject` update outbound remote follows; `Create(Note)`
-stores a remote note (with local user attribution when it replies to a local post); `Delete` removes a stored remote
+stores a remote note only when its audience includes the ActivityStreams public collection (with local user attribution
+when it replies to a public local post); `Delete` removes a stored remote
 note; `Like`/`Announce`/`Block` are audited; unknown types are recorded as unprocessed.
 
 Remote actor documents, public keys, inboxes, remote followers/follows, inbound activities and remote notes are stored in

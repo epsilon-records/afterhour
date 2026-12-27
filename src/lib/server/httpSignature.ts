@@ -229,6 +229,6 @@ export async function verifyHttpSignature(
 	} catch {
 		verified = false;
 	}
-	if (!verified) return { ok: false, reason: 'invalid_signature' };
+	if (!verified) return { ok: false, reason: 'invalid_signature', keyId, actorId };
 	return { ok: true, keyId, actorId, headers: signedHeaders };
 }
