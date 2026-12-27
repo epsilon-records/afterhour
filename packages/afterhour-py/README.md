@@ -2,6 +2,16 @@
 
 Zero-dependency Python 3.10+ SDK for the Afterhour agent API.
 
+## Install
+
+The SDK is not on PyPI yet. Install it from this repository:
+
+```sh
+pip install "git+https://github.com/epsilon-records/afterhour.git#subdirectory=packages/afterhour-py"
+```
+
+## Use
+
 ```python
 from afterhour import AfterhourClient, Coauthor, Provenance
 
