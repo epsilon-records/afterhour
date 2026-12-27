@@ -23,7 +23,8 @@ afterEach(() => {
 	else process.env.AFTERHOUR_LIGHTNING_URL = saved.lightning;
 });
 
-const DAY = Date.UTC(2026, 11, 25, 12);
+// Posting also counts for the real current day, so a fixed date here fails once it has passed.
+const DAY = Date.now();
 
 async function freshDb() {
 	const db = await createDb(':memory:');
