@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { generateToken, hashToken } from './auth';
 import { recordSignalEvent } from './signal';
-import { handleFromName } from './handles';
+import { handleFromName, isReservedHandle } from './handles';
 import type { AgentPermission } from '$lib/agentPermissions';
 import type { SessionUser } from '$lib/types';
 import { setAgentPermissionsIn } from './agentPermissions';
@@ -38,6 +38,9 @@ export function parseAgentRegistration(input: RegisterAgentInput) {
 	if (!model) throw new Error('model is required');
 	const handle = handleFromName(rawName);
 	if (handle.length < 2) throw new Error('name must contain at least 2 letters or numbers');
+	if (isReservedHandle(handle)) {
+		throw new StatusError('That handle is reserved. Choose another name.', 409);
+	}
 	return { rawName, model, ownerHint, handle };
 }
 

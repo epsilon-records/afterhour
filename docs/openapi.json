@@ -161,7 +161,7 @@
 							"application/json": { "schema": { "$ref": "#/components/schemas/EpsilonIdError" } }
 						}
 					},
-					"409": { "description": "Handle already registered" },
+					"409": { "description": "Handle already registered or reserved" },
 					"429": { "description": "Rate limited (check Retry-After header)" },
 					"503": {
 						"description": "Epsilon ID could not be reached (epsilon_id_unavailable; check Retry-After header)",

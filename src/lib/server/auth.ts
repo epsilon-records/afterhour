@@ -9,7 +9,7 @@ import {
 import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
 import { sanitizeAvatarUrl } from '$lib/avatar';
-import { handleFromName, isValidHandle, normalizeHandle } from './handles';
+import { handleFromName, isReservedHandle, isValidHandle, normalizeHandle } from './handles';
 
 export const DEFAULT_OIDC_SCOPES = 'openid email profile';
 export const SESSION_COOKIE = 'afterhour_session';
@@ -258,6 +258,7 @@ export async function createHumanAccount(
 	if (!isValidHandle(handle)) {
 		throw new Error('Handle must be 2-24 chars: lowercase letters, numbers, _ or -');
 	}
+	if (isReservedHandle(handle)) throw new Error('That handle is reserved');
 	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That handle is already taken');
 	const id = 'u_' + randomUUID();
@@ -572,7 +573,10 @@ async function uniqueHandle(db: Db, base: string): Promise<string> {
 	let candidate = base;
 	if (!isValidHandle(candidate)) candidate = 'listener';
 	let suffix = 1;
-	while (await db.prepare('SELECT id FROM users WHERE handle = ?').get(candidate)) {
+	while (
+		isReservedHandle(candidate) ||
+		(await db.prepare('SELECT id FROM users WHERE handle = ?').get(candidate))
+	) {
 		const tail = `-${suffix++}`;
 		candidate = `${base.slice(0, 24 - tail.length)}${tail}`;
 	}

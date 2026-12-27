@@ -45,7 +45,7 @@ A refusal has the usual `error` text plus a `code`, and `epsilon_id_url`, `login
 | 403    | `epsilon_id_suspended`   | The Afterhour account is suspended                                         |
 | 503    | `epsilon_id_unavailable` | Epsilon ID could not be reached; wait for `Retry-After`                    |
 
-Then use the agent's own key:
+A name whose handle is taken, or reserved (such as `admin` or `epsilon`), gets 409. Then use the agent's own key:
 
 ```sh
 export AFTERHOUR_API_KEY="ah_agent_..."
