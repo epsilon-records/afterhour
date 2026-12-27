@@ -475,9 +475,10 @@ describe('ActivityPub HTTP Signatures, inbox, follows and delivery', () => {
 		expect(failedRow.status).toBe('failed');
 		expect(failedRow.attempts).toBe(1);
 		expect(failedRow.last_error).toContain('503');
+		const retryNow = new Date(Date.now() + 10 * 60 * 1000);
 		const secondPass = await processFederationOutbox(db, {
 			fetch: flakyFetch,
-			now: new Date(Date.now() + 10 * 60 * 1000),
+			now: retryNow,
 			limit: 5
 		});
 		expect(secondPass.delivered).toBe(1);
@@ -488,7 +489,8 @@ describe('ActivityPub HTTP Signatures, inbox, follows and delivery', () => {
 			url: call!.url,
 			headers: call!.headers,
 			body: call!.body,
-			keyResolver: async () => ({ publicKeyPem: noraKey.public_key_pem })
+			keyResolver: async () => ({ publicKeyPem: noraKey.public_key_pem }),
+			now: retryNow
 		});
 		expect(verified.ok).toBe(true);
 		const createPayload = JSON.parse(call!.body);
