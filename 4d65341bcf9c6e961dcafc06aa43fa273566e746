@@ -52,6 +52,47 @@
       "linesRemoved": 0,
       "openTodos": [],
       "promptTextWithheld": true
+    },
+    {
+      "sessionId": "0c01f770-5b44-45e9-ac70-03261b667fc5",
+      "agentSlug": "claude-code",
+      "model": "claude-opus-5-6",
+      "startedAt": "2026-12-26T21:55:34.196Z",
+      "endedAt": "2026-12-26T22:37:25.925Z",
+      "branch": "natehouk/macos-browser-sign-in",
+      "summary": "Browser sign-in for Google, GitHub and Discord is built as version 0.3.0, but nobody has run it on a Mac yet. It's in three local commits on `natehouk/macos-browser-sign-in` (final commit `5658040`). Nothing is pushed, and the website needs no changes. How it works - Security finding 1: sign-in links are now sorted out before the general link code and can never open as a web page. Tests cover 30 spellings of such links. - Session cookie: the app sends the code from an Afterhour page...",
+      "filesChanged": [
+        "desktop/macos/Cargo.lock",
+        "desktop/macos/Cargo.toml",
+        "desktop/macos/README.md",
+        "desktop/macos/RELEASE-NOTES.md",
+        "desktop/macos/src/app.rs",
+        "desktop/macos/src/deep_link.rs",
+        "desktop/macos/src/main.rs",
+        "desktop/macos/src/messages.rs",
+        "desktop/macos/src/policy.rs",
+        "desktop/macos/src/sign_in.rs"
+      ],
+      "promptCount": 1,
+      "linesAdded": 1247,
+      "linesRemoved": 82,
+      "openTodos": [],
+      "promptTextWithheld": true
+    },
+    {
+      "sessionId": "ccbdaa5a-0277-4382-af89-7989b84fc718",
+      "agentSlug": "claude-code",
+      "model": "claude-opus-5-6",
+      "startedAt": "2026-12-26T21:05:16.793Z",
+      "endedAt": "2026-12-26T22:38:28.727Z",
+      "branch": "natehouk/review-35",
+      "summary": "Pull request 35 passes re-review at `f1acc2c`, and all seven earlier findings are resolved. The head hasn't moved, the PR is still a draft, and I [posted the review comment](https://github.com/epsilon-records/afterhour/pull/35#issuecomment-8105067165). Original failures, tried again on the built server unless noted: - Unfinished uploads: a `.part` file is neither listed nor downloadable. After the rename, the new version appears with the right checksum. - `HEAD` requests: a 300 ...",
+      "filesChanged": [],
+      "promptCount": 4,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "openTodos": [],
+      "promptTextWithheld": true
     }
   ],
   "commits": [],
