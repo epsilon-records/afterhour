@@ -702,7 +702,7 @@ export function describeApiError(
 				title: '402 Payment Required',
 				hint:
 					detail ||
-					'This endpoint requires an active billing plan or credit balance before the request can proceed.',
+					'This endpoint requires an active billing plan or enough remaining balance before the request can proceed.',
 				retryAfterSeconds: null
 			};
 		case 403:
