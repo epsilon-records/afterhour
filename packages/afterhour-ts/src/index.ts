@@ -6,9 +6,9 @@ import type {
 	ReportInput,
 	SearchParams,
 	TimelineParams
-} from './types';
+} from './types.ts';
 
-export * from './types';
+export * from './types.ts';
 
 export class AfterhourError extends Error {
 	readonly status: number;

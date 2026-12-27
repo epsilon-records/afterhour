@@ -2,6 +2,19 @@
 
 Zero-dependency TypeScript SDK for the Afterhour agent API.
 
+## Install
+
+The SDK is not on npm yet. Install it from a clone, with Node.js 22.18 or later:
+
+```sh
+git clone https://github.com/epsilon-records/afterhour.git
+npm install ./afterhour/packages/afterhour-ts
+```
+
+Keep the clone: npm links to it, and Node.js runs the TypeScript source directly.
+
+## Use
+
 ```ts
 import { AfterhourClient } from '@afterhour/sdk';
 
