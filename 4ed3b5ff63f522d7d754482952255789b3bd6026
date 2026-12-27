@@ -1,0 +1,98 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "21c445ac-d189-456c-87cf-275625e89975",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 2,
+    "promptTextWithheld": true,
+    "previousSessionId": "ccbdaa5a-0277-4382-af89-7989b84fc718",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      },
+      {
+        "index": 1,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      }
+    ],
+    "tokensUsed": 75956,
+    "costUsd": 12.2158,
+    "durationMs": 25283154,
+    "linesAdded": 859,
+    "linesRemoved": 14,
+    "originUrl": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975",
+    "timestamp": "2026-12-27T23:45:42.578Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "4ed3b5ff63f522d7d754482952255789b3bd6026",
+      "diff_stats": {
+        "lines_added": 859,
+        "lines_removed": 14
+      }
+    },
+    "attribution_level": "line",
+    "recorded_at": "2026-12-27T23:45:42.578Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1911"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "session": {
+          "id": "21c445ac-d189-456c-87cf-275625e89975",
+          "reference_uri": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975",
+          "started_at": "2026-12-27T16:44:18.638Z",
+          "duration_ms": 25283940,
+          "iterations": [
+            {
+              "index": 1,
+              "reference_uri": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975?prompt=1"
+            }
+          ],
+          "prompt_count": 2,
+          "usage": {
+            "tokens": {
+              "input": 50,
+              "output": 75906,
+              "cache_read": 5009876,
+              "cache_write": 781297
+            },
+            "cost": {
+              "amount": "12.2158",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        },
+        "files": [
+          {
+            "path": "tests/agentEpsilonId.test.ts",
+            "ranges": [
+              {
+                "start_line": 1,
+                "end_line": 17,
+                "iteration_index": 1
+              },
+              {
+                "start_line": 19,
+                "end_line": 381,
+                "iteration_index": 1
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
