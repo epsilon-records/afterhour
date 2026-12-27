@@ -166,8 +166,7 @@ async function markFailed(
 	db: Db,
 	row: OutboxRow,
 	now: Date,
-	message: string,
-	maxAttempts: number
+	message: string
 ): Promise<void> {
 	const attempts = Number(row.attempts) + 1;
 	const backoffMs = Math.min(60_000 * 2 ** (attempts - 1), 60 * 60 * 1000);
@@ -270,8 +269,7 @@ export async function processFederationOutbox(
 				db,
 				row,
 				now,
-				err instanceof Error ? err.message : 'Federation delivery failed',
-				maxAttempts
+				err instanceof Error ? err.message : 'Federation delivery failed'
 			);
 		}
 	}
