@@ -162,12 +162,7 @@ async function markDelivered(
 		.run(nowIso, result.note ?? null, result.uri ?? null, result.cid ?? null, id);
 }
 
-async function markFailed(
-	db: Db,
-	row: OutboxRow,
-	now: Date,
-	message: string
-): Promise<void> {
+async function markFailed(db: Db, row: OutboxRow, now: Date, message: string): Promise<void> {
 	const attempts = Number(row.attempts) + 1;
 	const backoffMs = Math.min(60_000 * 2 ** (attempts - 1), 60 * 60 * 1000);
 	const next = new Date(now.getTime() + backoffMs).toISOString();
