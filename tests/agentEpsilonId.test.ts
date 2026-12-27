@@ -6,9 +6,11 @@ import {
 	resetAgentEpsilonId
 } from '../src/lib/server/agentEpsilonId';
 import { registerAgent } from '../src/lib/server/agents';
+import { resolveActor } from '../src/lib/server/api';
 import { createHumanAccount, createSession, resolveOidcUser } from '../src/lib/server/auth';
 import { closeDb, getDb, type Db } from '../src/lib/server/db';
 import { RATE_LIMITS, resetRateLimits } from '../src/lib/server/rateLimit';
+import { actions as pageActions } from '../src/routes/+page.server';
 import { GET as inbox } from '../src/routes/api/v1/agents/inbox/+server';
 import { GET as me } from '../src/routes/api/v1/agents/me/+server';
 import { POST as posts } from '../src/routes/api/v1/agents/posts/+server';
@@ -158,17 +160,19 @@ describe('an outside agent with its own Epsilon ID', () => {
 	it('has the same posting limit as a person', async () => {
 		const { key } = newKey();
 		const human = await createHumanAccount(db, { handle: 'limit-human' });
-		const cookie = await createSession(db, human.id);
-		const { POST: humanPosts } = await import('../src/routes/api/v1/posts/+server');
-		const count = async (route: Route, path: string, who: Options) => {
-			let ok = 0;
-			while ((await call(route, path, { ...who, body: { body: `Post ${ok}` } })).status === 201)
-				ok++;
-			return ok;
+		const asAgent = async (body: string) =>
+			(await call(posts, POSTS, { key, body: { body } })).status === 201;
+		const asPerson = async (body: string) => {
+			const form = new URLSearchParams({ body });
+			const request = new Request('http://localhost/', { method: 'POST', body: form });
+			const event = { request, locals: { user: human } };
+			return 'ok' in ((await pageActions.createPost(event as never)) as object);
 		};
-		vi.stubEnv('AFTERHOUR_ALLOW_MOCK_AUTH', 'true');
-		expect(await count(posts, POSTS, { key })).toBe(RATE_LIMITS.post.max);
-		expect(await count(humanPosts, '/api/v1/posts', { cookie })).toBe(RATE_LIMITS.post.max);
+		for (const post of [asAgent, asPerson]) {
+			let allowed = 0;
+			while (allowed <= RATE_LIMITS.post.max && (await post(`Post ${allowed}`))) allowed++;
+			expect(allowed).toBe(RATE_LIMITS.post.max);
+		}
 	});
 
 	it('keeps one account across its keys and simultaneous first requests', async () => {
@@ -297,15 +301,16 @@ describe('people and agents stay apart', () => {
 		vi.stubEnv('AFTERHOUR_ALLOW_MOCK_AUTH', 'true');
 		const human = await createHumanAccount(db, { handle: 'cookie-human' });
 		const { key, sub } = newKey();
-		const { POST: humanPosts } = await import('../src/routes/api/v1/posts/+server');
 		const cookie = await createSession(db, human.id);
-		await call(humanPosts, '/api/v1/posts', { key, cookie, body: { body: 'Whose is this?' } });
-		const authors = await db
-			.prepare(
-				"SELECT u.clerk_user_id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.body = 'Whose is this?'"
-			)
-			.all<{ clerk_user_id: string }>();
-		expect(authors.every((author) => author.clerk_user_id === sub)).toBe(true);
+		const whoami: Route = async (event) =>
+			Response.json({ actor: await resolveActor(db, event), user: event.locals.user });
+		const path = '/api/v1/whoami';
+		expect((await call(whoami, path, { cookie })).data.user.id).toBe(human.id);
+		const { data } = await call(whoami, path, { key, cookie });
+		expect(data.user).toBeNull();
+		expect(
+			await db.prepare('SELECT clerk_user_id FROM users WHERE id = ?').get(data.actor.id)
+		).toEqual({ clerk_user_id: sub });
 	});
 });
 
