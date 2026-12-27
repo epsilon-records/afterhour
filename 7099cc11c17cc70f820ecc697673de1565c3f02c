@@ -1,0 +1,76 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "5ce73844-3b23-4486-9175-f5233f0a1fdd",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 1,
+    "promptTextWithheld": true,
+    "previousSessionId": "ccbdaa5a-0277-4382-af89-7989b84fc718",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      }
+    ],
+    "tokensUsed": 54536,
+    "costUsd": 7.2043,
+    "durationMs": 12967798,
+    "linesAdded": 925,
+    "linesRemoved": 237,
+    "originUrl": "https://getorigin.io/sessions/5ce73844-3b23-4486-9175-f5233f0a1fdd",
+    "timestamp": "2026-12-27T19:12:32.990Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "7099cc11c17cc70f820ecc697673de1565c3f02c",
+      "diff_stats": {
+        "lines_added": 925,
+        "lines_removed": 237
+      }
+    },
+    "attribution_level": "commit",
+    "recorded_at": "2026-12-27T19:12:32.990Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1911"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "session": {
+          "id": "5ce73844-3b23-4486-9175-f5233f0a1fdd",
+          "reference_uri": "https://getorigin.io/sessions/5ce73844-3b23-4486-9175-f5233f0a1fdd",
+          "started_at": "2026-12-27T15:36:20.066Z",
+          "duration_ms": 12972924,
+          "iterations": [
+            {
+              "index": 0,
+              "reference_uri": "https://getorigin.io/sessions/5ce73844-3b23-4486-9175-f5233f0a1fdd?prompt=0"
+            }
+          ],
+          "prompt_count": 1,
+          "usage": {
+            "tokens": {
+              "input": 60,
+              "output": 54476,
+              "cache_read": 6291079,
+              "cache_write": 269655
+            },
+            "cost": {
+              "amount": "7.2043",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
