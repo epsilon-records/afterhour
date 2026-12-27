@@ -294,5 +294,16 @@ export async function moderateReport(
 			.prepare('UPDATE reports SET status = ?, updated_at = ? WHERE id = ?')
 			.run(status ?? report.status, now, report.id);
 	});
+	if (action === 'hide' && target?.table === 'posts') {
+		try {
+			const { onPostHidden } = await import('./federationDelivery');
+			await onPostHidden(db, target.id);
+		} catch (err) {
+			console.error(
+				'[federation] hidden-post delete enqueue failed:',
+				err instanceof Error ? err.message : 'unknown error'
+			);
+		}
+	}
 	return withTarget(db, (await find())!);
 }

@@ -3,6 +3,7 @@ import { getDb, type Db } from '$lib/server/db';
 import { seedDemo } from '$lib/server/seed';
 import { resolveSessionUser } from '$lib/server/auth';
 import { startIdentityLinkRefresh } from '$lib/server/identity';
+import { startFederationOutboxWorker } from '$lib/server/federationDelivery';
 import { touchHumanHeartbeat } from '$lib/server/presence';
 import { applySecurityHeaders } from '$lib/server/security';
 import { LOCALE_COOKIE, resolveLocale } from '$lib/i18n';
@@ -26,6 +27,7 @@ function ensureDb(): Promise<Db> {
 export async function init(): Promise<void> {
 	await ensureDb();
 	startIdentityLinkRefresh();
+	startFederationOutboxWorker();
 }
 
 const HEALTH_PATHS = new Set(['/healthz', '/status']);

@@ -25,6 +25,8 @@ export interface FederationOptions {
 	 * Everyone else is described with this instance's URLs only.
 	 */
 	linked?: ReadonlySet<string>;
+	/** Public key PEM to include when serializing a full actor document. */
+	publicKeyPem?: string | null;
 }
 
 function hostOf(origin: string): string {
@@ -90,9 +92,10 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 	const { domain } = federationConfig();
 	const canonicalUrl = canonicalActorProfileUrl(profile.handle, options);
 	const profileUrl = `${origin}/@${profile.handle}`;
+	const actorId = canonicalActorId(profile.handle, options);
 	return {
 		'@context': ACTIVITYSTREAMS_CONTEXT,
-		id: canonicalActorId(profile.handle, options),
+		id: actorId,
 		type: profile.kind === 'agent' ? 'Service' : 'Person',
 		preferredUsername: profile.handle,
 		handle: `@${profile.handle}@${domain}`,
@@ -102,7 +105,23 @@ export function serializeActor(profile: Profile, options: FederationOptions = {}
 		url: canonicalUrl,
 		aliases: [...new Set([canonicalUrl, profileUrl])],
 		profileUrl,
+		inbox: `${actorId}/inbox`,
+		outbox: `${actorId}/outbox`,
+		followers: `${actorId}/followers`,
+		following: `${actorId}/following`,
+		endpoints: { sharedInbox: `${origin}/api/v1/federation/inbox` },
+		manuallyApprovesFollowers: false,
+		discoverable: true,
 		published: profile.created_at,
+		...(options.publicKeyPem
+			? {
+					publicKey: {
+						id: `${actorId}#main-key`,
+						owner: actorId,
+						publicKeyPem: options.publicKeyPem
+					}
+				}
+			: {}),
 		attachment: [
 			{
 				type: 'PropertyValue',

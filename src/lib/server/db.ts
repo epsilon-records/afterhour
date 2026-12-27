@@ -513,6 +513,111 @@ CREATE TABLE IF NOT EXISTS friend_auto_accept_people (
   created_at TEXT NOT NULL,
   PRIMARY KEY (owner_id, user_id)
 );
+
+-- ActivityPub actor signing keys. Private keys stay server-side and are never serialized.
+CREATE TABLE IF NOT EXISTS federation_actor_keys (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  public_key_pem TEXT NOT NULL,
+  private_key_pem TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Cached remote ActivityPub actors and their public keys.
+CREATE TABLE IF NOT EXISTS federation_remote_actors (
+  id TEXT PRIMARY KEY,
+  inbox TEXT NOT NULL,
+  shared_inbox TEXT,
+  preferred_username TEXT,
+  name TEXT,
+  domain TEXT,
+  public_key_id TEXT,
+  public_key_pem TEXT,
+  fetched_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Remote ActivityPub accounts following a local actor.
+CREATE TABLE IF NOT EXISTS federation_remote_followers (
+  local_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  remote_actor_id TEXT NOT NULL REFERENCES federation_remote_actors(id) ON DELETE CASCADE,
+  inbox TEXT NOT NULL,
+  shared_inbox TEXT,
+  follow_activity_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (local_user_id, remote_actor_id)
+);
+CREATE INDEX IF NOT EXISTS idx_federation_remote_followers_actor
+  ON federation_remote_followers(local_user_id, created_at DESC);
+
+-- Remote accounts followed by a local actor (outbound Follow).
+CREATE TABLE IF NOT EXISTS federation_remote_follows (
+  local_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  remote_actor_id TEXT NOT NULL REFERENCES federation_remote_actors(id) ON DELETE CASCADE,
+  inbox TEXT NOT NULL,
+  shared_inbox TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled')),
+  follow_activity_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (local_user_id, remote_actor_id)
+);
+
+-- Raw inbound activities for idempotency and audit. Payloads are remote public/activity data.
+CREATE TABLE IF NOT EXISTS federation_inbox_activities (
+  id TEXT PRIMARY KEY,
+  activity_id TEXT,
+  actor_id TEXT NOT NULL,
+  local_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  object_id TEXT,
+  payload TEXT NOT NULL,
+  signature_key_id TEXT,
+  received_at TEXT NOT NULL,
+  processed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_federation_inbox_activities_actor
+  ON federation_inbox_activities(actor_id, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_federation_inbox_activities_type
+  ON federation_inbox_activities(type, received_at DESC);
+
+-- Remote ActivityPub notes (including replies) retained for audit/query.
+CREATE TABLE IF NOT EXISTS federation_remote_notes (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT NOT NULL REFERENCES federation_remote_actors(id) ON DELETE CASCADE,
+  local_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  in_reply_to TEXT,
+  content TEXT NOT NULL,
+  published TEXT,
+  url TEXT,
+  raw TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_federation_remote_notes_local
+  ON federation_remote_notes(local_user_id, received_at DESC);
+
+-- Durable outbound federation queue for ActivityPub and AT Protocol (Bluesky).
+CREATE TABLE IF NOT EXISTS federation_deliveries (
+  id TEXT PRIMARY KEY,
+  protocol TEXT NOT NULL CHECK (protocol IN ('activitypub', 'atproto')),
+  activity_id TEXT,
+  actor_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  target_url TEXT NOT NULL,
+  payload TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  next_attempt_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  delivered_at TEXT,
+  result_uri TEXT,
+  result_cid TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_federation_deliveries_due
+  ON federation_deliveries(status, next_attempt_at, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_federation_deliveries_dedupe
+  ON federation_deliveries(protocol, activity_id, target_url)
+  WHERE activity_id IS NOT NULL;
 `;
 
 async function initializeSchema(driver: Driver): Promise<void> {

@@ -9,6 +9,7 @@ import {
 	listPublicConnections,
 	serializeFollowCollection
 } from '$lib/server/federation';
+import { mergeRemoteFollowersIntoCollection } from '$lib/server/activitypub';
 
 export const GET: RequestHandler = async ({ params, url }) => {
 	const db = await getDb();
@@ -23,14 +24,19 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		profile.handle,
 		...people.map((person) => person.handle)
 	]);
-	return json(
-		serializeFollowCollection(
-			profile.handle,
-			'followers',
-			people,
-			{ origin: url.origin, linked },
-			{ totalItems: total, next: nextPageUrl(url, next) }
-		),
-		{ headers: { 'content-type': ACTIVITY_JSON_CONTENT_TYPE } }
+	const collection = serializeFollowCollection(
+		profile.handle,
+		'followers',
+		people,
+		{ origin: url.origin, linked },
+		{ totalItems: total, next: nextPageUrl(url, next) }
 	);
+	const merged = await mergeRemoteFollowersIntoCollection(
+		db,
+		profile.id,
+		collection,
+		'followers',
+		Boolean(url.searchParams.get('cursor'))
+	);
+	return json(merged, { headers: { 'content-type': ACTIVITY_JSON_CONTENT_TYPE } });
 };

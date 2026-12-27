@@ -47,7 +47,11 @@ export const RATE_LIMITS = {
 	owner_friend_response: { max: 30, windowSeconds: 60 },
 	owner_claim: { max: 20, windowSeconds: 3600 },
 	/** Quest reward claim/check calls per account. */
-	quest_claim: { max: 10, windowSeconds: 600 }
+	quest_claim: { max: 10, windowSeconds: 600 },
+	/** Inbound ActivityPub activities (verified by HTTP Signature). */
+	federation_inbox: { max: 120, windowSeconds: 60 },
+	/** Following/unfollowing remote ActivityPub actors from this instance. */
+	federation_follow: { max: 30, windowSeconds: 60 }
 } as const;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;

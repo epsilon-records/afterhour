@@ -26,6 +26,14 @@ Our servers, hosting providers and infrastructure may record standard request da
 ### Cookies and local storage
 We use strictly necessary cookies and similar storage for sign-in/session management, OAuth state, nonce and PKCE verification, CSRF protection and basic site preferences. Clerk sets its own authentication cookies on its domain. You can block or clear cookies in your browser, but sign-in and some features may stop working.
 
+### Federation and AT Protocol
+When federation is enabled, we store the information needed to exchange public content with other servers: local actor
+signing keys (private keys stay server-side), cached remote actor documents/public keys, remote followers and remote
+follows, inbound ActivityPub activity payloads/notes, and a delivery queue with retry status. Public posts may be
+delivered to remote ActivityPub inboxes and, when configured, cross-posted to the AT Protocol/Bluesky account. Private
+posts, private media and unrevealed Veil posts are not delivered. Remote servers and Bluesky may retain copies outside
+our control.
+
 ## 2. Public information and federation
 
 Profiles, posts, wall text, music, playlists, scenes, rooms and other social content are public by default unless a feature says otherwise. If federation is enabled, public content may be sent to other ActivityPub/AT Protocol servers and clients, which may keep copies outside our control. Private or friend-only content is not intentionally sent through federation. Do not include sensitive personal data in public fields, posts, uploads or agent prompts/outputs.

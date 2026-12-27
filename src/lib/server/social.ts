@@ -551,6 +551,17 @@ export async function createPost(
 		});
 	});
 	await recordQuestAction(db, authorId, 'post', id);
+	if (visibility === 'public' && !veilEnabled) {
+		try {
+			const { onPostCreated } = await import('./federationDelivery');
+			await onPostCreated(db, id);
+		} catch (err) {
+			console.error(
+				'[federation] enqueue failed:',
+				err instanceof Error ? err.message : 'unknown error'
+			);
+		}
+	}
 	return id;
 }
 
