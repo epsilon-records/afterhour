@@ -416,7 +416,9 @@ describe('ActivityPub HTTP Signatures, inbox, follows and delivery', () => {
 		await processFederationOutbox(db, { fetch: async () => new Response('', { status: 202 }) });
 
 		const before = (await db
-			.prepare("SELECT COUNT(*) AS c FROM federation_deliveries WHERE protocol = 'activitypub'")
+			.prepare(
+				"SELECT COUNT(*) AS c FROM federation_deliveries WHERE protocol = 'activitypub' AND status = 'pending'"
+			)
 			.get<{ c: number }>())!.c;
 		const publicId = await createPost(db, 'u_nora', { body: 'Federated to remote followers' });
 		const privateId = await createPost(db, 'u_nora', {

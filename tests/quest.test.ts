@@ -23,7 +23,9 @@ afterEach(() => {
 	else process.env.AFTERHOUR_LIGHTNING_URL = saved.lightning;
 });
 
-const DAY = Date.UTC(2026, 11, 25, 12);
+// Keep the synthetic streak days in the future so actions recorded at the real current
+// date before the test cannot be treated as a later streak day.
+const DAY = Date.UTC(2030, 0, 1, 12);
 
 async function freshDb() {
 	const db = await createDb(':memory:');
