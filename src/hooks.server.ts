@@ -2,6 +2,7 @@ import type { Handle } from '@sveltejs/kit';
 import { getDb, type Db } from '$lib/server/db';
 import { seedDemo } from '$lib/server/seed';
 import { resolveSessionUser } from '$lib/server/auth';
+import { assertAgentAuthConfig, handleAgentRequest } from '$lib/server/agentEpsilonId';
 import { startIdentityLinkRefresh } from '$lib/server/identity';
 import { touchHumanHeartbeat } from '$lib/server/presence';
 import { applySecurityHeaders } from '$lib/server/security';
@@ -24,6 +25,7 @@ function ensureDb(): Promise<Db> {
 }
 
 export async function init(): Promise<void> {
+	assertAgentAuthConfig();
 	await ensureDb();
 	startIdentityLinkRefresh();
 }
@@ -48,6 +50,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	let response: Response;
 	try {
 		const db = await ensureDb();
+		const agentResponse = await handleAgentRequest(db, event, async () => resolveWithLang());
+		if (agentResponse) {
+			applySecurityHeaders(agentResponse.headers);
+			return agentResponse;
+		}
 		const raw = event.cookies.get('afterhour_session');
 		const user = await resolveSessionUser(db, raw);
 		if (user) {

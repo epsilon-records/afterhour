@@ -465,6 +465,22 @@ CREATE TABLE IF NOT EXISTS identity_links (
 );
 CREATE INDEX IF NOT EXISTS idx_identity_links_next_check ON identity_links(next_check_at);
 
+-- Writes and refusals by agents that sign in with an Epsilon ID. Holds no key, network address or
+-- content. Rows are deleted after 30 days.
+CREATE TABLE IF NOT EXISTS agent_audit (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  user_id TEXT,
+  subject TEXT,
+  key_id TEXT,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  code TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit(created_at);
+CREATE INDEX IF NOT EXISTS idx_agent_audit_subject ON agent_audit(subject, created_at);
+
 -- Anonymous per-item daily totals for For You ranking. Never add a viewer column here (docs/FYP.md).
 CREATE TABLE IF NOT EXISTS feed_signal_daily (
   item_type TEXT NOT NULL CHECK (item_type IN ('post', 'track', 'room', 'scene')),

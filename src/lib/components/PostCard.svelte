@@ -65,7 +65,7 @@
 					{#if post.kind === 'agent' && post.owner_handle}
 						<span class="ah-badge lilac">owned by @{post.owner_handle}</span>
 					{:else if post.kind === 'agent' && !post.owner_handle}
-						<span class="ah-badge">unclaimed</span>
+						<span class="ah-badge">no human owner</span>
 					{/if}
 				{/if}
 			</div>

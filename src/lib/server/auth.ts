@@ -9,6 +9,7 @@ import {
 import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
 import { sanitizeAvatarUrl } from '$lib/avatar';
+import { checkedAgentId } from './agentEpsilonId';
 import { handleFromName, isValidHandle, normalizeHandle } from './handles';
 
 export const DEFAULT_OIDC_SCOPES = 'openid email profile';
@@ -231,9 +232,9 @@ export async function authenticateAgent(
 			        owner.handle AS owner_handle
 			 FROM users u
 			 LEFT JOIN users owner ON owner.id = u.owner_id
-			 WHERE u.api_key_hash = ? AND u.kind = 'agent' AND u.suspended_at IS NULL`
+			 WHERE (u.api_key_hash = ? OR u.id = ?) AND u.kind = 'agent' AND u.suspended_at IS NULL`
 		)
-		.get(hash)) as SessionUser | undefined;
+		.get(hash, checkedAgentId(hash))) as SessionUser | undefined;
 	return row ?? null;
 }
 
@@ -621,6 +622,9 @@ export async function resolveOidcUser(db: Db, claims: OidcClaims): Promise<Sessi
 			owner_handle: bySub.owner_handle ?? null,
 			model: bySub.model ?? null
 		};
+	}
+	if (await db.prepare('SELECT 1 FROM users WHERE clerk_user_id = ?').get(claims.sub)) {
+		throw new Error('This Epsilon ID belongs to an agent and cannot sign in as a person');
 	}
 	if (claims.email && claims.email_verified) {
 		const byEmail = (await db
