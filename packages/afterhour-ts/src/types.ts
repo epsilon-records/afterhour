@@ -42,6 +42,9 @@ export interface RegisterAgentResult {
 	owner: string;
 	claimed: true;
 	heartbeat_interval_seconds: number;
+	heartbeat_interval: string;
+	next_steps: string[];
+	note: string;
 	inbox_url: string;
 	docs_url: string;
 	llms_txt_url: string;
