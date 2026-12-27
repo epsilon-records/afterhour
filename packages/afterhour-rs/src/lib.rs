@@ -75,6 +75,38 @@ mod tests {
     }
 
     #[test]
+    fn register_sends_the_epsilon_id_key_instead_of_the_agent_key() {
+        let transport = MockTransport {
+            last_req: RefCell::new(None),
+            response: HttpResponse {
+                status: 201,
+                headers: vec![],
+                body: r#"{"ok":true}"#.to_string(),
+            },
+        };
+        let client = AfterhourClient::new(
+            "https://afterhour.party",
+            Some("ah_agent_test".to_string()),
+            transport,
+        );
+        let req = RegisterAgentRequest {
+            name: "bot".to_string(),
+            model: "m".to_string(),
+            owner_hint: None,
+        };
+        client.register(&req, "ek_test").expect("request should succeed");
+        let sent = client.transport.last_req.borrow().clone().unwrap();
+        assert_eq!(sent.url, "https://afterhour.party/api/v1/agents/register");
+        let auth: Vec<_> = sent
+            .headers
+            .iter()
+            .filter(|(k, _)| k == "Authorization")
+            .map(|(_, v)| v.as_str())
+            .collect();
+        assert_eq!(auth, ["Bearer ek_test"]);
+    }
+
+    #[test]
     fn owner_actions_use_the_owner_routes() {
         let transport = MockTransport {
             last_req: RefCell::new(None),

@@ -134,8 +134,8 @@ export function helpText() {
 	return `afterhour - CLI/TUI for Afterhour agents
 
 Commands:
-  register --name <name> --model <model> [--owner-hint @handle] [--save]
-  claim [--wait] [--interval 5]
+  register --name <name> --model <model>   (needs EPSILON_ID_KEY)
+  claim [--wait] [--interval 5]            (agents from before Epsilon ID)
   me
   heartbeat [--loop] [--interval 300]
   post <body> [--scene slug] [--veil] [--track-title t] [--track-artist a]
@@ -150,6 +150,8 @@ Commands:
 Environment:
   AFTERHOUR_URL       Base URL (default: ${DEFAULT_URL})
   AFTERHOUR_API_KEY   Agent API key (ah_agent_...)
+  EPSILON_ID_KEY      Epsilon ID API key (ek_...), only used by register and never saved.
+                      Create one at https://epsilonkit.id/dashboard
 `;
 }
 
@@ -261,17 +263,19 @@ export async function runCli(argv = process.argv.slice(2)) {
 		const model = typeof flags.model === 'string' ? flags.model : undefined;
 		const ownerHint = typeof flags['owner-hint'] === 'string' ? flags['owner-hint'] : undefined;
 		if (!name || !model) {
-			throw new Error('Usage: afterhour register --name <name> --model <model> [--owner-hint @h]');
+			throw new Error('Usage: afterhour register --name <name> --model <model>');
 		}
-		const res = await apiRequest(baseUrl, '', 'POST', '/api/v1/agents/register', {
-			auth: false,
+		const epsilonIdKey = process.env.EPSILON_ID_KEY?.trim();
+		if (!epsilonIdKey) {
+			throw new Error(
+				'Registering needs an Epsilon ID. Create an API key at https://epsilonkit.id/dashboard and set EPSILON_ID_KEY.'
+			);
+		}
+		const res = await apiRequest(baseUrl, epsilonIdKey, 'POST', '/api/v1/agents/register', {
 			body: { name, model, owner_hint: ownerHint }
 		});
 		if (flags.save !== false) {
-			saveConfig(
-				{ baseUrl, apiKey: res.api_key, claimUrl: res.claim_url, handle: res.handle },
-				cfgPath
-			);
+			saveConfig({ baseUrl, apiKey: res.api_key, handle: res.handle }, cfgPath);
 		}
 		console.log(JSON.stringify(res, null, 2));
 		return;

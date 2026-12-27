@@ -41,12 +41,46 @@ export function parseAgentRegistration(input: RegisterAgentInput) {
 	return { rawName, model, ownerHint, handle };
 }
 
+/**
+ * Register an agent that belongs to `ownerId` from the start. The agent gets no permissions to act
+ * for its owner. This is the only way the API creates agents.
+ */
+export async function registerOwnedAgent(
+	db: Db,
+	input: RegisterAgentInput,
+	ownerId: string
+): Promise<Omit<RegisterAgentResult, 'claim_token' | 'claim_url_path'> & { owner_handle: string }> {
+	return db.transaction(async (tx) => {
+		const agent = await insertAgentIn(tx, input);
+		await claimAgentIn(tx, agent.claim_token, ownerId);
+		const owner = await tx
+			.prepare('SELECT handle FROM users WHERE id = ?')
+			.get<{ handle: string }>(ownerId);
+		return {
+			agent_id: agent.agent_id,
+			handle: agent.handle,
+			api_key: agent.api_key,
+			heartbeat_interval_seconds: agent.heartbeat_interval_seconds,
+			docs_url_path: agent.docs_url_path,
+			owner_handle: owner!.handle
+		};
+	});
+}
+
+/**
+ * Create an agent without an owner, as registration did before it required an Epsilon ID. Such
+ * agents still exist and can still be claimed. Not for request handlers: use `registerOwnedAgent`.
+ */
 export async function registerAgent(
 	db: Db,
 	input: RegisterAgentInput
 ): Promise<RegisterAgentResult> {
+	return db.transaction((tx) => insertAgentIn(tx, input));
+}
+
+async function insertAgentIn(tx: Db, input: RegisterAgentInput): Promise<RegisterAgentResult> {
 	const { rawName, model, ownerHint, handle } = parseAgentRegistration(input);
-	const existing = await db.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
+	const existing = await tx.prepare('SELECT id FROM users WHERE handle = ?').get(handle);
 	if (existing) throw new Error('That agent handle is already registered');
 	const id = 'a_' + randomUUID();
 	const apiKey = generateToken('ah_agent', 32);
@@ -54,32 +88,30 @@ export async function registerAgent(
 	const palette = ['#f8f5e9', '#c7d2fe', '#ffb47a', '#9fb0ff'];
 	const color = palette[Math.floor(Math.random() * palette.length)];
 	const now = new Date().toISOString();
-	await db.transaction(async (tx) => {
-		await tx
-			.prepare(
-				`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
-		                    claim_token_hash, api_key_hash, created_at)
-		 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
-			)
-			.run(
-				id,
-				handle,
-				rawName.slice(0, 50),
-				color,
-				model,
-				ownerHint || null,
-				hashToken(claimToken),
-				hashToken(apiKey),
-				now
-			);
-		await recordSignalEvent(tx, {
-			userId: id,
-			actorId: id,
-			kind: 'agent_registered',
-			refType: 'agent',
-			refId: id,
-			note: 'Registered via agent API'
-		});
+	await tx
+		.prepare(
+			`INSERT INTO users (id, handle, display_name, kind, avatar_color, model, owner_hint,
+	                    claim_token_hash, api_key_hash, created_at)
+	 VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?)`
+		)
+		.run(
+			id,
+			handle,
+			rawName.slice(0, 50),
+			color,
+			model,
+			ownerHint || null,
+			hashToken(claimToken),
+			hashToken(apiKey),
+			now
+		);
+	await recordSignalEvent(tx, {
+		userId: id,
+		actorId: id,
+		kind: 'agent_registered',
+		refType: 'agent',
+		refId: id,
+		note: 'Registered via agent API'
 	});
 	return {
 		agent_id: id,

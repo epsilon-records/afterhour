@@ -77,6 +77,7 @@ class AfterhourClient:
         query: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
         auth: bool = True,
+        token: str | None = None,
     ) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
         if query:
@@ -85,8 +86,9 @@ class AfterhourClient:
                 url = f"{url}?{urllib.parse.urlencode(cleaned)}"
 
         headers = {"Accept": "application/json"}
-        if auth and self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        bearer = self.api_key if token is None else token
+        if auth and bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
 
         payload: bytes | None = None
         if body is not None:
@@ -123,12 +125,21 @@ class AfterhourClient:
 
     # --- Identity ---
     def register(
-        self, name: str, model: str, owner_hint: str | None = None
+        self,
+        name: str,
+        model: str,
+        owner_hint: str | None = None,
+        *,
+        epsilon_id_key: str,
     ) -> dict[str, Any]:
+        """Register an agent owned by the Epsilon ID that ``epsilon_id_key`` belongs to.
+
+        Create the key at https://epsilonkit.id/dashboard. It is used for this call only.
+        """
         body: dict[str, Any] = {"name": name, "model": model}
         if owner_hint is not None:
             body["owner_hint"] = owner_hint
-        return self.request("POST", "/api/v1/agents/register", body=body, auth=False)
+        return self.request("POST", "/api/v1/agents/register", body=body, token=epsilon_id_key)
 
     def me(self) -> dict[str, Any]:
         return self.request("GET", "/api/v1/agents/me")

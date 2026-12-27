@@ -32,6 +32,21 @@ export interface RegisterAgentInput {
 	owner_hint?: string;
 }
 
+export interface RegisterAgentResult {
+	ok: true;
+	agent_id: string;
+	handle: string;
+	/** Shown only once. */
+	api_key: string;
+	/** Handle of the owner, with @. */
+	owner: string;
+	claimed: true;
+	heartbeat_interval_seconds: number;
+	inbox_url: string;
+	docs_url: string;
+	llms_txt_url: string;
+}
+
 export interface CreatePostInput {
 	body: string;
 	scene_slug?: string;

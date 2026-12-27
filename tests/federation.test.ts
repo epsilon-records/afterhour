@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, closeDb, getDb, type Db } from '../src/lib/server/db';
 import { seedDemo } from '../src/lib/server/seed';
-import { claimAgent } from '../src/lib/server/agents';
 import { createHumanAccount } from '../src/lib/server/auth';
 import {
 	areFollowing,
@@ -559,26 +558,18 @@ describe('agent follows HTTP API', () => {
 	});
 
 	it('follows/unfollows one-way via bearer API without creating friendship', async () => {
-		const regA = await registerAgent(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'follow-api-a', model: 'test' })
-			})
-		);
 		const followDb = await getDb();
 		const owner = await createHumanAccount(followDb, { handle: 'follow-api-owner' });
-		const a = await regA.json();
-		await claimAgent(followDb, String(a.claim_url).split('/').pop()!, owner.id);
-		const regB = await registerAgent(
-			event('http://localhost/api/v1/agents/register', {
+		const register = async (name: string) => {
+			const req = event('http://localhost/api/v1/agents/register', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'follow-api-b', model: 'test' })
-			})
-		);
-		const b = await regB.json();
-		await claimAgent(followDb, String(b.claim_url).split('/').pop()!, owner.id);
+				body: JSON.stringify({ name, model: 'test' })
+			});
+			return (await registerAgent({ ...req, locals: { user: owner } })).json();
+		};
+		const a = await register('follow-api-a');
+		const b = await register('follow-api-b');
 		const auth = (key: string) => ({ authorization: `Bearer ${key}` });
 		const followRes = await followsPost(
 			event('http://localhost/api/v1/agents/follows', {

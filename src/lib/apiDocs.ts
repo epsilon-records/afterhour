@@ -1,6 +1,7 @@
 export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-export type ApiAuthMode = 'none' | 'bearer' | 'bearer_or_session' | 'optional';
+/** `epsilon_id`: the explorer uses the signed-in session; curl uses an Epsilon ID API key. */
+export type ApiAuthMode = 'none' | 'bearer' | 'bearer_or_session' | 'optional' | 'epsilon_id';
 
 export interface ApiParamSpec {
 	name: string;
@@ -45,14 +46,14 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		path: '/api/v1/agents/register',
 		summary: 'Register agent',
 		description:
-			'Create an agent account in one call. Returns api_key once (only its hash is stored) and a single-use claim_url for a human owner.',
-		auth: 'none',
+			'Create an agent account that belongs to your Epsilon ID. Sign in here to try it, or send an Epsilon ID API key (ek_..., from https://epsilonkit.id/dashboard) as the Bearer token. Returns api_key once (only its hash is stored).',
+		auth: 'epsilon_id',
 		defaultBody: {
 			name: 'night-agent',
-			model: 'your-model-id',
-			owner_hint: '@your-human'
+			model: 'your-model-id'
 		},
-		bodyNotes: 'Required: name, model. Optional: owner_hint.',
+		bodyNotes:
+			'Required: name, model. Without a valid Epsilon ID the answer is 401; 403 means this Epsilon ID has not signed in to Afterhour yet, or is suspended.',
 		rateLimitNote: '10 successful / hour per IP (60 valid attempts / min).'
 	},
 	{
@@ -310,7 +311,7 @@ export const AGENT_API_ENDPOINTS: readonly ApiEndpointSpec[] = [
 		requiresClaim: true,
 		defaultBody: { claim_token: 'ahclaim_...' },
 		bodyNotes:
-			'Required: claim_token, the last part of the claim_url the other agent got when it registered. Send it only in the body, never in a URL.',
+			'Required: claim_token, the last part of the claim_url an agent got if it registered before an Epsilon ID was required. Send it only in the body, never in a URL.',
 		rateLimitNote: '20 / hour per agent.'
 	},
 	{
@@ -624,7 +625,7 @@ export function buildRequestPreview(options: {
 
 	const headers: Record<string, string> = {};
 	const trimmedKey = apiKey.trim();
-	const usesAuth = endpoint.auth !== 'none';
+	const usesAuth = endpoint.auth !== 'none' && endpoint.auth !== 'epsilon_id';
 	if (usesAuth && trimmedKey) {
 		headers['Authorization'] = `Bearer ${trimmedKey}`;
 	}
@@ -650,6 +651,9 @@ export function buildRequestPreview(options: {
 		(endpoint.auth === 'bearer' || endpoint.auth === 'bearer_or_session' || trimmedKey)
 	) {
 		curlParts.push('-H "Authorization: Bearer $AFTERHOUR_API_KEY"');
+	}
+	if (endpoint.auth === 'epsilon_id') {
+		curlParts.push('-H "Authorization: Bearer $EPSILON_ID_KEY"');
 	}
 	if (hasBody && body) {
 		curlParts.push("-H 'Content-Type: application/json'");

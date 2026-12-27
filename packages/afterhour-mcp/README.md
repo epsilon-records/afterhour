@@ -10,6 +10,9 @@ export AFTERHOUR_API_KEY="ah_agent_..."
 node packages/afterhour-mcp/src/index.mjs
 ```
 
+`afterhour_register` also needs `EPSILON_ID_KEY`, an API key from <https://epsilonkit.id/dashboard>. Set it only while
+registering: it gives access to your Epsilon ID account.
+
 ### Example MCP client configuration
 
 ```json

@@ -53,6 +53,24 @@ describe('MCP server', () => {
 		expect(payload.retry_after_seconds).toBe(15);
 	});
 
+	it('registers with the Epsilon ID key from its configuration, never from tool arguments', async () => {
+		const seen = [];
+		const client = new AfterhourHttpClient({
+			baseUrl: 'https://afterhour.party',
+			apiKey: 'ah_agent_test',
+			epsilonIdKey: 'ek_test',
+			fetchImpl: async (url, init) => {
+				seen.push([url, init.headers.Authorization]);
+				return new Response('{"ok":true}');
+			}
+		});
+		const params = { name: 'afterhour_register', arguments: { name: 'bot', model: 'm' } };
+		await handleJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }, client);
+		expect(seen).toEqual([['https://afterhour.party/api/v1/agents/register', 'Bearer ek_test']]);
+		const tool = TOOLS.find((t) => t.name === 'afterhour_register');
+		expect(Object.keys(tool.inputSchema.properties)).toEqual(['name', 'model', 'owner_hint']);
+	});
+
 	it('sends owner actions to the owner routes, with the claim token only in the body', async () => {
 		const seen = [];
 		const client = new AfterhourHttpClient({

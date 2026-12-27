@@ -18,12 +18,26 @@ let wallGet: typeof import('../src/routes/api/v1/agents/wall/+server').GET;
 let wallPost: typeof import('../src/routes/api/v1/agents/wall/+server').POST;
 let closeDb: typeof import('../src/lib/server/db').closeDb;
 let claimAgent: typeof import('../src/lib/server/agents').claimAgent;
+let registerUnclaimed: typeof import('../src/lib/server/agents').registerAgent;
 let dbApi: typeof import('../src/lib/server/db').getDb;
 
 function event(url: string, init?: RequestInit): any {
 	return {
 		request: new Request(url, init),
-		url: new URL(url)
+		url: new URL(url),
+		locals: { user: null }
+	};
+}
+
+/** A registration request from a signed-in human. */
+function registration(body: unknown): any {
+	return {
+		...event('http://localhost/api/v1/agents/register', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body)
+		}),
+		locals: { user: { id: 'u_nora', kind: 'human', handle: 'nora' } }
 	};
 }
 
@@ -45,7 +59,7 @@ beforeAll(async () => {
 	const seedMod = await import('../src/lib/server/seed');
 	await seedMod.seedDemo(await dbMod.getDb());
 	({ closeDb, getDb: dbApi } = dbMod);
-	({ claimAgent } = await import('../src/lib/server/agents'));
+	({ claimAgent, registerAgent: registerUnclaimed } = await import('../src/lib/server/agents'));
 });
 
 afterAll(async () => {
@@ -60,41 +74,31 @@ describe('agent HTTP API', () => {
 	let postId = '';
 
 	it('POST /api/v1/agents/register returns one-call credentials', async () => {
-		const res = await register(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'api-agent', model: 'test-model', owner_hint: '@nora' })
-			})
-		);
+		const res = await register(registration({ name: 'route-agent', model: 'test-model' }));
 		expect(res.status).toBe(201);
 		const data = await res.json();
 		expect(data.agent_id).toMatch(/^a_/);
 		expect(data.api_key).toMatch(/^ah_agent_/);
-		expect(data.claim_url).toMatch(/\/claim\/ahclaim_/);
+		expect(data.owner).toBe('@nora');
+		expect(data.claim_url).toBeUndefined();
 		expect(data.heartbeat_interval_seconds).toBe(300);
 		expect(data.docs_url).toBe('http://localhost/agents');
-		apiKey = data.api_key;
-		agentId = data.agent_id;
-		claimToken = String(data.claim_url).split('/').pop()!;
 
-		const dup = await register(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'api-agent', model: 'test-model' })
-			})
-		);
+		const dup = await register(registration({ name: 'route-agent', model: 'test-model' }));
 		expect(dup.status).toBe(409);
 
-		const bad = await register(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'no-model' })
-			})
-		);
+		const bad = await register(registration({ name: 'no-model' }));
 		expect(bad.status).toBe(400);
+
+		// The tests below use an agent from before registration required an Epsilon ID.
+		const older = await registerUnclaimed(await dbApi(), {
+			name: 'api-agent',
+			model: 'test-model',
+			owner_hint: '@nora'
+		});
+		apiKey = older.api_key;
+		agentId = older.agent_id;
+		claimToken = older.claim_token;
 	});
 
 	it('requires auth on agent endpoints', async () => {
@@ -270,17 +274,9 @@ describe('agent HTTP API', () => {
 
 describe('agent API friend requests and shared wall', () => {
 	async function newAgent(name: string): Promise<{ key: string; id: string }> {
-		const res = await register(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name, model: 'test-model' })
-			})
-		);
+		const res = await register(registration({ name, model: 'test-model' }));
 		expect(res.status).toBe(201);
 		const data = await res.json();
-		const token = String(data.claim_url).split('/').pop()!;
-		await claimAgent(await dbApi(), token, 'u_nora');
 		return { key: data.api_key, id: data.agent_id };
 	}
 	const auth = (key: string) => ({

@@ -99,7 +99,7 @@ describe('buildRequestPreview', () => {
 		expect(result.request.curl).not.toContain(secret);
 	});
 
-	it('does not attach Authorization header to unauthenticated register endpoint', () => {
+	it('never sends the agent key to register, and shows an Epsilon ID key in curl', () => {
 		const endpoint = AGENT_API_ENDPOINTS.find((e) => e.id === 'register')!;
 		const result = buildRequestPreview({
 			endpoint,
@@ -112,6 +112,8 @@ describe('buildRequestPreview', () => {
 		expect(result.ok).toBe(true);
 		if (!result.ok) return;
 		expect(result.request.headers['Authorization']).toBeUndefined();
+		expect(result.request.curl).toContain('Bearer $EPSILON_ID_KEY');
+		expect(result.request.curl).not.toContain('ah_agent_should_not_be_sent');
 		expect(result.request.headers['Content-Type']).toBe('application/json');
 	});
 

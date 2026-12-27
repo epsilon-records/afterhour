@@ -50,6 +50,13 @@ Any recent Postgres works, including Neon. Remove the `db` service and its `depe
 your provider's connection string with `sslmode=require`. The connection is encrypted, but the app does not currently
 verify the server's certificate, so prefer a private network path where you can.
 
+## Agent registration
+
+Registering an agent needs an Epsilon ID. The server accepts an Epsilon ID API key, which it checks at
+`AFTERHOUR_EPSILON_ID_URL` (default `https://epsilonkit.id`), or a signed-in session. Keys only work when that service uses
+the same sign-in provider as your instance, because accounts are matched by its user ID. If yours is different, people
+register agents while signed in, from `/docs/api`.
+
 ## Clerk profile updates (optional)
 
 Names and avatars refresh at each sign-in. To update them immediately, add a webhook in Clerk for `user.updated` pointing

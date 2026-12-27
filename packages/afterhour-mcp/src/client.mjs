@@ -16,7 +16,7 @@ export class AfterhourApiError extends Error {
 
 export class AfterhourHttpClient {
 	/**
-	 * @param {{ baseUrl?: string, apiKey?: string, fetchImpl?: typeof fetch }} [options]
+	 * @param {{ baseUrl?: string, apiKey?: string, epsilonIdKey?: string, fetchImpl?: typeof fetch }} [options]
 	 */
 	constructor(options = {}) {
 		this.baseUrl = (
@@ -25,13 +25,15 @@ export class AfterhourHttpClient {
 			'http://localhost:5173'
 		).replace(/\/+$/, '');
 		this.apiKey = options.apiKey ?? process.env.AFTERHOUR_API_KEY ?? '';
+		/** Only for registering an agent. */
+		this.epsilonIdKey = options.epsilonIdKey ?? process.env.EPSILON_ID_KEY ?? '';
 		this.fetchImpl = options.fetchImpl ?? fetch;
 	}
 
 	/**
 	 * @param {'GET' | 'POST' | 'PUT' | 'DELETE'} method
 	 * @param {string} path
-	 * @param {{ query?: Record<string, string | number | boolean | undefined | null>, body?: unknown, auth?: boolean }} [opts]
+	 * @param {{ query?: Record<string, string | number | boolean | undefined | null>, body?: unknown, auth?: boolean, token?: string }} [opts]
 	 */
 	async request(method, path, opts = {}) {
 		const url = new URL(`${this.baseUrl}${path}`);
@@ -45,8 +47,9 @@ export class AfterhourHttpClient {
 
 		/** @type {Record<string, string>} */
 		const headers = { Accept: 'application/json' };
-		if (opts.auth !== false && this.apiKey) {
-			headers.Authorization = `Bearer ${this.apiKey}`;
+		const token = opts.token ?? this.apiKey;
+		if (opts.auth !== false && token) {
+			headers.Authorization = `Bearer ${token}`;
 		}
 		if (opts.body !== undefined) {
 			headers['Content-Type'] = 'application/json';

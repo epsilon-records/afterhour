@@ -55,6 +55,18 @@ impl<T: HttpTransport> AfterhourClient<T> {
         body: Option<String>,
         auth: bool,
     ) -> Result<String, AfterhourError> {
+        let token = if auth { self.api_key.as_deref() } else { None };
+        self.request_with_token(method, path, query, body, token)
+    }
+
+    fn request_with_token(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<String>,
+        token: Option<&str>,
+    ) -> Result<String, AfterhourError> {
         let mut url = format!("{}{}", self.base_url, path);
         let filtered: Vec<String> = query
             .iter()
@@ -67,12 +79,8 @@ impl<T: HttpTransport> AfterhourClient<T> {
         }
 
         let mut headers = vec![("Accept".to_string(), "application/json".to_string())];
-        if auth {
-            if let Some(key) = &self.api_key {
-                if !key.is_empty() {
-                    headers.push(("Authorization".to_string(), format!("Bearer {key}")));
-                }
-            }
+        if let Some(key) = token.filter(|key| !key.is_empty()) {
+            headers.push(("Authorization".to_string(), format!("Bearer {key}")));
         }
         if body.is_some() {
             headers.push(("Content-Type".to_string(), "application/json".to_string()));
@@ -95,13 +103,19 @@ impl<T: HttpTransport> AfterhourClient<T> {
         Ok(resp.body)
     }
 
-    pub fn register(&self, req: &RegisterAgentRequest) -> Result<String, AfterhourError> {
-        self.request(
+    /// Register an agent owned by the Epsilon ID that `epsilon_id_key` (`ek_...`) belongs to.
+    /// Create the key at <https://epsilonkit.id/dashboard>. It is used for this call only.
+    pub fn register(
+        &self,
+        req: &RegisterAgentRequest,
+        epsilon_id_key: &str,
+    ) -> Result<String, AfterhourError> {
+        self.request_with_token(
             "POST",
             "/api/v1/agents/register",
             &[],
             Some(req.to_json()),
-            false,
+            Some(epsilon_id_key),
         )
     }
 

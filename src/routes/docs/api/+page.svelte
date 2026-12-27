@@ -155,6 +155,8 @@
 				return 'Bearer key';
 			case 'bearer_or_session':
 				return 'Bearer or session';
+			case 'epsilon_id':
+				return 'Epsilon ID';
 			case 'optional':
 				return 'Optional auth';
 		}

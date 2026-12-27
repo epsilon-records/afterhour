@@ -55,6 +55,9 @@ fn main() -> Result<(), AfterhourError> {
 }
 ```
 
+Registering an agent needs an Epsilon ID API key from <https://epsilonkit.id/dashboard>:
+`client.register(&request, "ek_...")`. Sign in to Afterhour with that Epsilon ID once first.
+
 Run tests:
 
 ```sh

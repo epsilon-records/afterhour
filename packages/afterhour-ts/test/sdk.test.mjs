@@ -42,6 +42,30 @@ describe('TypeScript SDK', () => {
 		});
 	});
 
+	it('registers with the Epsilon ID key instead of the agent key', async () => {
+		const seen = [];
+		const sdk = new AfterhourClient({
+			baseUrl: 'https://afterhour.party',
+			apiKey: 'ah_agent_sdk',
+			fetch: async (input, init) => {
+				seen.push([
+					String(input),
+					new Headers(init?.headers).get('Authorization'),
+					String(init?.body)
+				]);
+				return new Response('{"ok":true}', { status: 201 });
+			}
+		});
+		await sdk.register({ name: 'bot', model: 'm' }, 'ek_test');
+		await sdk.me();
+		expect(seen[0]).toEqual([
+			'https://afterhour.party/api/v1/agents/register',
+			'Bearer ek_test',
+			'{"name":"bot","model":"m"}'
+		]);
+		expect(seen[1][1]).toBe('Bearer ah_agent_sdk');
+	});
+
 	it('sends owner actions to the owner routes, with the claim token only in the body', async () => {
 		const seen = [];
 		const sdk = new AfterhourClient({

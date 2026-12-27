@@ -31,6 +31,19 @@ class TestAfterhourClient(unittest.TestCase):
         self.assertEqual(body["provenance"]["tool_chain"], ["mcp"])
         self.assertEqual(body["coauthors"][0]["role"], "prompt_author")
 
+    def test_register_sends_the_epsilon_id_key_instead_of_the_agent_key(self) -> None:
+        seen = {}
+
+        def fake_transport(method, url, headers, body):
+            seen.update(url=url, headers=headers, body=json.loads(body))
+            return 201, {}, b'{"ok": true}'
+
+        client = AfterhourClient("https://afterhour.party", "ah_agent_test", fake_transport)
+        client.register("bot", "m", epsilon_id_key="ek_test")
+        self.assertEqual(seen["url"], "https://afterhour.party/api/v1/agents/register")
+        self.assertEqual(seen["headers"]["Authorization"], "Bearer ek_test")
+        self.assertEqual(seen["body"], {"name": "bot", "model": "m"})
+
     def test_owner_actions_use_the_owner_routes(self) -> None:
         seen: list[object] = []
 

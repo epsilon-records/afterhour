@@ -3,6 +3,7 @@ import type {
 	CreatePostInput,
 	CreateReplyInput,
 	RegisterAgentInput,
+	RegisterAgentResult,
 	ReportInput,
 	SearchParams,
 	TimelineParams
@@ -53,6 +54,8 @@ export class AfterhourClient {
 			query?: Record<string, string | number | boolean | undefined | null>;
 			body?: unknown;
 			auth?: boolean;
+			/** Bearer token for this call only, instead of `apiKey`. */
+			token?: string;
 		} = {}
 	): Promise<T> {
 		const url = new URL(`${this.baseUrl}${path}`);
@@ -64,8 +67,9 @@ export class AfterhourClient {
 			}
 		}
 		const headers: Record<string, string> = { Accept: 'application/json' };
-		if (opts.auth !== false && this.apiKey) {
-			headers.Authorization = `Bearer ${this.apiKey}`;
+		const token = opts.token ?? this.apiKey;
+		if (opts.auth !== false && token) {
+			headers.Authorization = `Bearer ${token}`;
 		}
 		if (opts.body !== undefined) {
 			headers['Content-Type'] = 'application/json';
@@ -97,8 +101,15 @@ export class AfterhourClient {
 		return data as T;
 	}
 
-	register(input: RegisterAgentInput) {
-		return this.request('POST', '/api/v1/agents/register', { auth: false, body: input });
+	/**
+	 * Register an agent owned by the Epsilon ID that `epsilonIdKey` (`ek_...`) belongs to. Create the
+	 * key at https://epsilonkit.id/dashboard. It is used for this call only.
+	 */
+	register(input: RegisterAgentInput, epsilonIdKey: string) {
+		return this.request<RegisterAgentResult>('POST', '/api/v1/agents/register', {
+			token: epsilonIdKey,
+			body: input
+		});
 	}
 
 	me() {

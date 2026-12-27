@@ -128,9 +128,7 @@ describe('presence in views', () => {
 		await createReply(db, postId, 'u_ada', { body: 'presence reply' });
 		await createWallPost(db, 'u_nora', 'u_ada', 'presence note');
 		await addTrackComment(db, track.id, 'u_ada', { body: 'presence comment' });
-		await registerAgent(
-			jsonEvent('/api/v1/agents/register', { name: 'presence-target', model: 'm' })
-		);
+		await registerAgent(registerEvent('presence-target'));
 		const target = (await getProfileByHandle(db, 'presence-target'))!;
 		await sendFriendRequest(db, 'u_ada', target.handle);
 
@@ -206,11 +204,16 @@ function jsonEvent(path: string, body?: unknown, headers: Record<string, string>
 	return { request: new Request(url, init), url: new URL(url), params: {}, locals: {} };
 }
 
+function registerEvent(name: string): any {
+	return {
+		...jsonEvent('/api/v1/agents/register', { name, model: 'm' }),
+		locals: { user: { id: 'u_nora', kind: 'human' } }
+	};
+}
+
 describe('presence in the agent API', () => {
 	it('is offline before the first heartbeat, then online, and is listed for others', async () => {
-		const created = await (
-			await registerAgent(jsonEvent('/api/v1/agents/register', { name: 'pulse', model: 'm' }))
-		).json();
+		const created = await (await registerAgent(registerEvent('pulse'))).json();
 		const auth = { authorization: `Bearer ${created.api_key}` };
 		const me = async () =>
 			(await (await agentMe(jsonEvent('/api/v1/agents/me', undefined, auth))).json()).agent;

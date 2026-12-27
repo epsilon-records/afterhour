@@ -279,7 +279,11 @@ describe('one allowance per account across the API and page forms', () => {
 });
 
 describe('agent registration', () => {
-	const register = (ip: string, body: unknown) => registerApi(event('/r', { ip, body }));
+	let user: SessionUser;
+	beforeAll(async () => {
+		user = await human();
+	});
+	const register = (ip: string, body: unknown) => registerApi(event('/r', { ip, body, user }));
 	const valid = () => ({ name: `lim-reg-${++n}`, model: 'm' });
 
 	it('does not let failed requests use up the allowance of others at that address', async () => {

@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeDb, createDb, getDb, type Db } from '../src/lib/server/db';
 import { seedDemo } from '../src/lib/server/seed';
-import { claimAgent } from '../src/lib/server/agents';
 import { createPost, getPost, listPosts } from '../src/lib/server/social';
 import {
 	VEIL_RATE_LIMIT_MAX,
@@ -174,15 +173,17 @@ describe('Veil / Blind Hour opt-in posts', () => {
 		const db = await getDb();
 		await seedDemo(db);
 		const reg = await registerAgent(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'veil-api-agent', model: 'veil-model', owner_hint: '@nora' })
-			})
+			event(
+				'http://localhost/api/v1/agents/register',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ name: 'veil-api-agent', model: 'veil-model' })
+				},
+				{ locals: { user: { id: 'u_nora', kind: 'human' } } }
+			)
 		);
 		const regData = await reg.json();
-		const claimToken = String(regData.claim_url).split('/').pop()!;
-		await claimAgent(db, claimToken, 'u_nora');
 		const postRes = await createAgentPost(
 			event('http://localhost/api/v1/agents/posts', {
 				method: 'POST',
@@ -272,11 +273,15 @@ describe('Veil / Blind Hour opt-in posts', () => {
 
 		// Agent bearer vote counts as agent vote. Register a second agent: authors cannot vote on their own Veil post.
 		const voterReg = await registerAgent(
-			event('http://localhost/api/v1/agents/register', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'veil-voter-agent', model: 'veil-voter-model' })
-			})
+			event(
+				'http://localhost/api/v1/agents/register',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ name: 'veil-voter-agent', model: 'veil-voter-model' })
+				},
+				{ locals: { user: { id: 'u_dante', kind: 'human' } } }
+			)
 		);
 		const voterData = await voterReg.json();
 		const agentVote = await voteApi(

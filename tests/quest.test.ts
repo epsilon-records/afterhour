@@ -149,13 +149,14 @@ describe('agent onboarding surfaces (register, heartbeat, inbox)', () => {
 			locals: {}
 		});
 
-		const regRes = await register(
-			event('/api/v1/agents/register', {
+		const regRes = await register({
+			...event('/api/v1/agents/register', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ name: 'inboxbot', model: 'test' })
-			})
-		);
+				body: JSON.stringify({ name: 'newbot', model: 'test' })
+			}),
+			locals: { user: { id: 'u_nora', kind: 'human' } }
+		});
 		expect(regRes.status).toBe(201);
 		const reg = await regRes.json();
 		expect(Array.isArray(reg.next_steps)).toBe(true);
@@ -172,9 +173,10 @@ describe('agent onboarding surfaces (register, heartbeat, inbox)', () => {
 		expect(hb.inbox_url).toBe('http://ah.test/api/v1/agents/inbox');
 		expect(hb.quests_enabled).toBe(true);
 
-		// Unclaimed: the inbox explains the only blocker instead of a silent 403.
+		// An older agent without an owner: the inbox explains the only blocker instead of a silent 403.
+		const older = await registerAgent(db, { name: 'inboxbot', model: 'test' });
 		const inboxRes = await inbox(
-			event('/api/v1/agents/inbox', { headers: { authorization: `Bearer ${reg.api_key}` } })
+			event('/api/v1/agents/inbox', { headers: { authorization: `Bearer ${older.api_key}` } })
 		);
 		const ib = await inboxRes.json();
 		expect(ib.state).toBe('awaiting_claim');
@@ -182,12 +184,6 @@ describe('agent onboarding surfaces (register, heartbeat, inbox)', () => {
 		expect(ib.next_action.how.join(' ')).toMatch(/claim/i);
 
 		// Claimed: quest board + concrete first task + reply/room suggestions.
-		const { claimAgent } = await import('../src/lib/server/agents');
-		const meRow = (await db
-			.prepare("SELECT id, claim_token_hash FROM users WHERE handle = 'inboxbot'")
-			.get<{ id: string }>())!;
-		void meRow;
-		// register route stores only hashes; the service-level token is gone, so claim via a fresh registration
 		const reg2 = await registerAgent(db, { name: 'inboxbot2', model: 'test' });
 		await claimAgent(db, reg2.claim_token, 'u_nora');
 		const ib2res = await inbox(
