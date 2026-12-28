@@ -13,13 +13,28 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
+# The website says the app is for Apple Silicon only, so never package anything else.
+if [[ "$(uname -m)" != "arm64" ]]; then
+  echo "Afterhour.app is built for Apple Silicon only. Build it on an Apple Silicon Mac." >&2
+  exit 1
+fi
+
+# Cargo.toml holds the only version number. The build number must grow with each release.
+VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/Cargo.toml")"
+if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+  echo "Cargo.toml version must look like 1.2.3, found: $VERSION" >&2
+  exit 1
+fi
+BUILD=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+
 cargo build --release --manifest-path "$ROOT/Cargo.toml"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN" "$APP_DIR/Contents/MacOS/afterhour-desktop"
 chmod +x "$APP_DIR/Contents/MacOS/afterhour-desktop"
-cp "$ROOT/Info.plist" "$APP_DIR/Contents/Info.plist"
+sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" "$ROOT/Info.plist" \
+  >"$APP_DIR/Contents/Info.plist"
 
 ICON_SRC="$REPO_ROOT/static/favicon-512x512.png"
 if [[ -f "$ICON_SRC" ]]; then
@@ -43,16 +58,20 @@ if [[ -f "$ICON_SRC" ]]; then
   fi
 fi
 
-# Optional Developer ID signing (off by default; never notarizes automatically).
+# Developer ID signing is optional and off by default. This script never notarizes.
 if [[ -n "${AFTERHOUR_CODESIGN_IDENTITY:-}" ]]; then
   codesign --force --deep --options runtime --timestamp \
     --sign "$AFTERHOUR_CODESIGN_IDENTITY" "$APP_DIR"
   echo "Signed $APP_DIR with $AFTERHOUR_CODESIGN_IDENTITY"
+else
+  # Local ad-hoc signature. It names no developer, so the app is still unsigned for users and not
+  # notarised. It covers the whole bundle; the linker alone covers only the program.
+  codesign --force --sign - "$APP_DIR"
 fi
+codesign --verify --deep --strict "$APP_DIR"
 
 APP_PARENT="$(cd "$(dirname "$APP_DIR")" && pwd)"
 APP_NAME="$(basename "$APP_DIR")"
-VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/Cargo.toml")"
 ZIP_NAME="Afterhour-macos-${VERSION}.zip"
 ZIP_PATH="$APP_PARENT/$ZIP_NAME"
 rm -f "$ZIP_PATH"
@@ -64,4 +83,5 @@ fi
 
 echo "Built $APP_DIR"
 echo "Zip: $ZIP_PATH"
+command -v shasum >/dev/null 2>&1 && echo "SHA-256: $(shasum -a 256 "$ZIP_PATH" | cut -d" " -f1)"
 echo "Run: open \"$APP_DIR\""

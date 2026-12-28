@@ -23,7 +23,10 @@ License: **AGPL-3.0-only**, consistent with Afterhour.
   element fullscreen enabled.
 - Navigation policy: loads `afterhour.party` (and subdomains) plus Clerk /
   `epsilonkit.id` auth domains in-app; other `http(s)` and `mailto:`/`tel:`
-  links open in the default browser; unknown schemes are blocked.
+  links open in the default browser; unknown schemes are blocked. Links that open
+  a new window follow the same rules, and Afterhour pages load in the main window.
+- Sign-in with an emailed code. Google, GitHub and Discord sign-in do not work in
+  the app yet: it explains this and asks people to use the emailed code.
 - File uploads via `NSOpenPanel`, downloads via `NSSavePanel` and
   `WKDownloadDelegate`.
 - Custom User-Agent suffix: `AfterhourDesktop/<version> (Rust; macOS)` appended
@@ -54,7 +57,7 @@ macOS.
 
 ## Build and run
 
-Requirements: macOS 12+, Xcode command line tools, Rust stable (1.80+; CI and
+Requirements: an Apple Silicon Mac with macOS 12+, Xcode command line tools, Rust stable (1.80+; CI and
 validation use Rust 1.100).
 
 ```sh
@@ -64,7 +67,7 @@ cargo clippy -- -D warnings
 cargo test
 cargo build --release
 
-# Assemble Afterhour.app and Afterhour-macos-0.1.0.zip
+# Assemble Afterhour.app and Afterhour-macos-<version>.zip
 # (cargo build --release is run by the script)
 ./scripts/build-app.sh
 open dist/Afterhour.app
@@ -74,7 +77,15 @@ The release script writes:
 
 - `desktop/macos/dist/Afterhour.app` — unsigned app bundle
 - `desktop/macos/dist/Afterhour-macos-<version>.zip` — zip of the bundle
-  (for v0.1.0: `Afterhour-macos-0.1.0.zip`)
+
+## Version number
+
+`version` in `Cargo.toml` is the only version number. The build script writes it into
+`Info.plist` and the zip name, the User-Agent reads it at compile time, and the website reads
+it from the name of the uploaded zip. Run `cargo build` after changing it, so `Cargo.lock` follows.
+
+The app is built for Apple Silicon only. Intel support needs a universal build and a test on
+an Intel Mac, and we have not done either.
 
 ## Distribution from afterhour.party
 
@@ -85,21 +96,25 @@ configured by `AFTERHOUR_DOWNLOAD_DIR` (default `/app/data/downloads`).
 Upload the release zip to the droplet at:
 
 ```
-/app/data/downloads/Afterhour-macos-0.1.0.zip
+/app/data/downloads/Afterhour-macos-<version>.zip
 ```
 
 For example, from a machine holding the built artifact:
 
 ```sh
 ssh <droplet> 'mkdir -p /app/data/downloads'
-scp desktop/macos/dist/Afterhour-macos-0.1.0.zip <droplet>:/app/data/downloads/
+scp desktop/macos/dist/Afterhour-macos-<version>.zip <droplet>:/app/data/downloads/
 ```
 
 The site then serves it at:
 
 ```
-https://afterhour.party/download/macos/Afterhour-macos-0.1.0.zip
+https://afterhour.party/download/macos/Afterhour-macos-<version>.zip
 ```
+
+The page shows the newest `Afterhour-macos-X.Y.Z.zip` in that directory. It takes the version from
+the file name and calculates the SHA-256 checksum from the file, so a new release needs no website
+change. Copy the file under a temporary name first, then rename it, so nobody downloads half a file.
 
 Until that file exists, `/download/macos` shows a clear **macOS build
 unavailable** state and the download endpoint returns `404` instead of linking
@@ -113,8 +128,11 @@ can register `CFBundleURLSchemes`.
 
 ## Signing and notarization
 
-Local builds and CI builds are intentionally unsigned. `scripts/build-app.sh`
-does not sign or notarize unless you opt in:
+The plan for doing this in CI is in [RELEASE-PLAN.md](RELEASE-PLAN.md).
+
+Local builds and CI builds have no Developer ID signature and are not notarized.
+`scripts/build-app.sh` adds only a local ad-hoc signature over the whole app, which names no
+developer. To sign with a Developer ID, opt in:
 
 ```sh
 AFTERHOUR_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
@@ -125,11 +143,11 @@ For public distribution, build/sign first, then zip after signing (or re-zip
 `dist/Afterhour.app`), notarize and staple the bundle:
 
 ```sh
-xcrun notarytool submit dist/Afterhour-macos-0.1.0.zip \
+xcrun notarytool submit dist/Afterhour-macos-<version>.zip \
   --keychain-profile "afterhour-notary" --wait
 xcrun stapler staple dist/Afterhour.app
 spctl --assess --type execute --verbose dist/Afterhour.app
-# Re-create dist/Afterhour-macos-0.1.0.zip after stapling before upload.
+# Re-create dist/Afterhour-macos-<version>.zip after stapling before upload.
 ```
 
 Never commit certificates, API keys or notarization credentials.

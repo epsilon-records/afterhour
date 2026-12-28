@@ -12,9 +12,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, ClassType, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEventModifierFlags, NSMenu, NSMenuItem, NSModalResponseOK, NSOpenPanel,
-    NSSavePanel, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
+    NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSEventModifierFlags, NSMenu, NSMenuItem,
+    NSModalResponseOK, NSOpenPanel, NSSavePanel, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{
     ns_string, MainThreadMarker, NSArray, NSError, NSNotification, NSObject, NSObjectProtocol,
@@ -24,11 +25,11 @@ use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKDownload, WKDownloadDelegate, WKFrameInfo, WKNavigation,
     WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKOpenPanelParameters, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use crate::deep_link::{parse_deep_link, HOME_URL};
-use crate::policy::{classify_url, NavigationDecision};
+use crate::policy::{classify_url, loads_new_window_in_app, sign_in_provider, NavigationDecision};
 use crate::user_agent::{application_name_for_user_agent, APP_NAME};
 
 const WINDOW_FRAME_AUTOSAVE: &str = "AfterhourMainWindowFrame";
@@ -188,7 +189,7 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_navigation_action(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             navigation_action: &WKNavigationAction,
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
@@ -216,6 +217,13 @@ define_class!(
                     decision_handler.call((WKNavigationActionPolicy::Allow,));
                 }
                 NavigationDecision::OpenExternal => {
+                    if let Some(provider) = sign_in_provider(&url_string) {
+                        decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                        self.explain_provider_sign_in(provider);
+                        // The sign-in page is still waiting for the provider, so reset it.
+                        let _ = unsafe { web_view.reload() };
+                        return;
+                    }
                     if let Some(url) = url {
                         let _ = NSWorkspace::sharedWorkspace().openURL(&url);
                     }
@@ -311,6 +319,25 @@ define_class!(
 
     // SAFETY: Delegate callbacks follow the WebKit signatures.
     unsafe impl WKUIDelegate for AppController {
+        // Called for `target="_blank"` and `window.open`. The app has one window, so Afterhour pages
+        // load there. Links to other sites never get here: the navigation policy above has already
+        // sent them to the default browser.
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn create_web_view(
+            &self,
+            web_view: &WKWebView,
+            _configuration: &WKWebViewConfiguration,
+            navigation_action: &WKNavigationAction,
+            _window_features: &WKWindowFeatures,
+        ) -> Option<Retained<WKWebView>> {
+            let request = unsafe { navigation_action.request() };
+            let url = request.URL().and_then(|url| url.absoluteString());
+            if url.is_some_and(|url| loads_new_window_in_app(&url.to_string())) {
+                let _ = unsafe { web_view.loadRequest(&request) };
+            }
+            None
+        }
+
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn run_open_panel(
             &self,
@@ -377,6 +404,17 @@ define_class!(
 impl AppController {
     fn webview(&self) -> Option<&WKWebView> {
         self.ivars().web_view.get().map(|web_view| &**web_view)
+    }
+
+    fn explain_provider_sign_in(&self, provider: &str) {
+        let alert = NSAlert::new(self.mtm());
+        alert.setMessageText(&NSString::from_str(&format!(
+            "{provider} sign-in does not work in the app yet"
+        )));
+        alert.setInformativeText(&NSString::from_str(&format!(
+            "Enter the email address of your {provider} account instead. We will email you a code to sign in."
+        )));
+        alert.runModal();
     }
 
     fn adjust_zoom(&self, delta: f64) {

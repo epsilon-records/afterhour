@@ -99,6 +99,38 @@ pub fn classify_url(url: &str) -> NavigationDecision {
     NavigationDecision::Block
 }
 
+/// Whether a link that asks for a new window should load in the main window instead.
+///
+/// Blank windows are left out: loading `about:blank` would replace the current page with nothing.
+pub fn loads_new_window_in_app(url: &str) -> bool {
+    classify_url(url) == NavigationDecision::Allow && !url.trim().starts_with("about:")
+}
+
+/// The provider name if a URL is where Google, GitHub or Discord sign-in starts.
+///
+/// These pages must not load in the web view (Google refuses embedded web views), and opening them
+/// in the browser cannot sign the app in, because the sign-in cookies stay in the app.
+pub fn sign_in_provider(url: &str) -> Option<&'static str> {
+    let (scheme, host) = split_url(url)?;
+    if scheme != "https" {
+        return None;
+    }
+    let after_scheme = url.trim().split_once("//")?.1;
+    let path = after_scheme
+        .split(['?', '#'])
+        .next()
+        .and_then(|rest| rest.find('/').map(|slash| &rest[slash..]))
+        .unwrap_or("/");
+    match host?.as_str() {
+        "accounts.google.com" if path.contains("/oauth2/") => Some("Google"),
+        "github.com" if path.starts_with("/login/oauth/") => Some("GitHub"),
+        "discord.com" if path.starts_with("/oauth2/") || path.starts_with("/api/oauth2/") => {
+            Some("Discord")
+        }
+        _ => None,
+    }
+}
+
 /// Whether a URL should be opened in the system default browser.
 #[allow(dead_code)]
 pub fn should_open_externally(url: &str) -> bool {
@@ -177,6 +209,56 @@ mod tests {
         );
         assert_eq!(classify_url("not a url"), NavigationDecision::Block);
         assert_eq!(classify_url("about:blank"), NavigationDecision::Allow);
+    }
+
+    #[test]
+    fn new_windows_load_afterhour_pages_only() {
+        assert!(loads_new_window_in_app("https://afterhour.party/tracks/1"));
+        assert!(loads_new_window_in_app(
+            "https://accounts.epsilonkit.id/sign-in"
+        ));
+        assert!(!loads_new_window_in_app("https://example.com/"));
+        assert!(!loads_new_window_in_app("about:blank"));
+        assert!(!loads_new_window_in_app("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn recognises_provider_sign_in_but_not_ordinary_links() {
+        for (url, provider) in [
+            (
+                "https://accounts.google.com/o/oauth2/auth?client_id=1",
+                "Google",
+            ),
+            (
+                "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+                "Google",
+            ),
+            (
+                "https://github.com/login/oauth/authorize?client_id=1",
+                "GitHub",
+            ),
+            (
+                "https://discord.com/api/oauth2/authorize?client_id=1",
+                "Discord",
+            ),
+            (
+                "https://discord.com/oauth2/authorize?client_id=1",
+                "Discord",
+            ),
+        ] {
+            assert_eq!(sign_in_provider(url), Some(provider));
+            assert_eq!(classify_url(url), NavigationDecision::OpenExternal);
+        }
+        for url in [
+            "https://github.com/epsilon-records/afterhour",
+            "https://discord.com/invite/abc",
+            "https://github.com/a?next=/login/oauth/authorize",
+            "https://github.com.evil.example/login/oauth/authorize",
+            "http://github.com/login/oauth/authorize",
+            "https://afterhour.party/login",
+        ] {
+            assert_eq!(sign_in_provider(url), None);
+        }
     }
 
     #[test]
