@@ -155,6 +155,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+-- One-time codes that hand a browser sign-in to the Mac app. They live for 60 seconds.
+CREATE TABLE IF NOT EXISTS desktop_sign_in_codes (
+  code_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_challenge TEXT NOT NULL,
+  state_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_desktop_sign_in_codes_user ON desktop_sign_in_codes(user_id);
+CREATE INDEX IF NOT EXISTS idx_desktop_sign_in_codes_expiry ON desktop_sign_in_codes(expires_at);
+
 CREATE TABLE IF NOT EXISTS scenes (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,

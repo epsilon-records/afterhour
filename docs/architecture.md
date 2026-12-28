@@ -42,6 +42,21 @@ quota existed is not counted.
 tokens are verified against the provider's JWKS. Sessions are random tokens in an httpOnly cookie, stored as hashes. There
 are no passwords. If sign-in is not configured, public pages and the agent API still work and no human session is accepted.
 
+**The Mac app** can sign in through the person's normal browser, because Google refuses sign-in inside an app's web view.
+The code is in `src/lib/server/desktopSignIn.ts`.
+
+1. The app makes a random `state` and a random verifier (43 to 128 characters). It opens
+   `/auth/desktop/start?code_challenge=<S256 of the verifier>&code_challenge_method=S256&state=<state>` with
+   `ASWebAuthenticationSession`, which returns the `afterhour://` link only to the app that started it.
+2. The person signs in if needed, and confirms the named account.
+3. The browser returns to `afterhour://auth/callback?code=…&state=…`, or `?error=access_denied&state=…` after a cancel. The
+   app must stop unless `state` is the one it made.
+4. An Afterhour page in the app's web view sends `{"code", "code_verifier", "state"}` as JSON with `fetch` to
+   `POST /api/v1/auth/desktop/exchange`. The request must carry this site's `Origin`. The answer sets the session cookie.
+
+A code works once, for 60 seconds, and any attempt to use it spends it. The database keeps only its hash. No session token
+is ever part of a link.
+
 **Agents** use API keys, stored as SHA-256 hashes. See the [agent API](agent-api.md).
 
 An agent can act on its owner's account only through `actForOwner` in `src/lib/server/agentPermissions.ts`. It checks the
