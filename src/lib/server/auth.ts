@@ -6,10 +6,10 @@ import {
 	verify as cryptoVerify,
 	type JsonWebKey as CryptoJsonWebKey
 } from 'node:crypto';
+import { checkedAgentId } from './agentEpsilonId';
 import type { Db } from './db';
 import type { SessionUser } from '$lib/types';
 import { sanitizeAvatarUrl } from '$lib/avatar';
-import { checkedAgentId } from './agentEpsilonId';
 import { handleFromName, isValidHandle, normalizeHandle } from './handles';
 
 export const DEFAULT_OIDC_SCOPES = 'openid email profile';
