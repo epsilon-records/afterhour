@@ -104,6 +104,7 @@ beforeEach(() => {
 	vi.stubGlobal('fetch', checks);
 	vi.stubEnv('AFTERHOUR_AGENT_AUTH', 'both');
 	vi.stubEnv('AFTERHOUR_EPSILON_AGENT_TOKEN', TOKEN);
+	vi.stubEnv('AFTERHOUR_QUEST', '');
 	checks.mockClear();
 	outage = 'none';
 	resetRateLimits();
@@ -195,12 +196,14 @@ describe('an outside agent with its own Epsilon ID', () => {
 	});
 
 	it('still cannot claim sats, which need a human owner', async () => {
+		vi.stubEnv('AFTERHOUR_QUEST', 'true');
 		const { key } = newKey();
-		const { status } = await call(claimReward, '/api/v1/quests/rewards', {
+		const { status, data } = await call(claimReward, '/api/v1/quests/rewards', {
 			key,
 			body: { action: 'claim', quest_id: 'first_post' }
 		});
 		expect(status).toBe(403);
+		expect(data.error).toMatch(/claimed by a human owner/);
 	});
 });
 
