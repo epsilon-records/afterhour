@@ -1,0 +1,81 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "21c445ac-d189-456c-87cf-275625e89975",
+    "model": "claude-opus-5-6",
+    "agent": "claude-code",
+    "promptCount": 2,
+    "promptTextWithheld": true,
+    "previousSessionId": "ccbdaa5a-0277-4382-af89-7989b84fc718",
+    "prompts": [
+      {
+        "index": 0,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      },
+      {
+        "index": 1,
+        "agent": "claude-code",
+        "model": "claude-opus-5-6"
+      }
+    ],
+    "tokensUsed": 86488,
+    "costUsd": 13.8109,
+    "durationMs": 26523431,
+    "linesAdded": 4,
+    "linesRemoved": 4,
+    "originUrl": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975",
+    "timestamp": "2026-12-28T00:06:22.458Z"
+  },
+  "attribution_record": {
+    "schema_version": "1.0",
+    "revision": {
+      "vcs": "git",
+      "id": "9032b3c3fbc3985ed49ee227a2a4cf1fd582c43b",
+      "diff_stats": {
+        "lines_added": 4,
+        "lines_removed": 4
+      }
+    },
+    "attribution_level": "commit",
+    "recorded_at": "2026-12-28T00:06:22.458Z",
+    "producer": {
+      "name": "origin-cli",
+      "version": "0.20261226.1911"
+    },
+    "contributions": [
+      {
+        "evidence": "session_capture",
+        "agent": {
+          "id": "claude-code"
+        },
+        "session": {
+          "id": "21c445ac-d189-456c-87cf-275625e89975",
+          "reference_uri": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975",
+          "started_at": "2026-12-27T16:44:18.638Z",
+          "duration_ms": 26523820,
+          "iterations": [
+            {
+              "index": 1,
+              "reference_uri": "https://getorigin.io/sessions/21c445ac-d189-456c-87cf-275625e89975?prompt=1"
+            }
+          ],
+          "prompt_count": 2,
+          "usage": {
+            "tokens": {
+              "input": 66,
+              "output": 86422,
+              "cache_read": 6877078,
+              "cache_write": 821148
+            },
+            "cost": {
+              "amount": "13.8109",
+              "currency": "USD",
+              "basis": "estimated"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
