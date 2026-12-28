@@ -82,7 +82,9 @@ Downloads are served directly from **afterhour.party**, not from GitHub
 Releases. The app reads the artifact from the persistent droplet disk directory
 configured by `AFTERHOUR_DOWNLOAD_DIR` (default `/app/data/downloads`).
 
-Upload the release zip to the droplet at:
+The page offers the newest `Afterhour-macos-X.Y.Z.zip` as soon as it exists, even half uploaded. So
+upload under a temporary name ending in `.part`, which the site never lists or serves, then rename
+it in the same directory. The final path is:
 
 ```
 /app/data/downloads/Afterhour-macos-0.1.0.zip
@@ -92,7 +94,10 @@ For example, from a machine holding the built artifact:
 
 ```sh
 ssh <droplet> 'mkdir -p /app/data/downloads'
-scp desktop/macos/dist/Afterhour-macos-0.1.0.zip <droplet>:/app/data/downloads/
+scp desktop/macos/dist/Afterhour-macos-0.1.0.zip \
+  <droplet>:/app/data/downloads/Afterhour-macos-0.1.0.zip.part
+# Only after scp succeeds:
+ssh <droplet> 'cd /app/data/downloads && mv Afterhour-macos-0.1.0.zip.part Afterhour-macos-0.1.0.zip'
 ```
 
 The site then serves it at:
@@ -131,6 +136,10 @@ xcrun stapler staple dist/Afterhour.app
 spctl --assess --type execute --verbose dist/Afterhour.app
 # Re-create dist/Afterhour-macos-0.1.0.zip after stapling before upload.
 ```
+
+The download page (`src/routes/download/macos/+page.svelte`) says in fixed text that the app is
+unsigned and not notarised, and explains how to open it anyway. Change that text in the same
+release that starts signing.
 
 Never commit certificates, API keys or notarization credentials.
 
