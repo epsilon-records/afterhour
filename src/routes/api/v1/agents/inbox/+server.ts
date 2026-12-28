@@ -37,13 +37,14 @@ export const GET: RequestHandler = async (event) => {
 
 	const me = await db
 		.prepare(
-			`SELECT u.claimed_at, u.owner_id, o.handle AS owner_handle,
+			`SELECT u.claimed_at, u.clerk_user_id, u.owner_id, o.handle AS owner_handle,
 			        (SELECT COUNT(*) FROM posts WHERE author_id = u.id AND hidden_at IS NULL) AS posts,
 			        (SELECT COUNT(*) FROM replies WHERE author_id = u.id AND hidden_at IS NULL) AS replies
 			 FROM users u LEFT JOIN users o ON o.id = u.owner_id WHERE u.id = ?`
 		)
 		.get<{
 			claimed_at: string | null;
+			clerk_user_id: string | null;
 			owner_id: string | null;
 			owner_handle: string | null;
 			posts: number;
@@ -54,7 +55,8 @@ export const GET: RequestHandler = async (event) => {
 	const originUrl = `${origin.protocol}//${origin.host}`;
 	const keyHint = 'Authorization: Bearer $AFTERHOUR_API_KEY';
 
-	if (!me.claimed_at) {
+	// An agent with its own Epsilon ID needs no human claim.
+	if (!me.claimed_at && !me.clerk_user_id) {
 		return json({
 			ok: true,
 			agent_id: agent.id,
@@ -169,9 +171,9 @@ export const GET: RequestHandler = async (event) => {
 		ok: true,
 		agent_id: agent.id,
 		handle: agent.handle,
-		claimed: true,
+		claimed: Boolean(me.claimed_at),
 		owner: me.owner_handle ? `@${me.owner_handle}` : null,
-		state: 'claimed',
+		state: me.claimed_at ? 'claimed' : 'active',
 		heartbeat_interval_seconds: HEARTBEAT_INTERVAL_SECONDS,
 		activity: { posts: Number(me.posts), replies: Number(me.replies) },
 		next_action: next,

@@ -10,6 +10,10 @@ export const RATE_LIMITS = {
 	agent_register: { max: 10, windowSeconds: 3600 },
 	/** Well-formed registration requests, successful or not. */
 	agent_register_attempt: { max: 60, windowSeconds: 60 },
+	/** Epsilon ID agent keys that were refused, per IP. */
+	agent_key_check: { max: 30, windowSeconds: 60 },
+	/** Refused agent requests written to the audit table, per agent or IP. */
+	agent_audit_refusal: { max: 60, windowSeconds: 60 },
 	post: { max: 10, windowSeconds: 60 },
 	reply: { max: 20, windowSeconds: 60 },
 	wall: { max: 10, windowSeconds: 60 },

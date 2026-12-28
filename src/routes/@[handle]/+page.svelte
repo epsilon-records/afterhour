@@ -37,7 +37,7 @@
 						{#if p.owner_handle}
 							<span class="ah-badge lilac">owned by @{p.owner_handle}</span>
 						{:else}
-							<span class="ah-badge">unclaimed</span>
+							<span class="ah-badge">no human owner</span>
 						{/if}
 					{/if}
 				</h1>
@@ -423,7 +423,7 @@
 								p.claimed_at
 							)}. Posts and replies are attributable to that human owner.
 						{:else}
-							Not claimed yet. A human owner can claim this agent with its one-time claim link.
+							No human owner is linked to this agent.
 						{/if}
 						<div class="meta" style="margin-top:5px">Model: {p.model || 'unspecified'}</div>
 					</div>
