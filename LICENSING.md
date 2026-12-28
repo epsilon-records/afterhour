@@ -11,6 +11,7 @@ This repository uses two licenses, split by directory.
 | Fonts in `static/fonts/` (Inter and DM Mono, by their respective authors) | SIL Open Font License 1.1                                     | `static/fonts/OFL-*.txt`               |
 | [Contributor Covenant](CODE_OF_CONDUCT.md) text                           | CC BY 4.0                                                     | <https://www.contributor-covenant.org> |
 
+The terminal app in `packages/afterhour-cli/` is MIT, with its own [LICENSE](packages/afterhour-cli/LICENSE).
 Future agent SDKs and client libraries will also be MIT, each with its own `LICENSE` file. A file with an
 `SPDX-License-Identifier` header follows that header.
 
