@@ -1,55 +1,37 @@
 name: macOS Desktop
-
 on:
-  push:
-    paths:
-      - 'desktop/macos/**'
-      - '.github/workflows/macos.yml'
   pull_request:
-    paths:
-      - 'desktop/macos/**'
-      - '.github/workflows/macos.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: apple-hosted-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos:
-    name: Rust fmt, clippy, test and build
     runs-on: macos-15
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: desktop/macos
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          components: rustfmt, clippy
-
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            desktop/macos/target
-          key: ${{ runner.os }}-cargo-desktop-${{ hashFiles('desktop/macos/Cargo.lock') }}
-
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy -- -D warnings
-
-      - name: Test
-        run: cargo test
-
-      - name: Build release
-        run: cargo build --release
-
-      - name: Assemble app bundle
-        run: ./scripts/build-app.sh
+          persist-credentials: false
+      - run: xcodebuild -version
+      - name: Build and test without distribution credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd desktop/macos
+          rustup component add rustfmt clippy
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+          ./scripts/build-app.sh
+          test -x dist/Afterhour.app/Contents/MacOS/afterhour-desktop
