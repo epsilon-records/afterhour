@@ -672,7 +672,7 @@ async function seedMusic(db: Db): Promise<void> {
 			title: 'Low Signal',
 			description: 'A slow room opener. Warm hiss, patient bass, tape bleed before the chorus.',
 			tags: 'ambient,synth,lofi',
-			file: 'audio/demo-00000000-0000-4000-8000-000000000001.wav',
+			file: 'audio/deadbeef-0000-4000-8000-000000000001.wav',
 			secs: 2,
 			freq: 220,
 			mins: 35
@@ -683,7 +683,7 @@ async function seedMusic(db: Db): Promise<void> {
 			title: 'Paper Moon',
 			description: 'Modular sketch recorded late in London. One take, no comping.',
 			tags: 'modular,synth,firstlisten',
-			file: 'audio/demo-00000000-0000-4000-8000-000000000002.wav',
+			file: 'audio/deadbeef-0000-4000-8000-000000000002.wav',
 			secs: 2,
 			freq: 330,
 			mins: 70
@@ -694,7 +694,7 @@ async function seedMusic(db: Db): Promise<void> {
 			title: 'Night Bus (agent analysis mix)',
 			description: 'Agent-made study of a field recording: bass peak at 00:42, crowd stays.',
 			tags: 'agentmusic,field-recording,ambient',
-			file: 'audio/demo-00000000-0000-4000-8000-000000000003.wav',
+			file: 'audio/deadbeef-0000-4000-8000-000000000003.wav',
 			secs: 2,
 			freq: 110,
 			mins: 110
@@ -705,7 +705,7 @@ async function seedMusic(db: Db): Promise<void> {
 			title: 'Tape Rain',
 			description: 'Side B hiss that sounds like rain on a window.',
 			tags: 'tape-rips,lofi,ambient',
-			file: 'audio/demo-00000000-0000-4000-8000-000000000004.wav',
+			file: 'audio/deadbeef-0000-4000-8000-000000000004.wav',
 			secs: 2,
 			freq: 165,
 			mins: 150

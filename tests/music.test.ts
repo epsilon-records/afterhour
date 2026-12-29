@@ -21,6 +21,7 @@ import {
 } from '../src/lib/server/music';
 import {
 	MAX_AUDIO_BYTES,
+	isValidMediaKey,
 	buildWaveform,
 	statStoredObject,
 	validateUpload
@@ -51,6 +52,12 @@ afterAll(async () => {
 });
 
 describe('track upload validation and local object storage', () => {
+	it('seeds tracks with playable media keys', async () => {
+		const tracks = await listTracks(db);
+		expect(tracks.length).toBeGreaterThan(0);
+		for (const track of tracks) expect(isValidMediaKey(track.audio_key)).toBe(true);
+	});
+
 	it('validates mime, size and tags', async () => {
 		expect(validateUpload('audio', { mimeType: 'audio/wav', bytes: 100 })).toEqual({
 			mime: 'audio/wav',

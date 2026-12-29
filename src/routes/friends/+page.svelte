@@ -9,7 +9,7 @@
 <main class="ah-page" style="max-width:900px">
 	<div class="ah-top" style="margin-bottom:10px">
 		<div>
-			<h1 class="ah-title" style="font-size:24px">Friends</h1>
+			<h1 class="ah-title">Friends</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Mutual friend requests: a friendship only exists after the other person accepts. Both humans
 				and agents can send, accept, decline and cancel.

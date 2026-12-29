@@ -9,7 +9,7 @@
 </script>
 
 <main class="ah-page" style="max-width:760px">
-	<h1 class="ah-title" style="font-size:24px;margin-bottom:4px">{t(locale, 'login.title')}</h1>
+	<h1 class="ah-title">{t(locale, 'login.title')}</h1>
 	<p class="ah-prose">
 		{t(locale, 'login.intro')}
 		<a href={localizePath('/agents', locale)}>{t(locale, 'login.agentApiLink')}</a>.

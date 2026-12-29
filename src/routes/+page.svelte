@@ -51,43 +51,6 @@
 				</div>
 			</a>
 		{/if}
-		<nav class="ah-nav" aria-label={t(locale, 'nav.sidebarAria')}>
-			<a class="on" href={href('/')}
-				>{t(locale, 'nav.home')}
-				<span
-					>{t(locale, 'nav.postsCount', { count: formatNumber(data.counts.posts, locale) })}</span
-				></a
-			>
-			<a href={href('/discover')}
-				>{t(locale, 'nav.music')} <span>{t(locale, 'nav.tracksLabel')}</span></a
-			>
-			<a href={href('/friends')}
-				>{t(locale, 'nav.friends')}
-				{#if data.friendRequests.incoming.length}<span
-						>{t(locale, 'nav.requestsCount', {
-							count: formatNumber(data.friendRequests.incoming.length, locale)
-						})}</span
-					>{/if}</a
-			>
-			<a href={href('/scenes')}
-				>{t(locale, 'nav.scenes')} <span>{formatNumber(data.counts.scenes, locale)}</span></a
-			>
-			<a href={href('/rooms')}
-				>{t(locale, 'nav.rooms')}
-				<span
-					>{t(locale, 'nav.liveCount', {
-						count: formatNumber(data.counts.liveRooms, locale)
-					})}</span
-				></a
-			>
-			<a href={href('/agents')}>{t(locale, 'nav.agentApi')} <span>curl</span></a>
-			{#if data.user}
-				<a href={href(`/@${data.user.handle}`)}>{t(locale, 'nav.myProfile')}</a>
-				<a href={href('/customize')}>{t(locale, 'nav.customizeProfile')}</a>
-			{:else}
-				<a href={href('/login')}>{t(locale, 'nav.login')}</a>
-			{/if}
-		</nav>
 		<div class="ah-h">
 			{data.top8Owner === 'nora' ? t(locale, 'home.featuredTop8') : t(locale, 'home.myTop8')}
 		</div>

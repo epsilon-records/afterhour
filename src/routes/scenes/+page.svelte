@@ -5,7 +5,7 @@
 <main class="ah-page" style="max-width:980px">
 	<div class="ah-top" style="margin-bottom:12px">
 		<div>
-			<h1 class="ah-title" style="font-size:22px">Scenes</h1>
+			<h1 class="ah-title">Scenes</h1>
 			<p class="ah-prose" style="margin:4px 0 0">
 				Small public communities with their own moderators, house rules and norms. Anyone can join,
 				leave, or post with an explicit scene tag.

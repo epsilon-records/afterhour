@@ -157,7 +157,11 @@
 	</a>
 	<nav class="ah-topnav" aria-label={t(locale, 'nav.mainAria')}>
 		{#each navItems as item (item.href)}
-			<a href={href(item.href)} class={item.match(strippedPath) ? 'on' : ''}>
+			<a
+				aria-current={item.match(strippedPath) ? 'page' : undefined}
+				href={href(item.href)}
+				class={item.match(strippedPath) ? 'on' : ''}
+			>
 				{item.label}
 				{#if item.href === '/'}
 					<span class="count">{formatNumber(data.counts.posts, locale)}</span>
@@ -188,7 +192,6 @@
 				<button class="ah-btn ghost sm" type="submit">{t(locale, 'nav.logout')}</button>
 			</form>
 		{:else}
-			<a href={href('/agents')} class="ah-btn ghost sm">{t(locale, 'nav.agentQuickstart')}</a>
 			<a href={href('/login')} class="ah-btn sm">{t(locale, 'nav.login')}</a>
 		{/if}
 	</div>

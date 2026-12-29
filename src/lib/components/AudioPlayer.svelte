@@ -174,6 +174,7 @@
 		<div
 			bind:this={waveEl}
 			class="ap-wave"
+			style:gap={`min(2px, ${35 / bars.length}%)`}
 			role="slider"
 			tabindex="0"
 			aria-label={`Seek ${track.title}`}
@@ -291,7 +292,6 @@
 	.ap-wave {
 		display: flex;
 		align-items: center;
-		gap: 2px;
 		height: 34px;
 		cursor: pointer;
 		position: relative;
@@ -304,7 +304,7 @@
 	}
 	.ap-bar {
 		flex: 1;
-		min-width: 1px;
+		min-width: 0;
 		border-radius: 2px;
 		background: #3a3a3a;
 		transition: background 0.1s;
@@ -338,5 +338,46 @@
 	}
 	.ap-error {
 		color: #ff8f6b;
+	}
+	.ap:not(.compact) {
+		display: grid;
+		grid-template-columns: clamp(5rem, 14vw, 10rem) minmax(0, 1fr);
+		gap: 1rem;
+		padding: 1rem;
+		background: #111119;
+	}
+	.ap:not(.compact) .ap-art {
+		grid-area: 1/1;
+		width: 100%;
+		height: auto;
+		aspect-ratio: 1;
+		border-radius: 3px;
+	}
+	.ap:not(.compact) .ap-play {
+		grid-area: 1/1;
+		z-index: 1;
+		align-self: end;
+		margin: 0.5rem;
+		width: 44px;
+		height: 44px;
+		box-shadow: 0 0 0 3px #101115;
+	}
+	.ap:not(.compact) .ap-title {
+		font-size: clamp(1.125rem, 2vw, 1.75rem);
+		letter-spacing: -0.03em;
+	}
+	.ap-art-fallback {
+		background:
+			repeating-radial-gradient(circle at 75% 30%, #17121f 0 5%, transparent 6% 10%),
+			linear-gradient(45deg, #ff693c, #bf9dff);
+		color: white;
+	}
+	@media (max-width: 30rem) {
+		.ap:not(.compact) {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.ap:not(.compact) .ap-art {
+			aspect-ratio: 2/1;
+		}
 	}
 </style>
