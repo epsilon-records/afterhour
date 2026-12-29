@@ -1,0 +1,14 @@
+{
+  "origin": {
+    "version": 1,
+    "sessionId": "detected-codex-my9a4c55",
+    "model": "codex",
+    "promptCount": 0,
+    "promptTextWithheld": true,
+    "durationMs": 106,
+    "linesAdded": 256,
+    "linesRemoved": 60,
+    "originUrl": "https://getorigin.io/sessions/detected-codex-my9a4c55",
+    "timestamp": "2026-12-29T22:30:03.842Z"
+  }
+}
