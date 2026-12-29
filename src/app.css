@@ -1052,7 +1052,6 @@ img {
 	flex: 1;
 	background: transparent;
 	border: 0;
-	outline: none;
 	color: var(--paper);
 	font-size: 11px;
 	min-width: 0;
@@ -1908,7 +1907,7 @@ body {
 	border-radius: 1rem;
 }
 .ah-prose,
-.ah-post-body {
+.ah-post > p {
 	font-size: clamp(1rem, 0.95rem + 0.25vw, 1.15rem);
 	line-height: 1.6;
 }
