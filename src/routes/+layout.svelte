@@ -158,7 +158,7 @@
 	<nav class="ah-topnav" aria-label={t(locale, 'nav.mainAria')}>
 		{#each navItems as item (item.href)}
 			<a
-				aria-current={item.match(strippedPath) ? 'page' : undefined}
+				aria-current={item.href === strippedPath ? 'page' : undefined}
 				href={href(item.href)}
 				class={item.match(strippedPath) ? 'on' : ''}
 			>
